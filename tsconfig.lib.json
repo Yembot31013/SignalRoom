@@ -1,0 +1,26 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "plugins": []
+  },
+  "include": [
+    "lib/**/*.ts",
+    "lib/**/*.tsx",
+    "proxy.ts",
+    "app/layout.tsx",
+    "app/page.tsx",
+    "app/onboarding/**/*.tsx",
+    "app/sign-in/**/*.tsx",
+    "app/sign-up/**/*.tsx",
+    "app/listen/new/**/*.tsx",
+    "app/api/**/*.ts",
+    "components/providers/**/*.tsx",
+    "components/onboarding/**/*.tsx",
+    "components/wizard/**/*.tsx",
+    "components/docs/**/*.tsx",
+    "components/ui/**/*.tsx",
+    "next-env.d.ts"
+  ],
+  "exclude": ["node_modules", ".next"]
+}

@@ -1,23 +1,64 @@
 'use client'
 
-import React, { useState, useEffect, Suspense } from 'react'
+import React, { useEffect, useRef, useState, Suspense } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams, useRouter } from 'next/navigation'
 import {
   CalendarClock,
+  Check,
   ChevronDown,
   FileCode2,
   Inbox,
   LayoutDashboard,
+  Loader2,
   Moon,
   Plus,
   SendHorizontal,
   Sparkles,
   Sun,
   Target,
-  X,
+  Trash2,
 } from 'lucide-react'
-import { listeners, classNames, INBOX_TAB_EVENT, emitInboxTab, type InboxFilterTab } from './data'
+import { UserButton } from '@clerk/nextjs'
+import useSWR from 'swr'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { IconAction } from '@/components/ui/busy-control'
+import { classNames, INBOX_TAB_EVENT, emitInboxTab, hostnameLabel } from './ui'
+
+type WorkspaceSummary = {
+  id: string
+  name: string
+  websiteUrl: string
+  slug: string
+}
+
+type WorkspacePayload = {
+  workspace: WorkspaceSummary | null
+  workspaces: WorkspaceSummary[]
+  listeners: Array<{
+    slug: string
+    name: string
+    channel: 'whatsapp' | 'telegram'
+    groupName?: string
+    status?: string
+  }>
+  leads: Array<{ id: string }>
+}
+
+async function fetchWorkspace(url: string): Promise<WorkspacePayload> {
+  const response = await fetch(url)
+  const payload: unknown = await response.json()
+  if (typeof payload !== 'object' || payload === null || !('data' in payload)) {
+    return { workspace: null, workspaces: [], listeners: [], leads: [] }
+  }
+  const data = payload.data as WorkspacePayload | null
+  return {
+    workspace: data?.workspace ?? null,
+    workspaces: data?.workspaces ?? [],
+    listeners: data?.listeners ?? [],
+    leads: data?.leads ?? [],
+  }
+}
 
 export function useTheme() {
   const [isDark, setIsDark] = useState(true)
@@ -51,11 +92,40 @@ function ShellNav() {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const router = useRouter()
-  const [newListenerModalOpen, setNewListenerModalOpen] = useState(false)
-  const [newGroupChannel, setNewGroupChannel] = useState<'whatsapp' | 'telegram'>('whatsapp')
-  const [newGroupName, setNewGroupName] = useState('')
-  const [newGroupOffer, setNewGroupOffer] = useState('')
   const { isDark, toggleTheme } = useTheme()
+  const { data, mutate, isLoading } = useSWR('/api/workspace', fetchWorkspace)
+  const workspace = data?.workspace ?? null
+  const workspaces = data?.workspaces ?? []
+  const sidebarListeners = (data?.listeners ?? []).map((listener) => ({
+    slug: listener.slug,
+    name: listener.name,
+    source: listener.groupName ?? listener.channel,
+    dot: listener.channel === 'telegram' ? 'bg-[#5bc0eb]' : 'bg-[#8bd450]',
+  }))
+  const inboxCount = data?.leads?.length ?? 0
+
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<WorkspaceSummary | null>(null)
+  const [menuError, setMenuError] = useState<string | null>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onPointer = (event: MouseEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false)
+    }
+    window.addEventListener('mousedown', onPointer)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onPointer)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [menuOpen])
 
   const [inboxTab, setInboxTab] = useState<string>(() => {
     if (typeof window !== 'undefined') {
@@ -64,24 +134,24 @@ function ShellNav() {
     return searchParams.get('tab') || 'needs-reply'
   })
 
-  // Synchronize when custom event or history navigation occurs
   useEffect(() => {
-    const handleTabEvent = (e: any) => {
-      if (e.detail) setInboxTab(e.detail)
+    const handleTabEvent = (e: Event) => {
+      if (e instanceof CustomEvent && typeof e.detail === 'string') {
+        setInboxTab(e.detail)
+      }
     }
     const handlePopState = () => {
       const tab = new URLSearchParams(window.location.search).get('tab') || 'needs-reply'
       setInboxTab(tab)
     }
-    window.addEventListener(INBOX_TAB_EVENT as any, handleTabEvent)
+    window.addEventListener(INBOX_TAB_EVENT, handleTabEvent)
     window.addEventListener('popstate', handlePopState)
     return () => {
-      window.removeEventListener(INBOX_TAB_EVENT as any, handleTabEvent)
+      window.removeEventListener(INBOX_TAB_EVENT, handleTabEvent)
       window.removeEventListener('popstate', handlePopState)
     }
   }, [])
 
-  // Sync if searchParams prop updates
   useEffect(() => {
     const tab = searchParams.get('tab') || 'needs-reply'
     setInboxTab(tab)
@@ -106,11 +176,71 @@ function ShellNav() {
     }
   }
 
+  async function switchWorkspace(workspaceId: string) {
+    if (workspaceId === workspace?.id) {
+      setMenuOpen(false)
+      return
+    }
+    setBusyId(workspaceId)
+    setMenuError(null)
+    try {
+      const response = await fetch('/api/workspace', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId }),
+      })
+      if (!response.ok) throw new Error('Could not switch workspace.')
+      await mutate()
+      setMenuOpen(false)
+      router.refresh()
+      if (pathname.startsWith('/listen/')) router.push('/dashboard')
+    } catch (caught) {
+      setMenuError(caught instanceof Error ? caught.message : 'Could not switch workspace.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  function askDeleteWorkspace(workspaceId: string) {
+    const target = workspaces.find((item) => item.id === workspaceId)
+    if (!target) return
+    setMenuOpen(false)
+    setPendingDelete(target)
+  }
+
+  async function confirmDeleteWorkspace() {
+    if (!pendingDelete) return
+    const workspaceId = pendingDelete.id
+    setDeletingId(workspaceId)
+    setBusyId(workspaceId)
+    setMenuError(null)
+    try {
+      const response = await fetch('/api/workspace', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId }),
+      })
+      if (!response.ok) throw new Error('Could not delete workspace.')
+      const remaining = workspaces.filter((item) => item.id !== workspaceId)
+      setPendingDelete(null)
+      await mutate()
+      if (remaining.length === 0) {
+        router.push('/onboarding')
+      } else {
+        router.refresh()
+        router.push('/dashboard')
+      }
+    } catch (caught) {
+      setMenuError(caught instanceof Error ? caught.message : 'Could not delete workspace.')
+    } finally {
+      setDeletingId(null)
+      setBusyId(null)
+    }
+  }
+
   return (
     <>
-      {/* Navigation Sidebar (Explee-inspired B2B workspace layout) */}
       <aside className="hidden w-[220px] shrink-0 flex-col border-r border-[var(--border)] dark:border-[#222226] bg-[#fff7e8] dark:bg-[#111114] p-3 lg:flex">
-        {/* Brand Header */}
         <Link href="/dashboard" className="flex items-center gap-2.5 px-2 pb-3 pt-1">
           <span className="flex size-8 items-center justify-center rounded-xl bg-[var(--ink)] dark:bg-[#ffc93c] text-[var(--yellow)] dark:text-[#111114] shadow-xs">
             <Sparkles size={16} />
@@ -120,17 +250,115 @@ function ShellNav() {
           </span>
         </Link>
 
-        {/* Workspace Switcher Card */}
-        <div className="mb-4 flex items-center justify-between rounded-xl border border-white/80 dark:border-white/10 bg-white/70 dark:bg-[#18181c] px-3 py-2 shadow-2xs">
-          <div className="min-w-0">
-            <p className="truncate text-xs font-black text-[var(--ink)] dark:text-white">business.kiloapp.org</p>
-            <p className="text-[10px] text-[var(--muted)] dark:text-[#8c8c9a] font-medium">Kilo Business Fleet</p>
-          </div>
-          <ChevronDown size={13} className="text-[var(--muted)] dark:text-[#8c8c9a] shrink-0" />
+        <div className="relative mb-4" ref={menuRef}>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((open) => !open)}
+            className="flex w-full items-center justify-between rounded-xl border border-white/80 dark:border-white/10 bg-white/70 dark:bg-[#18181c] px-3 py-2 shadow-2xs text-left transition hover:bg-white dark:hover:bg-[#1e1e24]"
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+          >
+            <div className="min-w-0">
+              <p className="truncate text-xs font-black text-[var(--ink)] dark:text-white">
+                {workspace
+                  ? hostnameLabel(workspace.websiteUrl)
+                  : isLoading
+                    ? 'Loading…'
+                    : 'No workspace'}
+              </p>
+              <p className="truncate text-[10px] text-[var(--muted)] dark:text-[#8c8c9a] font-medium">
+                {workspace?.name ?? 'Create from a product URL'}
+              </p>
+            </div>
+            <ChevronDown
+              size={13}
+              className={classNames(
+                'text-[var(--muted)] dark:text-[#8c8c9a] shrink-0 transition',
+                menuOpen && 'rotate-180',
+              )}
+            />
+          </button>
+
+          {menuOpen ? (
+            <div
+              role="menu"
+              className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-xl border border-[var(--border)] dark:border-[#2a2a32] bg-white dark:bg-[#161619] shadow-lg"
+            >
+              <div className="max-h-56 overflow-y-auto custom-scrollbar py-1">
+                {workspaces.length === 0 ? (
+                  <p className="px-3 py-2 text-[11px] text-[var(--muted)]">No workspaces yet.</p>
+                ) : (
+                  workspaces.map((item) => {
+                    const active = item.id === workspace?.id
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex items-center gap-1 px-1.5 py-0.5"
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={busyId === item.id}
+                          onClick={() => void switchWorkspace(item.id)}
+                          className={classNames(
+                            'flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left transition',
+                            active
+                              ? 'bg-[var(--yellow)]/40 dark:bg-[#ffc93c]/15'
+                              : 'hover:bg-[#f7f1e6] dark:hover:bg-[#1e1e24]',
+                          )}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[11px] font-bold text-[var(--ink)] dark:text-white">
+                              {item.name}
+                            </p>
+                            <p className="truncate text-[10px] text-[var(--muted)]">
+                              {hostnameLabel(item.websiteUrl)}
+                            </p>
+                          </div>
+                          {busyId === item.id && deletingId !== item.id ? (
+                            <Loader2 size={12} className="shrink-0 animate-spin text-[var(--muted)]" />
+                          ) : active ? (
+                            <Check size={12} className="shrink-0 text-[var(--ink)] dark:text-[#ffc93c]" />
+                          ) : null}
+                        </button>
+                        <IconAction
+                          label={`Delete ${item.name}`}
+                          busy={deletingId === item.id}
+                          disabled={busyId === item.id}
+                          onClick={() => askDeleteWorkspace(item.id)}
+                          className="text-[var(--muted)] hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
+                        >
+                          <Trash2 size={12} />
+                        </IconAction>
+                      </div>
+                    )
+                  })
+                )}
+              </div>
+              {menuError ? (
+                <p className="border-t border-[var(--border)] px-3 py-2 text-[10px] text-red-600 dark:border-[#2a2a32]">
+                  {menuError}
+                </p>
+              ) : null}
+              <div className="border-t border-[var(--border)] dark:border-[#2a2a32] p-1.5">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    router.push('/onboarding')
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[11px] font-bold text-[var(--ink)] dark:text-white hover:bg-[#f7f1e6] dark:hover:bg-[#1e1e24]"
+                >
+                  <Plus size={12} />
+                  New workspace
+                </button>
+              </div>
+            </div>
+          ) : null}
         </div>
 
         <div className="flex-1 overflow-y-auto custom-scrollbar space-y-4 pr-0.5">
-          {/* Main Navigation */}
           <div>
             <Link
               href="/dashboard"
@@ -138,7 +366,7 @@ function ShellNav() {
                 'flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold transition duration-150',
                 pathname === '/dashboard'
                   ? 'bg-[var(--yellow)] text-[var(--ink)] shadow-xs font-black'
-                  : 'text-[var(--muted)] dark:text-[#8c8c9a] hover:bg-white dark:hover:bg-[#1a1a20] hover:text-[var(--ink)] dark:hover:text-white'
+                  : 'text-[var(--muted)] dark:text-[#8c8c9a] hover:bg-white dark:hover:bg-[#1a1a20] hover:text-[var(--ink)] dark:hover:text-white',
               )}
             >
               <LayoutDashboard size={15} />
@@ -146,7 +374,6 @@ function ShellNav() {
             </Link>
           </div>
 
-          {/* Section: MAILBOX */}
           <div>
             <p className="status-label mb-1.5 px-3 text-[10px] text-[var(--muted)] dark:text-[#767682]">Mailbox</p>
             <nav className="flex flex-col gap-0.5">
@@ -157,16 +384,18 @@ function ShellNav() {
                   'flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition duration-150',
                   isInboxActive
                     ? 'bg-[var(--yellow)] text-[var(--ink)] shadow-xs font-black'
-                    : 'text-[var(--muted)] dark:text-[#8c8c9a] hover:bg-white dark:hover:bg-[#1a1a20] hover:text-[var(--ink)] dark:hover:text-white'
+                    : 'text-[var(--muted)] dark:text-[#8c8c9a] hover:bg-white dark:hover:bg-[#1a1a20] hover:text-[var(--ink)] dark:hover:text-white',
                 )}
               >
                 <div className="flex items-center gap-2.5">
                   <Inbox size={15} />
                   <span>Inbox</span>
                 </div>
-                <span className="rounded-full bg-[#f48a5b] px-1.5 py-0.2 text-[9px] font-black text-white">
-                  4
-                </span>
+                {inboxCount > 0 ? (
+                  <span className="rounded-full bg-[#f48a5b] px-1.5 py-0.2 text-[9px] font-black text-white">
+                    {inboxCount}
+                  </span>
+                ) : null}
               </Link>
 
               <Link
@@ -176,7 +405,7 @@ function ShellNav() {
                   'flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold transition duration-150',
                   isSentActive
                     ? 'bg-[var(--yellow)] text-[var(--ink)] shadow-xs font-black'
-                    : 'text-[var(--muted)] dark:text-[#8c8c9a] hover:bg-white dark:hover:bg-[#1a1a20] hover:text-[var(--ink)] dark:hover:text-white'
+                    : 'text-[var(--muted)] dark:text-[#8c8c9a] hover:bg-white dark:hover:bg-[#1a1a20] hover:text-[var(--ink)] dark:hover:text-white',
                 )}
               >
                 <SendHorizontal size={14} />
@@ -185,7 +414,6 @@ function ShellNav() {
             </nav>
           </div>
 
-          {/* Section: SETUP */}
           <div>
             <p className="status-label mb-1.5 px-3 text-[10px] text-[var(--muted)] dark:text-[#767682]">Setup</p>
             <nav className="flex flex-col gap-0.5">
@@ -195,7 +423,7 @@ function ShellNav() {
                   'flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold transition duration-150',
                   pathname === '/docs'
                     ? 'bg-[var(--yellow)] text-[var(--ink)] shadow-xs font-black'
-                    : 'text-[var(--muted)] dark:text-[#8c8c9a] hover:bg-white dark:hover:bg-[#1a1a20] hover:text-[var(--ink)] dark:hover:text-white'
+                    : 'text-[var(--muted)] dark:text-[#8c8c9a] hover:bg-white dark:hover:bg-[#1a1a20] hover:text-[var(--ink)] dark:hover:text-white',
                 )}
               >
                 <FileCode2 size={15} />
@@ -208,7 +436,7 @@ function ShellNav() {
                   'flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold transition duration-150',
                   pathname === '/targeting'
                     ? 'bg-[var(--yellow)] text-[var(--ink)] shadow-xs font-black'
-                    : 'text-[var(--muted)] dark:text-[#8c8c9a] hover:bg-white dark:hover:bg-[#1a1a20] hover:text-[var(--ink)] dark:hover:text-white'
+                    : 'text-[var(--muted)] dark:text-[#8c8c9a] hover:bg-white dark:hover:bg-[#1a1a20] hover:text-[var(--ink)] dark:hover:text-white',
                 )}
               >
                 <Target size={15} />
@@ -221,7 +449,7 @@ function ShellNav() {
                   'flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold transition duration-150',
                   pathname === '/schedule'
                     ? 'bg-[var(--yellow)] text-[var(--ink)] shadow-xs font-black'
-                    : 'text-[var(--muted)] dark:text-[#8c8c9a] hover:bg-white dark:hover:bg-[#1a1a20] hover:text-[var(--ink)] dark:hover:text-white'
+                    : 'text-[var(--muted)] dark:text-[#8c8c9a] hover:bg-white dark:hover:bg-[#1a1a20] hover:text-[var(--ink)] dark:hover:text-white',
                 )}
               >
                 <CalendarClock size={15} />
@@ -230,13 +458,12 @@ function ShellNav() {
             </nav>
           </div>
 
-          {/* Section: LISTENERS (Active Community Scrapers) */}
           <div>
             <div className="flex items-center justify-between px-3 mb-1.5">
               <p className="status-label text-[10px] text-[var(--muted)] dark:text-[#767682]">Listeners</p>
               <button
                 type="button"
-                onClick={() => setNewListenerModalOpen(true)}
+                onClick={() => router.push('/listen/new')}
                 className="flex size-5 items-center justify-center rounded-full bg-white dark:bg-[#1e1e24] text-[var(--muted)] dark:text-[#8c8c9a] shadow-2xs hover:text-[var(--ink)] dark:hover:text-white"
                 title="Add new listener group"
                 aria-label="Add new listener"
@@ -246,36 +473,39 @@ function ShellNav() {
             </div>
 
             <div className="flex flex-col gap-1">
-              {listeners.map((listener) => {
-                const isActive = pathname === `/listen/${listener.slug}`
-                return (
-                  <Link
-                    key={listener.slug}
-                    href={`/listen/${listener.slug}`}
-                    className={classNames(
-                      'group rounded-xl px-3 py-2 transition hover:bg-white dark:hover:bg-[#1a1a20]',
-                      isActive
-                        ? 'bg-white dark:bg-[#1a1a20] shadow-xs font-bold'
-                        : 'text-[var(--ink)] dark:text-zinc-200'
-                    )}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className={`size-2 shrink-0 rounded-full ${listener.dot}`} />
-                      <span className="truncate text-xs font-extrabold text-[var(--ink)] dark:text-white">
-                        {listener.name}
-                      </span>
-                      <span className="ml-auto rounded-full bg-[#f0fadf] dark:bg-emerald-950/80 px-1.5 py-0.2 text-[9px] font-bold text-[#3d8320] dark:text-emerald-400 border border-transparent dark:border-emerald-800/40">
-                        Live
-                      </span>
-                    </div>
-                    <p className="ml-4 truncate text-[9px] text-[var(--muted)] dark:text-[#8c8c9a]">{listener.source}</p>
-                  </Link>
-                )
-              })}
+              {sidebarListeners.length === 0 ? (
+                <p className="px-3 py-1 text-[10px] text-[var(--muted)]">No listeners yet.</p>
+              ) : (
+                sidebarListeners.map((listener) => {
+                  const isActive = pathname === `/listen/${listener.slug}`
+                  return (
+                    <Link
+                      key={listener.slug}
+                      href={`/listen/${listener.slug}`}
+                      className={classNames(
+                        'group rounded-xl px-3 py-2 transition hover:bg-white dark:hover:bg-[#1a1a20]',
+                        isActive
+                          ? 'bg-white dark:bg-[#1a1a20] shadow-xs font-bold'
+                          : 'text-[var(--ink)] dark:text-zinc-200',
+                      )}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className={`size-2 shrink-0 rounded-full ${listener.dot}`} />
+                        <span className="truncate text-xs font-extrabold text-[var(--ink)] dark:text-white">
+                          {listener.name}
+                        </span>
+                      </div>
+                      <p className="ml-4 truncate text-[9px] text-[var(--muted)] dark:text-[#8c8c9a]">
+                        {listener.source}
+                      </p>
+                    </Link>
+                  )
+                })
+              )}
 
               <button
                 type="button"
-                onClick={() => setNewListenerModalOpen(true)}
+                onClick={() => router.push('/listen/new')}
                 className="mt-1 flex items-center gap-2 rounded-xl border border-dashed border-[#dec9ab] dark:border-[#33333d] px-3 py-2 text-left text-xs font-bold text-[var(--muted)] dark:text-[#8c8c9a] transition hover:border-[var(--ink)] dark:hover:border-white hover:text-[var(--ink)] dark:hover:text-white hover:bg-white/50 dark:hover:bg-[#1a1a20]/50"
               >
                 <Plus size={13} />
@@ -285,9 +515,7 @@ function ShellNav() {
           </div>
         </div>
 
-        {/* User Profile & Theme Switcher Footer */}
         <div className="mt-3 border-t border-[var(--border)] dark:border-[#222226] pt-2.5 space-y-2">
-          {/* Quick Theme Toggle Button */}
           <button
             type="button"
             onClick={toggleTheme}
@@ -308,118 +536,28 @@ function ShellNav() {
           </button>
 
           <div className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 hover:bg-white/60 dark:hover:bg-[#1a1a20]/60 transition">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--ink)] dark:bg-[#282830] text-xs font-black text-white">
-              Y
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-bold text-[var(--ink)] dark:text-white">codewithyembot</p>
-              <p className="truncate text-[10px] text-[var(--muted)] dark:text-[#8c8c9a]">codewithyembot@gmail.com</p>
-            </div>
+            <UserButton />
           </div>
         </div>
       </aside>
-
-      {/* Modal: Add New Listener */}
-      {newListenerModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 dark:bg-black/70 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-2xl border border-[var(--border)] dark:border-[#2a2a30] bg-[#fffcf6] dark:bg-[#161619] p-6 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-extrabold text-[var(--ink)] dark:text-white">Add Community Listener</h3>
-                <p className="text-xs text-[var(--muted)] dark:text-[#8c8c9a] mt-0.5">
-                  Connect Wassender or Telegram group to deploy an autonomous lead listener agent.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setNewListenerModalOpen(false)}
-                className="flex size-8 items-center justify-center rounded-full hover:bg-[#ede5d6] dark:hover:bg-[#25252c] text-[var(--muted)] dark:text-white"
-              >
-                <X size={15} />
-              </button>
-            </div>
-
-            <div className="mt-5 space-y-4">
-              <div>
-                <label className="status-label block text-[10px] text-[var(--muted)] dark:text-[#767682] mb-1.5">
-                  Platform Bridge
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setNewGroupChannel('whatsapp')}
-                    className={`rounded-xl border p-3 text-left transition ${
-                      newGroupChannel === 'whatsapp'
-                        ? 'border-[#25D366] bg-[#f0fbf4] dark:bg-emerald-950/40 font-black text-[#128c46] dark:text-emerald-400'
-                        : 'border-[var(--border)] dark:border-[#2a2a30] bg-white dark:bg-[#1c1c20] font-medium text-[var(--muted)] dark:text-[#8c8c9a]'
-                    }`}
-                  >
-                    <p className="text-xs font-extrabold">WhatsApp Bridge</p>
-                    <p className="text-[10px] text-[var(--muted)] dark:text-[#8c8c9a]">Via Wassender API</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setNewGroupChannel('telegram')}
-                    className={`rounded-xl border p-3 text-left transition ${
-                      newGroupChannel === 'telegram'
-                        ? 'border-[#229ED9] bg-[#f0f8fd] dark:bg-sky-950/40 font-black text-[#1272a2] dark:text-sky-400'
-                        : 'border-[var(--border)] dark:border-[#2a2a30] bg-white dark:bg-[#1c1c20] font-medium text-[var(--muted)] dark:text-[#8c8c9a]'
-                    }`}
-                  >
-                    <p className="text-xs font-extrabold">Telegram Scraper</p>
-                    <p className="text-[10px] text-[var(--muted)] dark:text-[#8c8c9a]">Via TDLib Client</p>
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="status-label block text-[10px] text-[var(--muted)] dark:text-[#767682] mb-1">
-                  Group / Channel Name
-                </label>
-                <input
-                  value={newGroupName}
-                  onChange={(e) => setNewGroupName(e.target.value)}
-                  placeholder="e.g. Abuja Logistics Operators"
-                  className="w-full rounded-xl border border-[var(--border)] dark:border-[#2a2a30] bg-white dark:bg-[#1a1a1f] p-2.5 text-xs text-[var(--ink)] dark:text-white outline-none focus:border-[#f5a623]"
-                />
-              </div>
-
-              <div>
-                <label className="status-label block text-[10px] text-[var(--muted)] dark:text-[#767682] mb-1">
-                  Targeting Offer
-                </label>
-                <textarea
-                  value={newGroupOffer}
-                  onChange={(e) => setNewGroupOffer(e.target.value)}
-                  placeholder="What is the agent offering? (e.g. Automated rider dispatching & live tracking for food delivery)"
-                  rows={2}
-                  className="w-full resize-none rounded-xl border border-[var(--border)] dark:border-[#2a2a30] bg-white dark:bg-[#1a1a1f] p-2.5 text-xs text-[var(--ink)] dark:text-white outline-none focus:border-[#f5a623]"
-                />
-              </div>
-            </div>
-
-            <div className="mt-6 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setNewListenerModalOpen(false)}
-                className="rounded-full px-4 py-2 text-xs font-bold text-[var(--muted)] dark:text-[#8c8c9a] hover:text-[var(--ink)] dark:hover:text-white"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setNewListenerModalOpen(false)
-                  router.push('/listen/lagos-founders')
-                }}
-                className="rounded-full bg-[var(--ink)] dark:bg-white px-5 py-2 text-xs font-extrabold text-white dark:text-[#111114] transition hover:bg-black dark:hover:bg-zinc-200"
-              >
-                Deploy Listener
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title="Delete this workspace?"
+        description={
+          pendingDelete
+            ? `“${pendingDelete.name}” and its listeners and leads will be removed. This cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete workspace"
+        tone="danger"
+        busy={deletingId !== null}
+        error={pendingDelete ? menuError : null}
+        onCancel={() => {
+          if (deletingId) return
+          setPendingDelete(null)
+        }}
+        onConfirm={() => void confirmDeleteWorkspace()}
+      />
     </>
   )
 }
@@ -432,7 +570,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <ShellNav />
         </Suspense>
 
-        {/* Main Content Viewport */}
         <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#fffdf8] dark:bg-[#0c0c0e]">
           {children}
         </section>

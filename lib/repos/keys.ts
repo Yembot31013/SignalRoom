@@ -1,0 +1,34 @@
+import type { Channel } from '@/lib/schemas'
+
+export const keys = {
+  userWorkspaces: (userId: string) => `user:${userId}:workspaces`,
+  userCurrentWorkspace: (userId: string) => `user:${userId}:current-workspace`,
+  workspace: (workspaceId: string) => `workspace:${workspaceId}`,
+  workspaceBySlug: (slug: string) => `workspace:slug:${slug}`,
+  workspaceListeners: (workspaceId: string) => `workspace:${workspaceId}:listeners`,
+  workspaceLeads: (workspaceId: string) => `workspace:${workspaceId}:leads`,
+  workspaceDocs: (workspaceId: string) => `workspace:${workspaceId}:docs`,
+  workspaceTargeting: (workspaceId: string) => `workspace:${workspaceId}:targeting`,
+  workspaceConnections: (workspaceId: string) => `workspace:${workspaceId}:connections`,
+  workspaceSends: (workspaceId: string) => `workspace:${workspaceId}:sends`,
+  listener: (listenerId: string) => `listener:${listenerId}`,
+  listenerBySlug: (workspaceId: string, slug: string) =>
+    `workspace:${workspaceId}:listener-slug:${slug}`,
+  listenerMembers: (listenerId: string) => `listener:${listenerId}:members`,
+  listenerConversation: (listenerId: string) => `listener:${listenerId}:conversation`,
+  listenerWizard: (userId: string) => `user:${userId}:listener-wizard`,
+  lead: (leadId: string) => `lead:${leadId}`,
+  member: (memberId: string) => `member:${memberId}`,
+  connection: (connectionId: string) => `connection:${connectionId}`,
+  connectionByChannel: (workspaceId: string, channel: Channel) =>
+    `workspace:${workspaceId}:connection:${channel}`,
+  targeting: (scopeId: string) => `targeting:${scopeId}`,
+  send: (sendId: string) => `send:${sendId}`,
+  sendDue: () => 'queue:sends:due',
+  webhookDedupe: (channel: Channel, messageId: string) =>
+    `webhook:${channel}:msg:${messageId}`,
+  wassenderWebhookSecrets: () => 'wassender:webhook-secrets',
+  listenerByGroup: (channel: Channel, groupId: string) => `listener-group:${channel}:${groupId}`,
+  rateWindow: (scope: string, bucket: string) => `ratelimit:${scope}:${bucket}`,
+  crawlJob: (jobId: string) => `crawl:${jobId}`,
+} as const

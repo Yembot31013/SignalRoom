@@ -1,0 +1,67 @@
+import type { ListNoteField, StringNoteField } from '@/lib/onboarding/notes'
+
+const LABELS: Record<string, string> = {
+  'company.name': 'Brand',
+  'company.legalName': 'Legal name',
+  'company.tagline': 'Tagline',
+  'company.location': 'HQ',
+  'company.industry': 'Industry',
+  'company.description': 'About',
+  'company.founded': 'Founded',
+  'company.team': 'Team',
+  'company.contactEmail': 'Contact',
+  'positioning.category': 'Category',
+  'positioning.oneLiner': 'Offer',
+  'positioning.problem': 'Problem',
+  'positioning.solution': 'Solution',
+  'positioning.outcomes': 'Outcomes',
+  'positioning.whoItsFor': 'Who it’s for',
+  'positioning.whoItsNotFor': 'Who it’s not for',
+  'icp.companySize': 'Company size',
+  'icp.qualificationNotes': 'Qualify if',
+  'commercial.pricing': 'Pricing',
+  'commercial.packaging': 'Packaging',
+  'commercial.typicalDeal': 'Typical deal',
+  'commercial.salesCycle': 'Sales cycle',
+  'commercial.timeToValue': 'Time to value',
+  'commercial.calendarLink': 'Booking link',
+  'product.howItWorks': 'How it works',
+  'product.capabilities': 'Capabilities',
+  'product.useCases': 'Use cases',
+  'product.integrations': 'Integrations',
+  'product.proof': 'Proof',
+  'product.differentiator': 'Why us',
+  'product.limitations': 'Limitations',
+  'product.security': 'Security',
+  'voice.tone': 'Tone',
+  'voice.objections': 'Objections',
+  'voice.forbiddenClaims': 'Forbidden claims',
+  'voice.inGroupRule': 'In-group rule',
+  'playbook.firstDmApproach': 'First DM',
+  'playbook.handoffWhen': 'Handoff',
+  'playbook.successLooksLike': 'Success',
+  'company.markets': 'Markets',
+  'company.competitors': 'Competitors',
+  'company.socials': 'Socials',
+  'positioning.exampleClients': 'Example clients',
+  'icp.industries': 'ICP industries',
+  'icp.decisionMakers': 'Buyers',
+  'icp.geographies': 'Geographies',
+  'icp.jobsToBeDone': 'Jobs to be done',
+  'icp.painTriggers': 'Pain triggers',
+  'icp.currentAlternatives': 'Alternatives',
+  'icp.exclusions': 'Exclusions',
+  'voice.languages': 'Languages',
+  'voice.doSay': 'Do say',
+  'voice.dontSay': 'Never say',
+  'playbook.qualifyingQuestions': 'Qualifying questions',
+  'playbook.neverDo': 'Never do',
+}
+
+export function fieldLabel(field: string): string {
+  return LABELS[field] ?? field.split('.').pop() ?? field
+}
+
+export function gapLabels(fields: Array<StringNoteField | ListNoteField | string>): string[] {
+  return fields.map((field) => fieldLabel(field)).slice(0, 8)
+}

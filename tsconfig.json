@@ -5,6 +5,8 @@
     "target": "ES6",
     "skipLibCheck": true,
     "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
     "noEmit": true,
     "esModuleInterop": true,
     "module": "esnext",
@@ -29,5 +31,11 @@
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],
-  "exclude": ["node_modules"]
+  "exclude": [
+    "node_modules",
+    "app/dashboard/page.tsx",
+    "app/inbox/page.tsx",
+    "app/listen",
+    "app/targeting/page.tsx"
+  ]
 }

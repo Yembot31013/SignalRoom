@@ -1,5 +1,7 @@
+import { ClerkProvider } from '@clerk/nextjs'
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
+import { SwrProvider } from '@/components/providers/swr-provider'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -36,11 +38,24 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en" className="dark" suppressHydrationWarning>
-      <head>
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `
+    <ClerkProvider
+      signInUrl="/sign-in"
+      signUpUrl="/sign-up"
+      signInFallbackRedirectUrl="/dashboard"
+      signUpFallbackRedirectUrl="/onboarding"
+      afterSignOutUrl="/sign-in"
+    >
+      <html lang="en" className="dark" suppressHydrationWarning>
+        <head>
+          <link rel="preconnect" href="https://fonts.googleapis.com" />
+          <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+          <link
+            href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+            rel="stylesheet"
+          />
+          <script
+            dangerouslySetInnerHTML={{
+              __html: `
               try {
                 const storedTheme = localStorage.getItem('signalroom-theme');
                 if (storedTheme === 'light') {
@@ -52,13 +67,14 @@ export default function RootLayout({
                 document.documentElement.classList.add('dark');
               }
             `,
-          }}
-        />
-      </head>
-      <body className="antialiased bg-[var(--cream)] text-[var(--ink)]">
-        {children}
-        {process.env.NODE_ENV === 'production' && <Analytics />}
-      </body>
-    </html>
+            }}
+          />
+        </head>
+        <body className="antialiased bg-[var(--cream)] text-[var(--ink)]">
+          <SwrProvider>{children}</SwrProvider>
+          {process.env.NODE_ENV === 'production' && <Analytics />}
+        </body>
+      </html>
+    </ClerkProvider>
   )
 }

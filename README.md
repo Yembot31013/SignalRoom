@@ -97,8 +97,8 @@ lead-management-platform/
 ├── components/
 │   ├── signalroom/
 │   │   ├── channel-icons.tsx   # Custom WhatsApp & Telegram SVG icons
-│   │   ├── data.ts             # Typed mocks, listeners, leads, and event bus
-│   │   └── shell.tsx           # Sidebar navigation, theme hook, & layout shell
+│   │   ├── ui.ts               # Shared classNames / inbox tab helpers
+│   │   └── shell.tsx           # Sidebar navigation, workspace switcher, theme
 │   └── ui/
 │       └── button.tsx          # Base UI primitive button
 ├── public/                     # Static assets and icons

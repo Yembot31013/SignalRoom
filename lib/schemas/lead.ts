@@ -1,0 +1,74 @@
+import { z } from 'zod'
+import { channelSchema, isoDateSchema } from './common'
+
+export const inboxFilterTabSchema = z.enum(['needs-reply', 'got-reply', 'sent'])
+export const threadLabelSchema = z.enum([
+  'Hot',
+  'Reply scheduled',
+  'Needs reply',
+  'Got reply',
+  'Demo Booked',
+  'Out of office',
+  'Not interested',
+  'Sent',
+])
+
+export const threadSenderSchema = z.enum(['lead', 'me', 'agent', 'note', 'system'])
+
+export const threadMessageSchema = z.object({
+  id: z.string().min(1),
+  sender: threadSenderSchema,
+  text: z.string(),
+  time: z.string(),
+  status: z.enum(['sent', 'delivered', 'read']).optional(),
+  authorName: z.string().optional(),
+})
+
+export const leadNoteSchema = z.object({
+  id: z.string().min(1),
+  author: z.string().min(1),
+  text: z.string().min(1),
+  time: z.string(),
+})
+
+export const leadSchema = z.object({
+  id: z.string().min(1),
+  workspaceId: z.string().min(1),
+  listenerId: z.string().min(1),
+  name: z.string().min(1),
+  role: z.string(),
+  company: z.string(),
+  bio: z.string(),
+  source: z.string(),
+  listenerName: z.string(),
+  channel: channelSchema,
+  phone: z.string(),
+  handle: z.string(),
+  email: z.string().optional(),
+  inboxStatus: inboxFilterTabSchema,
+  threadLabel: threadLabelSchema,
+  flaggedAsHot: z.boolean(),
+  preview: z.string(),
+  timestamp: isoDateSchema,
+  unread: z.boolean(),
+  starred: z.boolean(),
+  intentScore: z.number().min(0).max(100),
+  dealEstimate: z.string(),
+  signalQuote: z.string(),
+  signalContext: z.string(),
+  reasons: z.array(z.string()),
+  currentDraft: z.string(),
+  messages: z.array(threadMessageSchema),
+  notes: z.array(leadNoteSchema),
+  autoReply: z
+    .object({
+      scheduledAt: isoDateSchema,
+      draft: z.string(),
+    })
+    .optional(),
+})
+
+export type Lead = z.infer<typeof leadSchema>
+export type InboxFilterTab = z.infer<typeof inboxFilterTabSchema>
+export type ThreadLabel = z.infer<typeof threadLabelSchema>
+export type ThreadMessage = z.infer<typeof threadMessageSchema>

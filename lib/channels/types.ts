@@ -1,0 +1,53 @@
+import type { Channel, ChannelGroup, ConnectionStatus } from '@/lib/schemas'
+
+export type ConnectStartInput = {
+  workspaceId: string
+  phone?: string
+}
+
+export type ConnectContinueInput = {
+  connectionId: string
+  code?: string
+  password?: string
+}
+
+export type ParsedInboundMessage = {
+  externalId: string
+  groupId: string
+  senderId: string
+  senderName: string
+  text: string
+  sentAt: string
+  isDirect: boolean
+}
+
+export interface ChannelAdapter {
+  readonly channel: Channel
+  getConnectionStatus(workspaceId: string): Promise<ConnectionStatus>
+  startConnect(input: ConnectStartInput): Promise<{
+    connectionId: string
+    status: ConnectionStatus
+    qrPayload?: string
+    hint: string
+  }>
+  continueConnect(input: ConnectContinueInput): Promise<{
+    status: ConnectionStatus
+    hint: string
+  }>
+  listGroups(workspaceId: string): Promise<ChannelGroup[]>
+  getParticipants(workspaceId: string, groupId: string): Promise<
+    Array<{ id: string; name: string; handle?: string }>
+  >
+  sendGroupMessage(input: {
+    workspaceId: string
+    groupId: string
+    text: string
+  }): Promise<{ externalId: string }>
+  sendDirectMessage(input: {
+    workspaceId: string
+    to: string
+    text: string
+  }): Promise<{ externalId: string; deferredUntil?: string }>
+  verifyWebhook(headers: Headers, rawBody: string): Promise<boolean>
+  parseWebhook(payload: unknown): Promise<ParsedInboundMessage | null>
+}

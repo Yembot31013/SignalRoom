@@ -1,0 +1,111 @@
+import { isStepCount } from 'ai'
+import {
+  convertToModelMessages,
+  createUIMessageStreamResponse,
+  generateId,
+  streamText,
+  toUIMessageStream,
+  type UIMessage,
+} from 'ai'
+import { after } from 'next/server'
+import { createResumableStreamContext } from 'resumable-stream'
+import { requireUserId } from '@/lib/auth/session'
+import { hasAnyAiKey, resolveLanguageModel } from '@/lib/ai/provider'
+import { buildListenerInstructions } from '@/lib/agent/prompt'
+import { createSdkTools } from '@/lib/agent/sdk-tools'
+import { errorResponse } from '@/lib/errors'
+import { getEnv } from '@/lib/env'
+import { logger } from '@/lib/logger'
+import { getConversation, requireListener, requireWorkspace, saveConversation, setActiveStreamId } from '@/lib/repos'
+import { nowIso } from '@/lib/schemas'
+
+export const maxDuration = 60
+
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  try {
+    await requireUserId()
+    const { id } = await context.params
+    const listener = await requireListener(id)
+    const workspace = await requireWorkspace(listener.workspaceId)
+
+    if (!hasAnyAiKey()) {
+      return Response.json(
+        {
+          success: false,
+          data: null,
+          error: 'Add GOOGLE_GENERATIVE_AI_API_KEY or OPENAI_API_KEY to enable the agent.',
+          code: 'upstream',
+        },
+        { status: 503 },
+      )
+    }
+
+    const body: unknown = await request.json()
+    const messages = readMessages(body)
+    const model = resolveLanguageModel(listener.modelId ?? workspace.defaultModelId)
+    const existing = await getConversation(listener.id)
+    const tools = createSdkTools({ workspaceId: workspace.id, listenerId: listener.id })
+
+    const result = streamText({
+      model,
+      system: buildListenerInstructions(workspace, listener.groupName ?? listener.name),
+      messages: await convertToModelMessages(messages),
+      tools,
+      stopWhen: isStepCount(8),
+    })
+
+    return createUIMessageStreamResponse({
+      stream: toUIMessageStream({
+        stream: result.stream,
+        tools,
+        originalMessages: messages,
+        generateMessageId: generateId,
+        onEnd: async ({ messages: nextMessages }) => {
+          await saveConversation({
+            id: existing?.id ?? `conv_${listener.id}`,
+            workspaceId: listener.workspaceId,
+            listenerId: listener.id,
+            activeStreamId: null,
+            messages: nextMessages,
+            updatedAt: nowIso(),
+          })
+        },
+      }),
+      async consumeSseStream({ stream }) {
+        const env = getEnv()
+        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+          return
+        }
+        const streamId = generateId()
+        const streamContext = createResumableStreamContext({ waitUntil: after })
+        await streamContext.createNewResumableStream(streamId, () => stream)
+        await setActiveStreamId(listener.id, listener.workspaceId, streamId)
+        logger.info('agent.run', 'started resumable stream', { listenerId: listener.id, streamId })
+      },
+    })
+  } catch (error) {
+    logger.error('agent.run', 'failed to start agent run', {
+      error: error instanceof Error ? error.message : 'unknown',
+    })
+    return errorResponse(error)
+  }
+}
+
+function readMessages(body: unknown): UIMessage[] {
+  if (typeof body !== 'object' || body === null || !('messages' in body)) {
+    return []
+  }
+  if (!Array.isArray(body.messages)) {
+    return []
+  }
+  return body.messages.filter(isUiMessage)
+}
+
+function isUiMessage(value: unknown): value is UIMessage {
+  if (typeof value !== 'object' || value === null) return false
+  if (!('id' in value) || !('role' in value)) return false
+  return typeof value.id === 'string' && typeof value.role === 'string'
+}
