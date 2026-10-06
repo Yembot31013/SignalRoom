@@ -27,12 +27,32 @@ export type WassenderSession = {
   api_key?: string
 }
 
+export type WassenderGroup = {
+  jid: string
+  name: string
+  memberCount?: number
+}
+
+export type WassenderLiveStatus =
+  | 'connected'
+  | 'connecting'
+  | 'disconnected'
+  | 'need_scan'
+  | 'need_passkey'
+  | 'logged_out'
+  | 'expired'
+  | 'unknown'
+
 export function wassenderApiBase(): string {
   return WASSENDER_API_BASE
 }
 
 export function hasWassenderKey(): boolean {
   return Boolean(getEnv().WASSENDER_API_KEY)
+}
+
+export function isWassenderConnected(status: string | undefined): boolean {
+  return (status ?? '').toLowerCase() === 'connected'
 }
 
 async function wassenderFetch(path: string, init?: RequestInit): Promise<unknown> {
@@ -59,6 +79,18 @@ async function wassenderFetch(path: string, init?: RequestInit): Promise<unknown
   return body
 }
 
+/** Session API key endpoint — returns live QR/link state. */
+export async function getWassenderLiveStatus(): Promise<WassenderLiveStatus> {
+  const body = await wassenderFetch('/status')
+  if (isRecord(body) && typeof body.status === 'string') {
+    return normalizeLiveStatus(body.status)
+  }
+  if (isRecord(body) && isRecord(body.data) && typeof body.data.status === 'string') {
+    return normalizeLiveStatus(body.data.status)
+  }
+  return 'unknown'
+}
+
 export async function listWassenderSessions(): Promise<WassenderSession[]> {
   const body = await wassenderFetch('/whatsapp-sessions')
   return asSessionList(body)
@@ -80,17 +112,132 @@ export async function updateWassenderWebhook(
   return asSession(body)
 }
 
-export async function listWassenderGroups(): Promise<Array<{ jid: string; name: string }>> {
+export async function listWassenderGroups(): Promise<WassenderGroup[]> {
   const body = await wassenderFetch('/groups')
   const data = unwrapData(body)
-  const rows = Array.isArray(data) ? data : isRecord(data) && Array.isArray(data.items) ? data.items : []
+  const rows = Array.isArray(data)
+    ? data
+    : isRecord(data) && Array.isArray(data.items)
+      ? data.items
+      : []
   return rows.flatMap((row) => {
     if (!isRecord(row)) return []
-    const jid = typeof row.jid === 'string' ? row.jid : typeof row.id === 'string' ? row.id : ''
+    const jid =
+      (typeof row.id === 'string' && row.id) ||
+      (typeof row.jid === 'string' && row.jid) ||
+      ''
     if (!jid) return []
     const name = typeof row.name === 'string' && row.name ? row.name : jid
-    return [{ jid, name }]
+    const memberCount = readMemberCount(row)
+    return [{ jid, name, ...(memberCount !== undefined ? { memberCount } : {}) }]
   })
+}
+
+export type WassenderGroupMetadata = {
+  jid: string
+  name: string
+  description: string
+  owner?: string
+  memberCount?: number
+  createdAt?: string
+}
+
+export async function getWassenderGroupMetadata(groupJid: string): Promise<WassenderGroupMetadata> {
+  const encoded = encodeURIComponent(groupJid)
+  const body = await wassenderFetch(`/groups/${encoded}/metadata`)
+  const data = unwrapData(body)
+  if (!isRecord(data)) {
+    throw new AppError('upstream', 'Wasender returned empty group metadata.')
+  }
+  const jid =
+    (typeof data.jid === 'string' && data.jid) ||
+    (typeof data.id === 'string' && data.id) ||
+    groupJid
+  const name =
+    (typeof data.subject === 'string' && data.subject) ||
+    (typeof data.name === 'string' && data.name) ||
+    jid
+  const description =
+    (typeof data.desc === 'string' && data.desc) ||
+    (typeof data.description === 'string' && data.description) ||
+    ''
+  const owner =
+    (typeof data.owner === 'string' && data.owner) ||
+    (isRecord(data.owner) && typeof data.owner.jid === 'string' ? data.owner.jid : undefined)
+  const memberCount =
+    readMemberCount(data) ??
+    (Array.isArray(data.participants) ? data.participants.length : undefined)
+  const createdRaw = data.creation ?? data.createdAt
+  const createdAt =
+    typeof createdRaw === 'number' && Number.isFinite(createdRaw)
+      ? new Date(createdRaw * (createdRaw < 1e12 ? 1000 : 1)).toISOString()
+      : typeof createdRaw === 'string'
+        ? createdRaw
+        : undefined
+  return {
+    jid,
+    name,
+    description,
+    ...(owner ? { owner } : {}),
+    ...(memberCount !== undefined ? { memberCount } : {}),
+    ...(createdAt ? { createdAt } : {}),
+  }
+}
+
+export async function getWassenderGroupParticipants(
+  groupJid: string,
+): Promise<Array<{ id: string; jid?: string; admin?: string; isAdmin: boolean }>> {
+  const encoded = encodeURIComponent(groupJid)
+  const body = await wassenderFetch(`/groups/${encoded}/participants`)
+  const data = unwrapData(body)
+  if (!Array.isArray(data)) return []
+  return data.flatMap((row) => {
+    if (!isRecord(row)) return []
+    const id =
+      (typeof row.jid === 'string' && row.jid) ||
+      (typeof row.pn === 'string' && row.pn) ||
+      (typeof row.id === 'string' && row.id) ||
+      ''
+    if (!id) return []
+    const admin = typeof row.admin === 'string' ? row.admin : undefined
+    const isAdmin =
+      row.isAdmin === true ||
+      row.isSuperAdmin === true ||
+      (typeof admin === 'string' && admin.length > 0 && admin !== 'null')
+    return [
+      {
+        id,
+        ...(typeof row.jid === 'string' ? { jid: row.jid } : {}),
+        ...(admin ? { admin } : {}),
+        isAdmin,
+      },
+    ]
+  })
+}
+
+function readMemberCount(row: Json): number | undefined {
+  for (const key of ['size', 'participantsCount', 'participantCount', 'membersCount', 'memberCount']) {
+    const value = row[key]
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return value
+  }
+  if (Array.isArray(row.participants)) return row.participants.length
+  return undefined
+}
+
+function normalizeLiveStatus(raw: string): WassenderLiveStatus {
+  const status = raw.toLowerCase()
+  if (
+    status === 'connected' ||
+    status === 'connecting' ||
+    status === 'disconnected' ||
+    status === 'need_scan' ||
+    status === 'need_passkey' ||
+    status === 'logged_out' ||
+    status === 'expired'
+  ) {
+    return status
+  }
+  return 'unknown'
 }
 
 function unwrapData(body: unknown): unknown {

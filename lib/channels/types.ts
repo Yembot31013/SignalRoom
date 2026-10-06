@@ -29,6 +29,15 @@ export type ParsedWebhookEvent =
   | { kind: 'deleted'; externalId: string }
   | { kind: 'receipt'; externalId: string; status: DeliveryStatus }
 
+export type ChannelGroupInfo = {
+  id: string
+  name: string
+  description: string
+  owner?: string
+  memberCount?: number
+  createdAt?: string
+}
+
 export interface ChannelAdapter {
   readonly channel: Channel
   getConnectionStatus(workspaceId: string): Promise<ConnectionStatus>
@@ -43,9 +52,11 @@ export interface ChannelAdapter {
     hint: string
   }>
   listGroups(workspaceId: string): Promise<ChannelGroup[]>
+  getGroupInfo(workspaceId: string, groupId: string): Promise<ChannelGroupInfo>
   getParticipants(workspaceId: string, groupId: string): Promise<
-    Array<{ id: string; name: string; handle?: string }>
+    Array<{ id: string; name: string; handle?: string; isAdmin?: boolean }>
   >
+  /** Hard-blocked — SignalRoom never posts in the group. */
   sendGroupMessage(input: {
     workspaceId: string
     groupId: string

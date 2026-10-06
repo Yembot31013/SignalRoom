@@ -102,7 +102,7 @@ button:active { transform: scale(.97); }
 }
 
 .wizard-scene {
-  perspective: 1400px;
+  perspective: none;
 }
 .wizard-grid {
   pointer-events: none;
@@ -137,21 +137,18 @@ button:active { transform: scale(.97); }
   opacity: 0.18;
 }
 .wizard-stage {
-  transform-style: preserve-3d;
+  position: relative;
+  z-index: 1;
 }
 .wizard-card {
+  position: relative;
+  z-index: 1;
   border: 1px solid rgba(255,255,255,0.08);
   background: linear-gradient(180deg, rgba(255,255,255,0.07), rgba(255,255,255,0.03));
   border-radius: 2rem;
   padding: 2.25rem;
   box-shadow: 0 40px 120px rgba(0,0,0,0.35);
-  transform: rotateX(6deg) rotateY(-8deg);
   backdrop-filter: blur(16px);
-}
-@media (min-width: 768px) {
-  .wizard-card {
-    transform: rotateX(7deg) rotateY(-10deg);
-  }
 }
 
 /* Onboarding — glass + reactive field */

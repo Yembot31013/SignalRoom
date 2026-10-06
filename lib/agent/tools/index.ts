@@ -1,9 +1,14 @@
 import { createDraftOutreachTool } from './draft-outreach'
+import { createGetGroupInfoTool } from './get-group-info'
 import { createSearchProjectDocsTool } from './search-project-docs'
 import type { AgentToolContext } from './context'
 
 export function createAgentToolset(ctx: AgentToolContext) {
-  return [createSearchProjectDocsTool(ctx), createDraftOutreachTool()] as const
+  return [
+    createSearchProjectDocsTool(ctx),
+    createGetGroupInfoTool(ctx),
+    createDraftOutreachTool(),
+  ] as const
 }
 
 export function getAgentTool(name: string, ctx: AgentToolContext) {

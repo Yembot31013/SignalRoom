@@ -14,6 +14,17 @@ export async function listTargetingScopes(workspaceId: string): Promise<Targetin
   return scopes
 }
 
+export async function getTargetingScope(id: string): Promise<TargetingScope | null> {
+  const raw = await getKv().get(keys.targeting(id))
+  if (raw === null) return null
+  return parseStored(targetingScopeSchema, raw, 'targeting')
+}
+
+export async function getDefaultTargetingScope(workspaceId: string): Promise<TargetingScope | null> {
+  const scopes = await listTargetingScopes(workspaceId)
+  return scopes.find((scope) => scope.isDefault) ?? scopes[0] ?? null
+}
+
 export async function saveTargetingScope(scope: TargetingScope): Promise<TargetingScope> {
   const next = targetingScopeSchema.parse(scope)
   const kv = getKv()

@@ -18,7 +18,8 @@ export async function GET(): Promise<Response> {
       ownerUserId: userId,
       step: 'channel',
       inheritProjectTargeting: true,
-      firstMessage: '',
+      purposePrompt: '',
+      avoidAdmins: true,
       name: '',
       updatedAt: nowIso(),
     })
@@ -53,7 +54,8 @@ export async function PUT(request: Request): Promise<Response> {
       ownerUserId: userId,
       step: parsed.data.step,
       inheritProjectTargeting: parsed.data.inheritProjectTargeting,
-      firstMessage: parsed.data.firstMessage,
+      purposePrompt: parsed.data.purposePrompt,
+      avoidAdmins: parsed.data.avoidAdmins,
       name: parsed.data.name,
       ...(parsed.data.channel ? { channel: parsed.data.channel } : {}),
       ...(parsed.data.connectionId ? { connectionId: parsed.data.connectionId } : {}),
@@ -67,4 +69,3 @@ export async function PUT(request: Request): Promise<Response> {
     return errorResponse(error)
   }
 }
-

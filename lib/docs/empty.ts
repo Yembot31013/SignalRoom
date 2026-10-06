@@ -68,7 +68,7 @@ export function emptyProjectDocs(websiteUrl: string): ProjectDocs {
       doSay: [],
       dontSay: ['Buy now', 'Limited time offer', 'Book a demo'],
       inGroupRule: filled(
-        'Never pitch, price, or ask for a meeting in the group. Helpful replies only. Outreach is 1:1 after a real pain signal.',
+        'Never send anything in the group — no intros, replies, or pitches. Listen only. Outreach is 1:1 after a real pain signal.',
         'ai',
       ),
     },
@@ -84,7 +84,7 @@ export function emptyProjectDocs(websiteUrl: string): ProjectDocs {
       ),
       successLooksLike: filled('', 'ai'),
       neverDo: [
-        'Pitch in the group',
+        'Post or reply in the group',
         'Mass-message the member list',
         'Pretend to be a customer',
       ],

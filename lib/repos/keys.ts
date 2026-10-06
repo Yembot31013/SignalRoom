@@ -15,6 +15,8 @@ export const keys = {
   listenerBySlug: (workspaceId: string, slug: string) =>
     `workspace:${workspaceId}:listener-slug:${slug}`,
   listenerMembers: (listenerId: string) => `listener:${listenerId}:members`,
+  memberByHandle: (listenerId: string, handle: string) =>
+    `listener:${listenerId}:member-handle:${handle}`,
   listenerConversation: (listenerId: string) => `listener:${listenerId}:conversation`,
   listenerWizard: (userId: string) => `user:${userId}:listener-wizard`,
   lead: (leadId: string) => `lead:${leadId}`,
@@ -32,6 +34,8 @@ export const keys = {
   leadByHandle: (channel: Channel, handle: string) => `lead-handle:${channel}:${handle}`,
   wassenderWebhookSecrets: () => 'wassender:webhook-secrets',
   listenerByGroup: (channel: Channel, groupId: string) => `listener-group:${channel}:${groupId}`,
+  listenersByGroup: (channel: Channel, groupId: string) =>
+    `listener-group-set:${channel}:${groupId}`,
   rateWindow: (scope: string, bucket: string) => `ratelimit:${scope}:${bucket}`,
   crawlJob: (jobId: string) => `crawl:${jobId}`,
 } as const

@@ -15,7 +15,14 @@ import { createSdkTools } from '@/lib/agent/sdk-tools'
 import { errorResponse } from '@/lib/errors'
 import { getEnv } from '@/lib/env'
 import { logger } from '@/lib/logger'
-import { getConversation, requireListener, requireWorkspace, saveConversation, setActiveStreamId } from '@/lib/repos'
+import {
+  getConversation,
+  getTargetingScope,
+  requireListener,
+  requireWorkspace,
+  saveConversation,
+  setActiveStreamId,
+} from '@/lib/repos'
 import { nowIso } from '@/lib/schemas'
 import { createAgentStreamContext } from '@/lib/streams/resumable'
 
@@ -47,11 +54,17 @@ export async function POST(
     const messages = readMessages(body)
     const model = resolveLanguageModel(listener.modelId ?? workspace.defaultModelId)
     const existing = await getConversation(listener.id)
+    const targeting = listener.targetingScopeId
+      ? await getTargetingScope(listener.targetingScopeId)
+      : null
     const tools = createSdkTools({ workspaceId: workspace.id, listenerId: listener.id })
 
     const result = streamText({
       model,
-      system: buildListenerInstructions(workspace, listener.groupName ?? listener.name),
+      system: buildListenerInstructions(workspace, listener.groupName ?? listener.name, {
+        listener,
+        targeting,
+      }),
       messages: await convertToModelMessages(messages),
       tools,
       stopWhen: isStepCount(8),

@@ -13,18 +13,24 @@ export type SafetyLintResult =
   | { ok: false; flags: Array<{ reason: string; excerpt: string }> }
 
 export function lintOutreachDraft(text: string, context: 'group' | 'direct'): SafetyLintResult {
+  if (context === 'group') {
+    return {
+      ok: false,
+      flags: [
+        {
+          reason: 'Never send messages in the group — listen only, outreach is 1:1',
+          excerpt: 'group',
+        },
+      ],
+    }
+  }
+
   const flags: Array<{ reason: string; excerpt: string }> = []
   for (const rule of PITCHY_PATTERNS) {
     const match = text.match(rule.pattern)
     if (match?.[0]) {
       flags.push({ reason: rule.reason, excerpt: match[0] })
     }
-  }
-  if (context === 'group' && /\b(demo|pricing|book a call)\b/i.test(text)) {
-    flags.push({
-      reason: 'Sales ask in the group can get the account kicked',
-      excerpt: 'demo/pricing/book a call',
-    })
   }
   if (flags.length === 0) return { ok: true, flags: [] }
   return { ok: false, flags }

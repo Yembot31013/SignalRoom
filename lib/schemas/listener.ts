@@ -14,7 +14,6 @@ export const wizardStepSchema = z.enum([
   'connect',
   'group',
   'targeting',
-  'first-message',
   'review',
 ])
 
@@ -30,7 +29,10 @@ export const listenerSchema = z.object({
   memberCount: z.number().int().nonnegative().optional(),
   connectionId: z.string().min(1).optional(),
   targetingScopeId: z.string().min(1).optional(),
+  purposePrompt: z.string().optional(),
+  avoidAdmins: z.boolean().default(true),
   modelId: z.string().min(1).optional(),
+  /** @deprecated Never post in-group. Kept optional for legacy stored listeners. */
   firstMessage: z.string().optional(),
   activeStreamId: z.string().min(1).nullable(),
   createdAt: isoDateSchema,
@@ -47,8 +49,9 @@ export const listenerWizardDraftSchema = z.object({
   groupId: z.string().min(1).optional(),
   groupName: z.string().optional(),
   targetingScopeId: z.string().min(1).optional(),
-  inheritProjectTargeting: z.boolean(),
-  firstMessage: z.string(),
+  inheritProjectTargeting: z.boolean().default(true),
+  purposePrompt: z.string().default(''),
+  avoidAdmins: z.boolean().default(true),
   name: z.string(),
   updatedAt: isoDateSchema,
 })

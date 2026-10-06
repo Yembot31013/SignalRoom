@@ -35,6 +35,7 @@ export const groupMemberSchema = z.object({
   name: z.string().min(1),
   company: z.string(),
   role: z.string().optional(),
+  isAdmin: z.boolean().optional(),
   messagesCount: z.number().int().nonnegative(),
   lastActiveAt: isoDateSchema.optional(),
   status: memberStatusSchema,

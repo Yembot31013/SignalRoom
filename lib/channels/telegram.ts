@@ -49,12 +49,23 @@ export const telegramAdapter: ChannelAdapter = {
     return []
   },
 
+  async getGroupInfo(_workspaceId, groupId) {
+    return {
+      id: groupId,
+      name: groupId,
+      description: '',
+    }
+  },
+
   async getParticipants() {
     return []
   },
 
   async sendGroupMessage() {
-    throw new AppError('channel_disconnected', 'Telegram is not connected yet')
+    throw new AppError(
+      'forbidden',
+      'SignalRoom never posts in the group. Listen only — outreach is 1:1.',
+    )
   },
 
   async sendDirectMessage() {

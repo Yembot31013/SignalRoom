@@ -9,7 +9,8 @@ describe('wizard step validation', () => {
     const parsed = wizardDraftInputSchema.safeParse({
       step: 'connect',
       inheritProjectTargeting: true,
-      firstMessage: '',
+      purposePrompt: '',
+      avoidAdmins: true,
       name: '',
     })
     expect(parsed.success).toBe(false)
@@ -20,10 +21,25 @@ describe('wizard step validation', () => {
       step: 'review',
       channel: 'telegram',
       inheritProjectTargeting: true,
-      firstMessage: 'Hello everyone, listening in and happy to help on fleet ops.',
+      purposePrompt: 'fleet operators',
+      avoidAdmins: true,
       name: 'Lagos Founders',
     })
     expect(parsed.success).toBe(false)
+  })
+
+  it('accepts a complete review draft without any group message', () => {
+    const parsed = wizardDraftInputSchema.safeParse({
+      step: 'review',
+      channel: 'telegram',
+      groupId: 'g1',
+      groupName: 'Lagos Founders',
+      inheritProjectTargeting: true,
+      purposePrompt: 'fleet operators',
+      avoidAdmins: true,
+      name: 'Fleet listen',
+    })
+    expect(parsed.success).toBe(true)
   })
 })
 
@@ -44,15 +60,22 @@ describe('crawl js-shell detection', () => {
 })
 
 describe('registries', () => {
-  it('exposes searchProjectDocs as a named tool', () => {
-    expect(getAgentTool('searchProjectDocs', { workspaceId: 'ws_1', listenerId: 'lsn_1' })?.name).toBe(
-      'searchProjectDocs',
-    )
+  it('exposes searchProjectDocs and getGroupInfo as named tools', () => {
+    const ctx = { workspaceId: 'ws_1', listenerId: 'lsn_1' }
+    expect(getAgentTool('searchProjectDocs', ctx)?.name).toBe('searchProjectDocs')
+    expect(getAgentTool('getGroupInfo', ctx)?.name).toBe('getGroupInfo')
   })
 
-  it('registers whatsapp and telegram adapters', () => {
+  it('registers whatsapp and telegram adapters that refuse group send', async () => {
     ensureChannelAdapters()
     expect(getChannelAdapter('whatsapp').channel).toBe('whatsapp')
     expect(getChannelAdapter('telegram').channel).toBe('telegram')
+    await expect(
+      getChannelAdapter('whatsapp').sendGroupMessage({
+        workspaceId: 'ws_1',
+        groupId: 'g1',
+        text: 'hi',
+      }),
+    ).rejects.toThrow(/never posts in the group/i)
   })
 })

@@ -5,23 +5,29 @@ import { nowIso } from '@/lib/schemas'
 import {
   getLead,
   getLeadByHandle,
-  getListenerByGroup,
   getMember,
+  getMemberByHandle,
   keys,
-  listMembers,
+  listActiveListenersByGroup,
   saveLead,
   saveMember,
 } from '@/lib/repos'
 import { jidToHandle } from '@/lib/channels/wassender-parse'
 import type { DeliveryStatus, ParsedInboundMessage, ParsedWebhookEvent } from '@/lib/channels/types'
-import type { GroupMember, Lead, ThreadMessage } from '@/lib/schemas'
+import type { GroupMember, Lead, Listener, ThreadMessage } from '@/lib/schemas'
 
 type MessageAnchor = { kind: 'member' | 'lead'; id: string }
+
+type IngestResult = {
+  accepted: boolean
+  duplicate?: boolean
+  ignored?: boolean
+}
 
 export async function ingestWebhookEvent(
   channel: 'whatsapp' | 'telegram',
   event: ParsedWebhookEvent,
-): Promise<{ accepted: boolean; duplicate?: boolean; ignored?: boolean }> {
+): Promise<IngestResult> {
   if (event.kind === 'inbound') {
     return ingestInboundMessage(channel, event.message)
   }
@@ -37,28 +43,49 @@ export async function ingestWebhookEvent(
   return { accepted: false, ignored: true }
 }
 
+/**
+ * Hot path: gate first (no Redis dedupe / writes), then dedupe, then persist.
+ * - Group traffic with no active listener → drop
+ * - Personal DMs we did not initiate → drop
+ */
 export async function ingestInboundMessage(
   channel: 'whatsapp' | 'telegram',
   message: ParsedInboundMessage,
-): Promise<{ accepted: boolean; duplicate: boolean }> {
-  const kv = getKv()
-  const first = await kv.set(keys.webhookDedupe(channel, message.externalId), 1, {
-    nx: true,
-    ex: 60 * 60 * 24 * 3,
-  })
-  if (!first) return { accepted: false, duplicate: true }
-
+): Promise<IngestResult> {
   if (message.isDirect) {
     return ingestDirectReply(channel, message)
   }
 
-  const listener = await getListenerByGroup(channel, message.groupId)
-  if (!listener) {
-    logger.info('webhook.inbound', 'no listener for group', { channel, groupId: message.groupId })
-    return { accepted: true, duplicate: false }
+  const listeners = await listActiveListenersByGroup(channel, message.groupId)
+  if (listeners.length === 0) {
+    logger.info('webhook.inbound', 'drop — no active listener for group', {
+      channel,
+      groupId: message.groupId,
+    })
+    return { accepted: false, ignored: true }
   }
-  const members = await listMembers(listener.id)
-  const existing = members.find((member) => member.channelUserId === message.senderId)
+
+  if (!(await claimMessage(channel, message.externalId))) {
+    return { accepted: false, duplicate: true }
+  }
+
+  let anchored = false
+  for (const listener of listeners) {
+    const memberId = await upsertGroupMember(listener, message)
+    if (!anchored) {
+      await rememberAnchor(channel, message.externalId, { kind: 'member', id: memberId })
+      anchored = true
+    }
+  }
+  logger.info('webhook.inbound', 'stored group message', {
+    listenerIds: listeners.map((listener) => listener.id),
+    groupId: message.groupId,
+  })
+  return { accepted: true, duplicate: false }
+}
+
+async function upsertGroupMember(listener: Listener, message: ParsedInboundMessage): Promise<string> {
+  const existing = await getMemberByHandle(listener.id, message.senderId)
   const inbound = {
     id: message.externalId,
     text: message.text,
@@ -67,16 +94,24 @@ export async function ingestInboundMessage(
     isLeadSignal: false,
   }
   if (existing) {
+    const blockedAdmin = Boolean(listener.avoidAdmins && existing.isAdmin)
     const next: GroupMember = {
       ...existing,
       lastActiveAt: message.sentAt,
       messagesCount: existing.messagesCount + 1,
       lastSnippet: snippet(message.text, existing),
       messages: [...existing.messages, inbound].slice(-40),
+      ...(blockedAdmin
+        ? {
+            status: 'excluded' as const,
+            aiMindCategory: 'excluded' as const,
+            aiMindThought: 'Group admin — avoid-admins is on for this listener.',
+            reasoning: 'Skipped for outreach because avoidAdmins is enabled.',
+          }
+        : {}),
     }
     await saveMember(next)
-    await rememberAnchor(channel, message.externalId, { kind: 'member', id: existing.id })
-    if (existing.inboxLeadId) {
+    if (existing.inboxLeadId && !blockedAdmin) {
       await appendLeadMessage(existing.inboxLeadId, {
         id: message.externalId,
         sender: 'lead',
@@ -84,46 +119,47 @@ export async function ingestInboundMessage(
         time: message.sentAt,
       })
     }
-  } else {
-    const created: GroupMember = {
-      id: createId('mem'),
-      workspaceId: listener.workspaceId,
-      listenerId: listener.id,
-      channelUserId: message.senderId,
-      name: message.senderName,
-      company: '',
-      messagesCount: 1,
-      lastActiveAt: message.sentAt,
-      status: 'evaluating',
-      aiMindCategory: 'should-reach',
-      aiMindThought: 'Inbound group message captured from webhook.',
-      lastSnippet: message.text.slice(0, 280),
-      reasoning: 'Raw webhook ingest — scoring happens in the listener agent.',
-      messages: [inbound],
-    }
-    await saveMember(created)
-    await rememberAnchor(channel, message.externalId, { kind: 'member', id: created.id })
+    return existing.id
   }
-  logger.info('webhook.inbound', 'stored group message', {
+  const created: GroupMember = {
+    id: createId('mem'),
+    workspaceId: listener.workspaceId,
     listenerId: listener.id,
-    groupId: message.groupId,
-  })
-  return { accepted: true, duplicate: false }
+    channelUserId: message.senderId,
+    name: message.senderName,
+    company: '',
+    messagesCount: 1,
+    lastActiveAt: message.sentAt,
+    status: 'evaluating',
+    aiMindCategory: 'should-reach',
+    aiMindThought: 'Inbound group message captured from webhook.',
+    lastSnippet: message.text.slice(0, 280),
+    reasoning: 'Raw webhook ingest — scoring happens in the listener agent.',
+    messages: [inbound],
+  }
+  await saveMember(created)
+  return created.id
 }
 
 async function ingestDirectReply(
   channel: 'whatsapp' | 'telegram',
   message: ParsedInboundMessage,
-): Promise<{ accepted: boolean; duplicate: boolean }> {
+): Promise<IngestResult> {
   const handle = jidToHandle(message.senderId)
   const lead = await getLeadByHandle(channel, handle)
-  if (!lead) {
-    logger.info('webhook.inbound', 'direct message ignored until this number is a lead', {
+  if (!lead || !wasInitiatedByUs(lead)) {
+    logger.info('webhook.inbound', 'drop — personal message not initiated by us', {
       channel,
       senderId: handle,
+      hasLead: Boolean(lead),
     })
-    return { accepted: true, duplicate: false }
+    return { accepted: false, ignored: true }
   }
+
+  if (!(await claimMessage(channel, message.externalId))) {
+    return { accepted: false, duplicate: true }
+  }
+
   await appendLeadMessage(lead.id, {
     id: message.externalId,
     sender: 'lead',
@@ -132,6 +168,19 @@ async function ingestDirectReply(
   })
   await rememberAnchor(channel, message.externalId, { kind: 'lead', id: lead.id })
   return { accepted: true, duplicate: false }
+}
+
+/** True only when we already sent at least one 1:1 message in this thread. */
+export function wasInitiatedByUs(lead: Lead): boolean {
+  return lead.messages.some((item) => item.sender === 'me')
+}
+
+async function claimMessage(channel: 'whatsapp' | 'telegram', externalId: string): Promise<boolean> {
+  const first = await getKv().set(keys.webhookDedupe(channel, externalId), 1, {
+    nx: true,
+    ex: 60 * 60 * 24 * 3,
+  })
+  return Boolean(first)
 }
 
 async function markDeleted(channel: 'whatsapp' | 'telegram', externalId: string): Promise<boolean> {

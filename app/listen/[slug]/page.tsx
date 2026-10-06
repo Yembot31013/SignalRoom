@@ -16,13 +16,16 @@ type ListenerPayload = {
     channel: 'whatsapp' | 'telegram'
     groupName?: string
     status: string
-    firstMessage?: string
   }
   members: Array<{
     id: string
     name: string
     role?: string
     company: string
+    isAdmin?: boolean
+    messagesCount: number
+    lastSnippet?: string
+    status?: string
   }>
   targeting: {
     offer?: string
@@ -30,6 +33,10 @@ type ListenerPayload = {
     geography: { selected: string[] }
     decisionMakers: { selected: string[] }
   } | null
+}
+
+function messageCountLabel(count: number): string {
+  return count === 1 ? '1 message' : `${count} messages`
 }
 
 async function fetchListener(url: string): Promise<ListenerPayload | null> {
@@ -82,6 +89,11 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
                 <h1 className="text-2xl font-black tracking-tight">{data.listener.name}</h1>
                 <p className="mt-1 text-xs text-[var(--muted)]">
                   {data.listener.groupName ?? data.listener.channel} · {data.listener.status}
+                  {data.members.length > 0
+                    ? ` · ${data.members.length} members · ${messageCountLabel(
+                        data.members.reduce((sum, member) => sum + (member.messagesCount ?? 0), 0),
+                      )}`
+                    : ''}
                 </p>
               </div>
             </div>
@@ -90,19 +102,20 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
 
         {data ? (
           <div className="mx-auto w-full max-w-3xl space-y-6 px-6 py-6">
-            {data.listener.firstMessage ? (
-              <section className="rounded-2xl border border-[var(--border)] bg-white p-4 dark:border-[#222226] dark:bg-[#161619]">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--muted)]">
-                  First DM draft
-                </p>
-                <p className="mt-1 text-xs whitespace-pre-wrap">{data.listener.firstMessage}</p>
-              </section>
-            ) : null}
-
             <section className="space-y-2">
-              <div className="flex items-center gap-2">
-                <Users size={14} />
-                <h2 className="text-sm font-black">Group members</h2>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Users size={14} />
+                  <h2 className="text-sm font-black">Group members</h2>
+                </div>
+                {data.members.length > 0 ? (
+                  <p className="text-[11px] text-[var(--muted)]">
+                    {data.members.length} members ·{' '}
+                    {messageCountLabel(
+                      data.members.reduce((sum, member) => sum + (member.messagesCount ?? 0), 0),
+                    )}
+                  </p>
+                ) : null}
               </div>
               {data.members.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-[var(--border)] px-4 py-8 text-center">
@@ -114,14 +127,32 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
                 </div>
               ) : (
                 <ul className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-white dark:divide-[#222226] dark:border-[#222226] dark:bg-[#161619]">
-                  {data.members.map((member) => (
-                    <li key={member.id} className="px-4 py-3">
-                      <p className="text-xs font-black">{member.name}</p>
-                      <p className="text-[11px] text-[var(--muted)]">
-                        {[member.role, member.company].filter(Boolean).join(' · ') || 'Member'}
-                      </p>
-                    </li>
-                  ))}
+                  {[...data.members]
+                    .sort((a, b) => (b.messagesCount ?? 0) - (a.messagesCount ?? 0))
+                    .map((member) => (
+                      <li key={member.id} className="flex items-start justify-between gap-3 px-4 py-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-black">{member.name}</p>
+                          <p className="text-[11px] text-[var(--muted)]">
+                            {[
+                              member.isAdmin ? 'Admin' : null,
+                              member.role,
+                              member.company,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ') || 'Member'}
+                          </p>
+                          {member.lastSnippet ? (
+                            <p className="mt-1 truncate text-[11px] text-[var(--muted)]">
+                              {member.lastSnippet}
+                            </p>
+                          ) : null}
+                        </div>
+                        <p className="shrink-0 text-[11px] font-semibold tabular-nums text-[var(--muted)]">
+                          {messageCountLabel(member.messagesCount ?? 0)}
+                        </p>
+                      </li>
+                    ))}
                 </ul>
               )}
             </section>

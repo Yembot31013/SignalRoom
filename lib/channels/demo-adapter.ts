@@ -67,11 +67,26 @@ export function createDemoAwareAdapter(channel: Channel): ChannelAdapter {
     async listGroups() {
       return DEMO_GROUPS[channel]
     },
+    async getGroupInfo(_workspaceId, groupId) {
+      const match = DEMO_GROUPS[channel].find((group) => group.id === groupId)
+      return {
+        id: groupId,
+        name: match?.name ?? groupId,
+        description:
+          match?.name === 'Lagos Founders'
+            ? 'Operators and founders trading notes on logistics, fleets, and last-mile delivery in Lagos.'
+            : '',
+        ...(match?.memberCount !== undefined ? { memberCount: match.memberCount } : {}),
+      }
+    },
     async getParticipants() {
       return []
     },
     async sendGroupMessage() {
-      throw new AppError('channel_disconnected', 'Sending is not wired for this session yet')
+      throw new AppError(
+        'forbidden',
+        'SignalRoom never posts in the group. Listen only — outreach is 1:1.',
+      )
     },
     async sendDirectMessage() {
       throw new AppError('channel_disconnected', 'Sending is not wired for this session yet')

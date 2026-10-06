@@ -1,8 +1,24 @@
 import { requireUserId } from '@/lib/auth/session'
-import { lintOutreachDraft } from '@/lib/agent/safety-lint'
+import { ensureChannelAdapters, getChannelAdapter } from '@/lib/channels'
 import { errorResponse, ok } from '@/lib/errors'
+import { createId } from '@/lib/ids'
+import { jidToHandle } from '@/lib/channels/wassender-parse'
 import { wizardDraftInputSchema } from '@/lib/listeners/wizard'
-import { clearWizardDraft, createListener, getWizardDraft } from '@/lib/repos'
+import {
+  applySpecializationToScope,
+} from '@/lib/listeners/specialize-targeting'
+import { purposeOnlySpecialization } from '@/lib/listeners/targeting-specialize'
+import {
+  clearWizardDraft,
+  createListener,
+  getDefaultTargetingScope,
+  getTargetingScope,
+  getWizardDraft,
+  listMembers,
+  saveMember,
+  saveTargetingScope,
+} from '@/lib/repos'
+import { nowIso } from '@/lib/schemas'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
 
 export async function POST(): Promise<Response> {
@@ -23,8 +39,9 @@ export async function POST(): Promise<Response> {
       groupId: draft.groupId,
       groupName: draft.groupName,
       targetingScopeId: draft.targetingScopeId,
-      inheritProjectTargeting: draft.inheritProjectTargeting,
-      firstMessage: draft.firstMessage,
+      inheritProjectTargeting: draft.inheritProjectTargeting ?? true,
+      purposePrompt: draft.purposePrompt ?? '',
+      avoidAdmins: draft.avoidAdmins ?? true,
       name: draft.name || draft.groupName || 'Listener',
     })
     if (!parsed.success || !parsed.data.channel || !parsed.data.groupId) {
@@ -33,24 +50,37 @@ export async function POST(): Promise<Response> {
         {
           success: false,
           data: null,
-          error: first?.message ?? 'Finish channel, group, and first message first.',
+          error: first?.message ?? 'Finish channel, group, and purpose first.',
           code: 'validation',
         },
         { status: 400 },
       )
     }
-    const lint = lintOutreachDraft(parsed.data.firstMessage, 'group')
-    if (!lint.ok) {
-      return Response.json(
-        {
-          success: false,
-          data: null,
-          error: `First message blocked: ${lint.flags.map((flag) => flag.reason).join(', ')}`,
-          code: 'safety_blocked',
-        },
-        { status: 422 },
+
+    const project = await getDefaultTargetingScope(workspace.id)
+    let targetingScopeId = parsed.data.targetingScopeId
+    if (!targetingScopeId && project) {
+      const specialized = purposeOnlySpecialization(project, parsed.data.purposePrompt)
+      const scope = await saveTargetingScope(
+        applySpecializationToScope(project, specialized, {
+          id: createId('tgt'),
+          workspaceId: workspace.id,
+          purpose: parsed.data.purposePrompt,
+          avoidAdmins: parsed.data.avoidAdmins,
+        }),
       )
+      targetingScopeId = scope.id
+    } else if (targetingScopeId) {
+      const existingScope = await getTargetingScope(targetingScopeId)
+      if (existingScope) {
+        await saveTargetingScope({
+          ...existingScope,
+          avoidAdmins: parsed.data.avoidAdmins,
+          purpose: parsed.data.purposePrompt || existingScope.purpose,
+        })
+      }
     }
+
     const listener = await createListener({
       workspaceId: workspace.id,
       name: parsed.data.name,
@@ -59,9 +89,68 @@ export async function POST(): Promise<Response> {
       groupId: parsed.data.groupId,
       groupName: parsed.data.groupName,
       connectionId: parsed.data.connectionId,
-      targetingScopeId: parsed.data.targetingScopeId,
-      firstMessage: parsed.data.firstMessage,
+      targetingScopeId,
+      purposePrompt: parsed.data.purposePrompt || undefined,
+      avoidAdmins: parsed.data.avoidAdmins,
     })
+
+    if (targetingScopeId) {
+      const scope = await getTargetingScope(targetingScopeId)
+      if (scope) {
+        await saveTargetingScope({ ...scope, listenerId: listener.id })
+      }
+    }
+
+    ensureChannelAdapters()
+    const adapter = getChannelAdapter(parsed.data.channel)
+    const participants = await adapter
+      .getParticipants(workspace.id, parsed.data.groupId)
+      .catch(() => [])
+    const existing = await listMembers(listener.id)
+    const byHandle = new Map(existing.map((member) => [member.channelUserId, member]))
+    for (const participant of participants) {
+      const handle = jidToHandle(participant.handle ?? participant.id)
+      const prior = byHandle.get(handle)
+      const isAdmin = Boolean(participant.isAdmin)
+      const blocked = parsed.data.avoidAdmins && isAdmin
+      if (prior) {
+        await saveMember({
+          ...prior,
+          isAdmin,
+          ...(blocked
+            ? {
+                status: 'excluded' as const,
+                aiMindCategory: 'excluded' as const,
+                aiMindThought: 'Group admin — avoid-admins is on for this listener.',
+                reasoning: 'Skipped for outreach because avoidAdmins is enabled.',
+              }
+            : {}),
+        })
+        continue
+      }
+      await saveMember({
+        id: createId('mem'),
+        workspaceId: workspace.id,
+        listenerId: listener.id,
+        channelUserId: handle,
+        name: participant.name || handle,
+        company: '',
+        isAdmin,
+        messagesCount: 0,
+        lastActiveAt: nowIso(),
+        status: blocked ? 'excluded' : 'passive',
+        aiMindCategory: blocked ? 'excluded' : 'passive',
+        aiMindThought: blocked
+          ? 'Group admin — avoid-admins is on for this listener.'
+          : 'Synced from group roster.',
+        lastSnippet: '',
+        reasoning: blocked
+          ? 'Skipped for outreach because avoidAdmins is enabled.'
+          : 'Roster sync — waiting for a pain signal.',
+        messages: [],
+      })
+    }
+
     await clearWizardDraft(userId)
     return ok(listener)
   } catch (error) {
