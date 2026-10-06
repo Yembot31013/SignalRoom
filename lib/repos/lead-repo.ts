@@ -31,5 +31,15 @@ export async function saveLead(lead: Lead): Promise<Lead> {
   const kv = getKv()
   await kv.set(keys.lead(next.id), next)
   await kv.sadd(keys.workspaceLeads(next.workspaceId), next.id)
+  const handle = next.phone.trim() || next.handle.trim()
+  if (handle) {
+    await kv.set(keys.leadByHandle(next.channel, handle), next.id)
+  }
   return next
+}
+
+export async function getLeadByHandle(channel: Lead['channel'], handle: string): Promise<Lead | null> {
+  const id = await getKv().get(keys.leadByHandle(channel, handle))
+  if (typeof id !== 'string') return null
+  return getLead(id)
 }

@@ -3,6 +3,12 @@ import { groupMemberSchema, type GroupMember } from '@/lib/schemas'
 import { keys } from './keys'
 import { parseStored } from './parse'
 
+export async function getMember(id: string): Promise<GroupMember | null> {
+  const raw = await getKv().get(keys.member(id))
+  if (raw === null) return null
+  return parseStored(groupMemberSchema, raw, 'member')
+}
+
 export async function listMembers(listenerId: string): Promise<GroupMember[]> {
   const ids = await getKv().smembers(keys.listenerMembers(listenerId))
   const members: GroupMember[] = []

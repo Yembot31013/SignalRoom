@@ -11,6 +11,8 @@ export type ConnectContinueInput = {
   password?: string
 }
 
+export type DeliveryStatus = 'sent' | 'delivered' | 'read' | 'failed'
+
 export type ParsedInboundMessage = {
   externalId: string
   groupId: string
@@ -20,6 +22,12 @@ export type ParsedInboundMessage = {
   sentAt: string
   isDirect: boolean
 }
+
+export type ParsedWebhookEvent =
+  | { kind: 'inbound'; message: ParsedInboundMessage }
+  | { kind: 'sent'; externalId: string; to: string; sentAt: string }
+  | { kind: 'deleted'; externalId: string }
+  | { kind: 'receipt'; externalId: string; status: DeliveryStatus }
 
 export interface ChannelAdapter {
   readonly channel: Channel
@@ -49,5 +57,5 @@ export interface ChannelAdapter {
     text: string
   }): Promise<{ externalId: string; deferredUntil?: string }>
   verifyWebhook(headers: Headers, rawBody: string): Promise<boolean>
-  parseWebhook(payload: unknown): Promise<ParsedInboundMessage | null>
+  parseWebhook(payload: unknown): Promise<ParsedWebhookEvent | null>
 }

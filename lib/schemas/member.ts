@@ -23,6 +23,8 @@ export const groupMessageHistoryItemSchema = z.object({
   time: z.string(),
   direction: z.enum(['received', 'sent']),
   isLeadSignal: z.boolean().optional(),
+  deletedAt: isoDateSchema.optional(),
+  deliveryStatus: z.enum(['sent', 'delivered', 'read', 'failed']).optional(),
 })
 
 export const groupMemberSchema = z.object({

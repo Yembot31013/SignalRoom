@@ -27,6 +27,9 @@ export const keys = {
   sendDue: () => 'queue:sends:due',
   webhookDedupe: (channel: Channel, messageId: string) =>
     `webhook:${channel}:msg:${messageId}`,
+  messageAnchor: (channel: Channel, messageId: string) =>
+    `msg-anchor:${channel}:${messageId}`,
+  leadByHandle: (channel: Channel, handle: string) => `lead-handle:${channel}:${handle}`,
   wassenderWebhookSecrets: () => 'wassender:webhook-secrets',
   listenerByGroup: (channel: Channel, groupId: string) => `listener-group:${channel}:${groupId}`,
   rateWindow: (scope: string, bucket: string) => `ratelimit:${scope}:${bucket}`,

@@ -13,6 +13,7 @@ export function buildListenerInstructions(workspace: Workspace, groupName: strin
     projectBrief(workspace.docs),
     '',
     'If a fact is missing from the brief, say you do not know. Do not invent customers, prices, or proof.',
+    'If a stored message is marked deleted on WhatsApp, keep it for continuity but do not treat it as something they still want you to act on. Prefer later, non-deleted messages.',
     'Follow the playbook: first DM, qualifying questions, and handoff rules in the brief.',
     'Use searchProjectDocs when you need a fact. Use draftOutreach for copy. Stay concise.',
   ].join('\n')

@@ -19,8 +19,8 @@ export {
   saveWizardDraft,
   clearWizardDraft,
 } from './listener-repo'
-export { getLead, requireLead, listLeads, saveLead } from './lead-repo'
-export { listMembers, saveMember } from './member-repo'
+export { getLead, requireLead, listLeads, saveLead, getLeadByHandle } from './lead-repo'
+export { listMembers, saveMember, getMember } from './member-repo'
 export { listTargetingScopes, saveTargetingScope } from './targeting-repo'
 export { getConnection, getConnectionByChannel, listConnections, saveConnection } from './connection-repo'
 export { getConversation, saveConversation, setActiveStreamId } from './conversation-repo'

@@ -15,10 +15,27 @@ describe('wassender webhook parse', () => {
         timestamp: 1710000000,
       },
     })
-    expect(parsed?.groupId).toBe('120363@g.us')
-    expect(parsed?.senderName).toBe('Ada')
-    expect(parsed?.text).toContain('dispatch')
-    expect(parsed?.isDirect).toBe(false)
+    expect(parsed?.kind).toBe('inbound')
+    if (parsed?.kind !== 'inbound') return
+    expect(parsed.message.groupId).toBe('120363@g.us')
+    expect(parsed.message.senderName).toBe('Ada')
+    expect(parsed.message.text).toContain('dispatch')
+    expect(parsed.message.isDirect).toBe(false)
+  })
+
+  it('treats messages-group.received as group traffic', () => {
+    const parsed = parseWassenderWebhook({
+      event: 'messages-group.received',
+      data: {
+        id: 'wamid.g',
+        messageBody: 'Anyone using a TMS?',
+        from: '2348099990000',
+        remoteJid: '120363@g.us',
+      },
+    })
+    expect(parsed?.kind).toBe('inbound')
+    if (parsed?.kind !== 'inbound') return
+    expect(parsed.message.isDirect).toBe(false)
   })
 
   it('reads Baileys-shaped group messages', () => {
@@ -35,9 +52,35 @@ describe('wassender webhook parse', () => {
         message: { conversation: 'Who handles rider payouts?' },
       },
     })
-    expect(parsed?.externalId).toBe('ABC')
-    expect(parsed?.senderId).toContain('2348012345678')
-    expect(parsed?.text).toContain('rider')
+    expect(parsed?.kind).toBe('inbound')
+    if (parsed?.kind !== 'inbound') return
+    expect(parsed.message.externalId).toBe('ABC')
+    expect(parsed.message.senderId).toContain('2348012345678')
+    expect(parsed.message.text).toContain('rider')
+  })
+
+  it('parses message.sent and messages.delete', () => {
+    expect(
+      parseWassenderWebhook({
+        event: 'message.sent',
+        data: { id: 'out.1', to: '2348012345678@s.whatsapp.net', timestamp: 1710000000 },
+      }),
+    ).toMatchObject({ kind: 'sent', externalId: 'out.1', to: '2348012345678' })
+    expect(
+      parseWassenderWebhook({
+        event: 'messages.delete',
+        data: { key: { id: 'wamid.1' } },
+      }),
+    ).toEqual({ kind: 'deleted', externalId: 'wamid.1' })
+  })
+
+  it('parses delivery receipts', () => {
+    expect(
+      parseWassenderWebhook({
+        event: 'message-receipt.update',
+        data: { id: 'out.1', status: 'read' },
+      }),
+    ).toEqual({ kind: 'receipt', externalId: 'out.1', status: 'read' })
   })
 
   it('ignores status-only events', () => {

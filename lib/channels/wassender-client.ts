@@ -6,8 +6,13 @@ export const WASSENDER_API_BASE = 'https://www.wasenderapi.com/api'
 
 export const WASSENDER_WEBHOOK_EVENTS = [
   'messages.received',
-  'session.status',
+  'messages-group.received',
+  'messages-personal.received',
+  'message.sent',
+  'messages.delete',
+  'message-receipt.update',
   'messages.update',
+  'session.status',
 ] as const
 
 type Json = Record<string, unknown>

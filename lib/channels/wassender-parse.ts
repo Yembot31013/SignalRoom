@@ -1,29 +1,59 @@
 import { timingSafeEqual } from 'node:crypto'
-import type { ParsedInboundMessage } from '@/lib/channels/types'
+import type { DeliveryStatus, ParsedInboundMessage, ParsedWebhookEvent } from '@/lib/channels/types'
 
-const MESSAGE_EVENTS = new Set([
+const INBOUND_EVENTS = new Set([
   'messages.received',
+  'messages-group.received',
+  'messages-personal.received',
   'messages.upsert',
   'message',
   'messages.upsert.incoming',
 ])
 
-export function secretsMatch(left: string, right: string): boolean {
-  if (!left || !right) return false
-  const a = Buffer.from(left)
-  const b = Buffer.from(right)
-  if (a.length !== b.length) return false
-  return timingSafeEqual(a, b)
-}
+const SENT_EVENTS = new Set(['message.sent', 'messages.sent'])
+const DELETE_EVENTS = new Set(['messages.delete', 'message.deleted', 'messages.deleted'])
+const RECEIPT_EVENTS = new Set(['message-receipt.update', 'messages.update'])
 
-export function parseWassenderWebhook(payload: unknown): ParsedInboundMessage | null {
+export function parseWassenderWebhook(payload: unknown): ParsedWebhookEvent | null {
   if (!isRecord(payload)) return null
   const event = typeof payload.event === 'string' ? payload.event : ''
-  if (event && !MESSAGE_EVENTS.has(event) && !event.startsWith('messages.')) {
-    return null
-  }
   const data = isRecord(payload.data) ? payload.data : payload
   const key = isRecord(data.key) ? data.key : {}
+  const externalId =
+    stringField(data, 'id', 'messageId') || stringField(key, 'id') || stringField(data, 'msgId')
+
+  if (DELETE_EVENTS.has(event) || data.deleted === true) {
+    if (!externalId) return null
+    return { kind: 'deleted', externalId }
+  }
+  if (SENT_EVENTS.has(event) || (data.fromMe === true && event === 'messages.update' && hasAck(data, key))) {
+    if (!externalId) return null
+    return {
+      kind: 'sent',
+      externalId,
+      to: jidToHandle(
+        stringField(data, 'to', 'chatId', 'remoteJid') || stringField(key, 'remoteJid'),
+      ),
+      sentAt: timestampToIso(data.timestamp ?? data.messageTimestamp ?? payload.timestamp),
+    }
+  }
+  if (RECEIPT_EVENTS.has(event)) {
+    const status = receiptStatus(data, key)
+    if (!externalId || !status) return null
+    return { kind: 'receipt', externalId, status }
+  }
+  if (event && !INBOUND_EVENTS.has(event) && !event.startsWith('messages')) return null
+
+  const inbound = parseInbound(payload, event, data, key)
+  return inbound ? { kind: 'inbound', message: inbound } : null
+}
+
+function parseInbound(
+  payload: Record<string, unknown>,
+  event: string,
+  data: Record<string, unknown>,
+  key: Record<string, unknown>,
+): ParsedInboundMessage | null {
   const message = isRecord(data.message) ? data.message : {}
   const remoteJid = stringField(data, 'groupJid', 'remoteJid', 'chatId') || stringField(key, 'remoteJid')
   const fromMe = data.fromMe === true || key.fromMe === true
@@ -34,22 +64,53 @@ export function parseWassenderWebhook(payload: unknown): ParsedInboundMessage | 
     stringField(data, 'from', 'senderId', 'participant') ||
     stringField(key, 'participant', 'remoteJid') ||
     'unknown'
+  const forcedGroup = event === 'messages-group.received'
+  const forcedDirect = event === 'messages-personal.received'
   const isGroup =
-    data.isGroup === true ||
-    (typeof remoteJid === 'string' && remoteJid.endsWith('@g.us'))
+    forcedGroup ||
+    (!forcedDirect &&
+      (data.isGroup === true || (typeof remoteJid === 'string' && remoteJid.endsWith('@g.us'))))
   const groupId = isGroup ? remoteJid || senderId : senderId
   const externalId =
     stringField(data, 'id', 'messageId') || stringField(key, 'id') || `${groupId}:${text.slice(0, 24)}`
-  const sentAt = timestampToIso(data.timestamp ?? data.messageTimestamp ?? payload.timestamp)
   return {
     externalId,
     groupId,
-    senderId: senderId.replace(/@s\.whatsapp\.net$/i, ''),
+    senderId: jidToHandle(senderId),
     senderName: stringField(data, 'pushName', 'notifyName', 'senderName') || senderId,
     text,
-    sentAt,
+    sentAt: timestampToIso(data.timestamp ?? data.messageTimestamp ?? payload.timestamp),
     isDirect: !isGroup,
   }
+}
+
+export function jidToHandle(value: string): string {
+  return value.replace(/@s\.whatsapp\.net$/i, '').replace(/@g\.us$/i, '').replace(/@lid$/i, '')
+}
+
+export function secretsMatch(left: string, right: string): boolean {
+  if (!left || !right) return false
+  const a = Buffer.from(left)
+  const b = Buffer.from(right)
+  if (a.length !== b.length) return false
+  return timingSafeEqual(a, b)
+}
+
+function hasAck(data: Record<string, unknown>, key: Record<string, unknown>): boolean {
+  return Boolean(receiptStatus(data, key) || data.fromMe === true || key.fromMe === true)
+}
+
+function receiptStatus(
+  data: Record<string, unknown>,
+  key: Record<string, unknown>,
+): DeliveryStatus | null {
+  const raw = stringField(data, 'status', 'ack', 'receipt') || stringField(key, 'status')
+  const normalized = raw.toLowerCase()
+  if (normalized === '2' || normalized === 'server' || normalized === 'sent') return 'sent'
+  if (normalized === '3' || normalized === 'delivery' || normalized === 'delivered') return 'delivered'
+  if (normalized === '4' || normalized === 'read' || normalized === 'played') return 'read'
+  if (normalized === 'error' || normalized === 'failed') return 'failed'
+  return null
 }
 
 function extractText(data: Record<string, unknown>, message: Record<string, unknown>): string {
@@ -81,6 +142,7 @@ function stringField(record: Record<string, unknown>, ...keys: string[]): string
   for (const key of keys) {
     const value = record[key]
     if (typeof value === 'string' && value.trim()) return value.trim()
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value)
   }
   return ''
 }

@@ -1,5 +1,5 @@
 import { ensureChannelAdapters, getChannelAdapter } from '@/lib/channels'
-import { ingestInboundMessage } from '@/lib/channels/inbound'
+import { ingestWebhookEvent } from '@/lib/channels/inbound'
 import { errorResponse, ok } from '@/lib/errors'
 import { logger } from '@/lib/logger'
 import { whatsappWebhookPath } from '@/lib/http/public-origin'
@@ -8,7 +8,7 @@ export async function GET(): Promise<Response> {
   return ok({
     ok: true,
     path: whatsappWebhookPath(),
-    hint: 'Paste https://<this-app-host>/api/webhooks/whatsapp into Wasender session settings.',
+    hint: 'Paste https://<this-app-host>/api/webhooks/whatsapp into Wasender. APP_URL is this app origin, not Wasender.',
   })
 }
 
@@ -37,7 +37,7 @@ export async function POST(request: Request): Promise<Response> {
     if (!parsed) {
       return ok({ received: true, ignored: true })
     }
-    const result = await ingestInboundMessage('whatsapp', parsed)
+    const result = await ingestWebhookEvent('whatsapp', parsed)
     return ok({ received: true, ...result })
   } catch (error) {
     logger.error('webhook.whatsapp', 'handler failed', {

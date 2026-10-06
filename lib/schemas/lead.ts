@@ -20,7 +20,8 @@ export const threadMessageSchema = z.object({
   sender: threadSenderSchema,
   text: z.string(),
   time: z.string(),
-  status: z.enum(['sent', 'delivered', 'read']).optional(),
+  status: z.enum(['queued', 'sending', 'sent', 'delivered', 'read', 'failed']).optional(),
+  deletedAt: isoDateSchema.optional(),
   authorName: z.string().optional(),
 })
 
