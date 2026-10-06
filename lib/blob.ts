@@ -12,6 +12,14 @@ export async function storeTextBlob(
   body: string,
   contentType = 'text/plain',
 ): Promise<StoredBlob> {
+  return storeBlob(pathname, body, contentType)
+}
+
+export async function storeBlob(
+  pathname: string,
+  body: string | Blob | ArrayBuffer,
+  contentType: string,
+): Promise<StoredBlob> {
   const env = getEnv()
   if (isDemoMode(env) || !env.BLOB_READ_WRITE_TOKEN) {
     return {

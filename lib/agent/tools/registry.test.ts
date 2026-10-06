@@ -60,10 +60,12 @@ describe('crawl js-shell detection', () => {
 })
 
 describe('registries', () => {
-  it('exposes searchProjectDocs and getGroupInfo as named tools', () => {
+  it('exposes search, group info, and artifact tools', () => {
     const ctx = { workspaceId: 'ws_1', listenerId: 'lsn_1' }
     expect(getAgentTool('searchProjectDocs', ctx)?.name).toBe('searchProjectDocs')
     expect(getAgentTool('getGroupInfo', ctx)?.name).toBe('getGroupInfo')
+    expect(getAgentTool('listArtifacts', ctx)?.name).toBe('listArtifacts')
+    expect(getAgentTool('readArtifact', ctx)?.name).toBe('readArtifact')
   })
 
   it('registers whatsapp and telegram adapters that refuse group send', async () => {

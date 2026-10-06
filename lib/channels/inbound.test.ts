@@ -40,6 +40,8 @@ function baseLead(overrides: Partial<Lead> = {}): Lead {
     signalContext: '',
     reasons: [],
     currentDraft: '',
+    leadApproval: 'approved',
+    outreachDirection: 'Fleet ops — reference dispatch pain',
     messages: [],
     notes: [],
     ...overrides,

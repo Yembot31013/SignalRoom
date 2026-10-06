@@ -23,6 +23,7 @@ export {
 } from './listener-repo'
 export { getLead, requireLead, listLeads, saveLead, getLeadByHandle } from './lead-repo'
 export { listMembers, saveMember, getMember, getMemberByHandle } from './member-repo'
+export { getArtifact, listArtifacts, saveArtifact } from './artifact-repo'
 export {
   listTargetingScopes,
   saveTargetingScope,

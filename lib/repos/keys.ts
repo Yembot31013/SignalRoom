@@ -18,6 +18,8 @@ export const keys = {
   memberByHandle: (listenerId: string, handle: string) =>
     `listener:${listenerId}:member-handle:${handle}`,
   listenerConversation: (listenerId: string) => `listener:${listenerId}:conversation`,
+  listenerArtifacts: (listenerId: string) => `listener:${listenerId}:artifacts`,
+  artifact: (artifactId: string) => `artifact:${artifactId}`,
   listenerWizard: (userId: string) => `user:${userId}:listener-wizard`,
   lead: (leadId: string) => `lead:${leadId}`,
   member: (memberId: string) => `member:${memberId}`,

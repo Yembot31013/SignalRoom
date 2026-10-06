@@ -59,6 +59,10 @@ export const leadSchema = z.object({
   signalContext: z.string(),
   reasons: z.array(z.string()),
   currentDraft: z.string(),
+  /** Angle the inbox agent will take once this lead is approved. */
+  outreachDirection: z.string().optional(),
+  /** Approve the lead (not each first DM). pending = needs operator OK. */
+  leadApproval: z.enum(['pending', 'approved', 'skipped']).default('pending'),
   messages: z.array(threadMessageSchema),
   notes: z.array(leadNoteSchema),
   autoReply: z

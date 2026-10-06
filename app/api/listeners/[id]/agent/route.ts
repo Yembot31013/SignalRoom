@@ -28,6 +28,28 @@ import { createAgentStreamContext } from '@/lib/streams/resumable'
 
 export const maxDuration = 60
 
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  try {
+    await requireUserId()
+    const { id } = await context.params
+    await requireListener(id)
+    const conversation = await getConversation(id)
+    return Response.json({
+      success: true,
+      data: {
+        messages: Array.isArray(conversation?.messages) ? conversation.messages : [],
+        activeStreamId: conversation?.activeStreamId ?? null,
+      },
+      error: null,
+    })
+  } catch (error) {
+    return errorResponse(error)
+  }
+}
+
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> },

@@ -1,4 +1,5 @@
 import { requireUserId } from '@/lib/auth/session'
+import { buildListenerKickoffMessage } from '@/lib/agent/kickoff'
 import { ensureChannelAdapters, getChannelAdapter } from '@/lib/channels'
 import { errorResponse, ok } from '@/lib/errors'
 import { createId } from '@/lib/ids'
@@ -15,6 +16,7 @@ import {
   getTargetingScope,
   getWizardDraft,
   listMembers,
+  saveConversation,
   saveMember,
   saveTargetingScope,
 } from '@/lib/repos'
@@ -150,6 +152,20 @@ export async function POST(): Promise<Response> {
         messages: [],
       })
     }
+
+    const scopeForKickoff = targetingScopeId ? await getTargetingScope(targetingScopeId) : null
+    const kickoff = buildListenerKickoffMessage({
+      listener,
+      targeting: scopeForKickoff,
+    })
+    await saveConversation({
+      id: `conv_${listener.id}`,
+      workspaceId: workspace.id,
+      listenerId: listener.id,
+      activeStreamId: null,
+      messages: [kickoff],
+      updatedAt: nowIso(),
+    })
 
     await clearWizardDraft(userId)
     return ok(listener)

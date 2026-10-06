@@ -17,6 +17,12 @@ type LeadRow = {
   status?: string
   channel?: string
   inboxStatus?: InboxFilterTab
+  leadApproval?: 'pending' | 'approved' | 'skipped'
+  outreachDirection?: string
+  signalQuote?: string
+  signalContext?: string
+  reasons?: string[]
+  intentScore?: number
   lastMessage?: string
   preview?: string
   timestamp?: string
@@ -49,13 +55,44 @@ function InboxContent() {
   const tabParam = searchParams.get('tab')
   const tab: InboxFilterTab =
     tabParam === 'sent' ? 'sent' : tabParam === 'got-reply' ? 'got-reply' : 'needs-reply'
-  const { data, isLoading } = useSWR('/api/workspace', fetchInbox)
+  const { data, isLoading, mutate } = useSWR('/api/workspace', fetchInbox)
   const leads = useMemo(() => {
     const rows = data?.leads ?? []
     return rows.filter((lead) => (lead.inboxStatus ?? 'needs-reply') === tab)
   }, [data?.leads, tab])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const selected = leads.find((lead) => lead.id === selectedId) ?? leads[0] ?? null
+  const [directionDraft, setDirectionDraft] = useState('')
+  const [approveBusy, setApproveBusy] = useState(false)
+  const [approveError, setApproveError] = useState<string | null>(null)
+
+  const pendingApproval = selected && (selected.leadApproval ?? 'pending') === 'pending'
+
+  async function approveLead(decision: 'approved' | 'skipped') {
+    if (!selected) return
+    setApproveBusy(true)
+    setApproveError(null)
+    try {
+      const response = await fetch(`/api/leads/${selected.id}/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          decision,
+          outreachDirection: directionDraft.trim() || selected.outreachDirection,
+        }),
+      })
+      const envelope = readApiEnvelope(await response.json())
+      if (!envelope?.success) {
+        throw new Error(envelope?.error ?? 'Could not update approval')
+      }
+      setDirectionDraft('')
+      await mutate()
+    } catch (caught) {
+      setApproveError(caught instanceof Error ? caught.message : 'Could not update approval')
+    } finally {
+      setApproveBusy(false)
+    }
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -110,15 +147,26 @@ function InboxContent() {
                   <li key={lead.id}>
                     <button
                       type="button"
-                      onClick={() => setSelectedId(lead.id)}
+                      onClick={() => {
+                        setSelectedId(lead.id)
+                        setDirectionDraft(lead.outreachDirection ?? '')
+                        setApproveError(null)
+                      }}
                       className={classNames(
                         'w-full border-b border-[var(--border)] px-4 py-3 text-left dark:border-[#222226]',
                         active ? 'bg-[#fff8ec] dark:bg-[#1c1c20]' : 'bg-transparent',
                       )}
                     >
-                      <p className="text-xs font-black">{lead.name}</p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-black">{lead.name}</p>
+                        {(lead.leadApproval ?? 'pending') === 'pending' ? (
+                          <span className="rounded-full bg-[var(--yellow)]/30 px-1.5 py-0.5 text-[9px] font-bold">
+                            Approve
+                          </span>
+                        ) : null}
+                      </div>
                       <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--muted)]">
-                        {lead.preview ?? lead.lastMessage ?? 'No messages yet'}
+                        {lead.outreachDirection || lead.preview || lead.lastMessage || 'No messages yet'}
                       </p>
                     </button>
                   </li>
@@ -135,11 +183,78 @@ function InboxContent() {
                 <p className="text-sm font-black">{selected.name}</p>
                 <p className="text-[11px] text-[var(--muted)]">
                   {[selected.company, selected.channel].filter(Boolean).join(' · ') || 'WhatsApp thread'}
+                  {typeof selected.intentScore === 'number' ? ` · score ${selected.intentScore}` : ''}
                 </p>
               </div>
+
+              {pendingApproval ? (
+                <div className="space-y-3 border-b border-[var(--border)] bg-[#fff8ec] px-5 py-4 dark:border-[#222226] dark:bg-[#1c1c20]">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--muted)]">
+                    Approve lead · see message direction
+                  </p>
+                  <p className="text-xs text-[var(--muted)]">
+                    First DM does not need a separate approval. You approve the person and the angle —
+                    the inbox agent sends and replies from there.
+                  </p>
+                  {selected.signalQuote ? (
+                    <blockquote className="rounded-xl border border-[var(--border)] bg-white px-3 py-2 text-[12px] dark:border-[#222226] dark:bg-[#161619]">
+                      “{selected.signalQuote}”
+                    </blockquote>
+                  ) : null}
+                  {selected.signalContext ? (
+                    <p className="text-[11px] text-[var(--muted)]">{selected.signalContext}</p>
+                  ) : null}
+                  {(selected.reasons ?? []).length > 0 ? (
+                    <ul className="list-disc space-y-1 pl-4 text-[11px] text-[var(--muted)]">
+                      {selected.reasons!.map((reason) => (
+                        <li key={reason}>{reason}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  <label className="block">
+                    <span className="text-[11px] font-bold">Outreach direction</span>
+                    <textarea
+                      value={directionDraft || selected.outreachDirection || ''}
+                      onChange={(event) => setDirectionDraft(event.target.value)}
+                      rows={3}
+                      placeholder="e.g. Fleet ops owner — reference late POD proof from Tuesday, ask how they assign riders today."
+                      className="mt-1 w-full resize-none rounded-xl border border-[var(--border)] bg-white px-3 py-2 text-xs outline-none dark:border-[#222226] dark:bg-[#161619]"
+                    />
+                  </label>
+                  {approveError ? <p className="text-[11px] text-red-600">{approveError}</p> : null}
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={approveBusy}
+                      onClick={() => void approveLead('approved')}
+                      className="rounded-full bg-[var(--yellow)] px-4 py-2 text-[11px] font-bold text-[var(--ink)] disabled:opacity-50"
+                    >
+                      {approveBusy ? 'Saving…' : 'Approve lead'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={approveBusy}
+                      onClick={() => void approveLead('skipped')}
+                      className="rounded-full border border-[var(--border)] px-4 py-2 text-[11px] font-bold disabled:opacity-50 dark:border-[#222226]"
+                    >
+                      Skip
+                    </button>
+                  </div>
+                </div>
+              ) : selected.outreachDirection ? (
+                <div className="border-b border-[var(--border)] px-5 py-3 text-[11px] text-[var(--muted)] dark:border-[#222226]">
+                  <span className="font-bold text-[var(--ink)] dark:text-white">Direction: </span>
+                  {selected.outreachDirection}
+                </div>
+              ) : null}
+
               <div className="flex-1 space-y-3 overflow-y-auto px-5 py-5">
                 {(selected.messages ?? []).length === 0 ? (
-                  <p className="text-xs text-[var(--muted)]">No thread yet. Outreach and replies land here.</p>
+                  <p className="text-xs text-[var(--muted)]">
+                    {pendingApproval
+                      ? 'Approve the lead to let the agent send the first 1:1 along that direction.'
+                      : 'No thread yet. Outreach and replies land here.'}
+                  </p>
                 ) : (
                   (selected.messages ?? []).map((message) => (
                     <ThreadBubble key={message.id} message={message} />

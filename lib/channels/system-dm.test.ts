@@ -37,6 +37,7 @@ function lead(): Lead {
     signalContext: '',
     reasons: [],
     currentDraft: '',
+    leadApproval: 'approved',
     messages: [],
     notes: [],
   }

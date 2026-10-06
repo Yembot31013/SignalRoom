@@ -1,0 +1,89 @@
+export type DeedPhase = 'running' | 'done' | 'error'
+
+export type ToolDeed = {
+  label: string
+  hint: string
+  phase: DeedPhase
+}
+
+const DEED_COPY: Record<string, { running: string; done: string; error: string }> = {
+  searchProjectDocs: {
+    running: 'Checking project docs…',
+    done: 'Checked project docs',
+    error: 'Docs lookup failed',
+  },
+  getGroupInfo: {
+    running: 'Reading group info…',
+    done: 'Loaded group info',
+    error: 'Group info unavailable',
+  },
+  draftOutreach: {
+    running: 'Drafting 1:1 outreach…',
+    done: 'Outreach draft ready',
+    error: 'Draft blocked',
+  },
+  readArtifact: {
+    running: 'Reading attached file…',
+    done: 'Read attachment',
+    error: 'Could not read attachment',
+  },
+  listArtifacts: {
+    running: 'Listing attachments…',
+    done: 'Listed attachments',
+    error: 'Could not list attachments',
+  },
+}
+
+export function phaseFromState(state: string): DeedPhase {
+  const s = state.toLowerCase()
+  if (s.includes('error') || s.includes('fail')) return 'error'
+  if (s.includes('result') || s.includes('complete') || s.includes('output') || s === 'done') {
+    return 'done'
+  }
+  return 'running'
+}
+
+export function toolDeedFor(params: {
+  toolName: string
+  state: string
+  input?: unknown
+  output?: unknown
+}): ToolDeed {
+  let phase = phaseFromState(params.state)
+  if (phase === 'done' && outputLooksFailed(params.output)) phase = 'error'
+  const copy = DEED_COPY[params.toolName] ?? {
+    running: 'Working…',
+    done: 'Done',
+    error: 'Something failed',
+  }
+  const subject = pickSubject(params.input, params.output)
+  const base = phase === 'running' ? copy.running : phase === 'done' ? copy.done : copy.error
+  return {
+    label: subject ? `${base.replace(/…$/, '')} · ${subject}` : base,
+    hint: subject ? `${params.toolName}: ${subject}` : params.toolName,
+    phase,
+  }
+}
+
+function outputLooksFailed(output: unknown): boolean {
+  if (!output || typeof output !== 'object') return false
+  const row = output as Record<string, unknown>
+  if (row.blocked === true) return true
+  if (row.found === false) return true
+  if (row.ok === false) return true
+  return false
+}
+
+function pickSubject(input: unknown, output: unknown): string {
+  for (const source of [input, output]) {
+    if (!source || typeof source !== 'object') continue
+    const row = source as Record<string, unknown>
+    for (const key of ['query', 'reason', 'memberName', 'name', 'filename']) {
+      const value = row[key]
+      if (typeof value === 'string' && value.trim()) {
+        return value.trim().length > 42 ? `${value.trim().slice(0, 42)}…` : value.trim()
+      }
+    }
+  }
+  return ''
+}

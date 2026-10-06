@@ -452,3 +452,59 @@ button:active { transform: scale(.97); }
   .onboard-orb { animation: none; }
   .onboard-glass { transform: none !important; }
 }
+
+/* Listener agent tool deeds (inline loading feedback) */
+.agent-deed {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: 100%;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--yellow) 10%, transparent);
+  padding: 0.35rem 0.7rem;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.dark .agent-deed {
+  border-color: #2a2a2e;
+  color: #f5f5f5;
+}
+.agent-deed-running {
+  border-color: color-mix(in srgb, var(--yellow) 55%, var(--border));
+}
+.agent-deed-done {
+  opacity: 0.92;
+}
+.agent-deed-error {
+  border-color: color-mix(in srgb, #f04438 50%, var(--border));
+  background: color-mix(in srgb, #f04438 12%, transparent);
+}
+.agent-deed-mark {
+  display: inline-flex;
+  width: 0.85rem;
+  height: 0.85rem;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+}
+.agent-deed-pulse {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: var(--yellow);
+  animation: agent-deed-pulse 1s ease-in-out infinite;
+}
+.agent-deed-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@keyframes agent-deed-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-deed-pulse { animation: none; }
+}
