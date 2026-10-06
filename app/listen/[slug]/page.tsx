@@ -6,6 +6,7 @@ import { ArrowLeft, Radio, Users } from 'lucide-react'
 import useSWR from 'swr'
 import { Shell } from '@/components/signalroom/shell'
 import { WhatsAppIcon, TelegramIcon } from '@/components/signalroom/channel-icons'
+import { readApiEnvelope } from '@/lib/http/envelope'
 
 type ListenerPayload = {
   listener: {
@@ -34,10 +35,11 @@ type ListenerPayload = {
 async function fetchListener(url: string): Promise<ListenerPayload | null> {
   const response = await fetch(url)
   const payload: unknown = await response.json()
-  if (typeof payload !== 'object' || payload === null || !('success' in payload) || !payload.success) {
+  const envelope = readApiEnvelope(payload)
+  if (!envelope?.success || envelope.data === null || typeof envelope.data !== 'object') {
     return null
   }
-  return (payload as { data: ListenerPayload }).data
+  return envelope.data as ListenerPayload
 }
 
 export default function ListenerPage({ params }: { params: Promise<{ slug: string }> }) {

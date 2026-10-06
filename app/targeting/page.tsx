@@ -6,6 +6,7 @@ import { Plus, Target } from 'lucide-react'
 import useSWR from 'swr'
 import { Shell } from '@/components/signalroom/shell'
 import { ActionButton } from '@/components/ui/busy-control'
+import { readApiEnvelope } from '@/lib/http/envelope'
 import type { TargetingScope } from '@/lib/schemas'
 
 type TargetingPayload = {
@@ -16,10 +17,11 @@ type TargetingPayload = {
 async function fetchTargeting(url: string): Promise<TargetingPayload> {
   const response = await fetch(url)
   const payload: unknown = await response.json()
-  if (typeof payload !== 'object' || payload === null || !('success' in payload) || !payload.success) {
+  const envelope = readApiEnvelope(payload)
+  if (!envelope?.success || envelope.data === null || typeof envelope.data !== 'object') {
     return { workspace: null, scopes: [] }
   }
-  const data = (payload as { data: TargetingPayload }).data
+  const data = envelope.data as TargetingPayload
   return { workspace: data.workspace, scopes: data.scopes ?? [] }
 }
 
@@ -50,12 +52,9 @@ export default function TargetingPage() {
         body: JSON.stringify(active),
       })
       const payload: unknown = await response.json()
-      if (typeof payload !== 'object' || payload === null || !('success' in payload) || !payload.success) {
-        throw new Error(
-          payload && typeof payload === 'object' && 'error' in payload && typeof payload.error === 'string'
-            ? payload.error
-            : 'Could not save targeting.',
-        )
+      const envelope = readApiEnvelope(payload)
+      if (!envelope?.success) {
+        throw new Error(envelope?.error ?? 'Could not save targeting.')
       }
       await mutate()
       setSaved(true)

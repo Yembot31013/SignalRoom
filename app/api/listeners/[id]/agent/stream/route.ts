@@ -1,9 +1,9 @@
-import { createResumableStreamContext } from 'resumable-stream'
 import { after } from 'next/server'
 import { requireUserId } from '@/lib/auth/session'
 import { errorResponse } from '@/lib/errors'
 import { getEnv } from '@/lib/env'
 import { getConversation, requireListener } from '@/lib/repos'
+import { createAgentStreamContext } from '@/lib/streams/resumable'
 
 export async function GET(
   _request: Request,
@@ -19,7 +19,7 @@ export async function GET(
     if (!streamId || !env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
       return new Response(null, { status: 204 })
     }
-    const streamContext = createResumableStreamContext({ waitUntil: after })
+    const streamContext = createAgentStreamContext(after)
     const resumed = await streamContext.resumeExistingStream(streamId)
     if (!resumed) {
       return new Response(null, { status: 204 })

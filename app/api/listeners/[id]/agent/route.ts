@@ -8,7 +8,6 @@ import {
   type UIMessage,
 } from 'ai'
 import { after } from 'next/server'
-import { createResumableStreamContext } from 'resumable-stream'
 import { requireUserId } from '@/lib/auth/session'
 import { hasAnyAiKey, resolveLanguageModel } from '@/lib/ai/provider'
 import { buildListenerInstructions } from '@/lib/agent/prompt'
@@ -18,6 +17,7 @@ import { getEnv } from '@/lib/env'
 import { logger } from '@/lib/logger'
 import { getConversation, requireListener, requireWorkspace, saveConversation, setActiveStreamId } from '@/lib/repos'
 import { nowIso } from '@/lib/schemas'
+import { createAgentStreamContext } from '@/lib/streams/resumable'
 
 export const maxDuration = 60
 
@@ -80,7 +80,7 @@ export async function POST(
           return
         }
         const streamId = generateId()
-        const streamContext = createResumableStreamContext({ waitUntil: after })
+        const streamContext = createAgentStreamContext(after)
         await streamContext.createNewResumableStream(streamId, () => stream)
         await setActiveStreamId(listener.id, listener.workspaceId, streamId)
         logger.info('agent.run', 'started resumable stream', { listenerId: listener.id, streamId })
