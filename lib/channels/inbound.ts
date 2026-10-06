@@ -4,7 +4,6 @@ import { logger } from '@/lib/logger'
 import { nowIso } from '@/lib/schemas'
 import {
   getLead,
-  getLeadByHandle,
   getMember,
   getMemberByHandle,
   keys,
@@ -12,6 +11,7 @@ import {
   saveLead,
   saveMember,
 } from '@/lib/repos'
+import { resolveSystemInitiatedLead } from '@/lib/channels/system-dm'
 import { jidToHandle } from '@/lib/channels/wassender-parse'
 import type { DeliveryStatus, ParsedInboundMessage, ParsedWebhookEvent } from '@/lib/channels/types'
 import type { GroupMember, Lead, Listener, ThreadMessage } from '@/lib/schemas'
@@ -36,6 +36,8 @@ export async function ingestWebhookEvent(
     return { accepted: marked, ignored: !marked }
   }
   if (event.kind === 'receipt' || event.kind === 'sent') {
+    // Phone-sent WhatsApp messages arrive here too — only update if we already
+    // anchored the id when SignalRoom sent it. Never open a DM thread from this.
     const status: DeliveryStatus = event.kind === 'sent' ? 'sent' : event.status
     const updated = await markDelivery(channel, event.externalId, status)
     return { accepted: updated, ignored: !updated }
@@ -146,12 +148,12 @@ async function ingestDirectReply(
   message: ParsedInboundMessage,
 ): Promise<IngestResult> {
   const handle = jidToHandle(message.senderId)
-  const lead = await getLeadByHandle(channel, handle)
-  if (!lead || !wasInitiatedByUs(lead)) {
-    logger.info('webhook.inbound', 'drop — personal message not initiated by us', {
+  // Only SignalRoom-sent 1:1s count. Phone "me" chats never open the inbox.
+  const lead = await resolveSystemInitiatedLead(channel, handle)
+  if (!lead) {
+    logger.info('webhook.inbound', 'drop — personal message not initiated by SignalRoom', {
       channel,
       senderId: handle,
-      hasLead: Boolean(lead),
     })
     return { accepted: false, ignored: true }
   }
@@ -168,11 +170,6 @@ async function ingestDirectReply(
   })
   await rememberAnchor(channel, message.externalId, { kind: 'lead', id: lead.id })
   return { accepted: true, duplicate: false }
-}
-
-/** True only when we already sent at least one 1:1 message in this thread. */
-export function wasInitiatedByUs(lead: Lead): boolean {
-  return lead.messages.some((item) => item.sender === 'me')
 }
 
 async function claimMessage(channel: 'whatsapp' | 'telegram', externalId: string): Promise<boolean> {

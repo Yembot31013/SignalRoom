@@ -32,6 +32,8 @@ export const keys = {
   messageAnchor: (channel: Channel, messageId: string) =>
     `msg-anchor:${channel}:${messageId}`,
   leadByHandle: (channel: Channel, handle: string) => `lead-handle:${channel}:${handle}`,
+  /** Set only when SignalRoom (not the phone) sent a 1:1. Gates inbound DMs. */
+  systemDmInitiated: (channel: Channel, handle: string) => `system-dm:${channel}:${handle}`,
   wassenderWebhookSecrets: () => 'wassender:webhook-secrets',
   listenerByGroup: (channel: Channel, groupId: string) => `listener-group:${channel}:${groupId}`,
   listenersByGroup: (channel: Channel, groupId: string) =>

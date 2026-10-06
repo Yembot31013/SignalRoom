@@ -10,7 +10,7 @@ export type ThreadBubbleMessage = {
 }
 
 export function ThreadBubble({ message }: { message: ThreadBubbleMessage }) {
-  const mine = message.sender === 'me' || message.sender === 'agent'
+  const mine = message.sender === 'me' || message.sender === 'agent' || message.sender === 'system'
   const deleted = Boolean(message.deletedAt)
   return (
     <div className={classNames('flex', mine ? 'justify-end' : 'justify-start')}>

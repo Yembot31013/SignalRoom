@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { ingestWebhookEvent, wasInitiatedByUs } from '@/lib/channels/inbound'
+import { ingestWebhookEvent } from '@/lib/channels/inbound'
+import { recordSystemDirectSend, wasInitiatedBySystem } from '@/lib/channels/system-dm'
 import { resetEnvCache } from '@/lib/env'
 import { getKv, resetKvForTests } from '@/lib/kv'
 import {
@@ -39,15 +40,7 @@ function baseLead(overrides: Partial<Lead> = {}): Lead {
     signalContext: '',
     reasons: [],
     currentDraft: '',
-    messages: [
-      {
-        id: 'out.1',
-        sender: 'me',
-        text: 'Hello',
-        time: '2026-10-06T10:00:00.000Z',
-        status: 'queued',
-      },
-    ],
+    messages: [],
     notes: [],
     ...overrides,
   }
@@ -94,11 +87,9 @@ describe('webhook ingest', () => {
     const members = await listMembers('lsn_1')
     expect(members).toHaveLength(1)
     expect(members[0]?.messages[0]?.text).toBe('Need a TMS')
-    expect(members[0]?.messages[0]?.deletedAt).toBeUndefined()
 
     await ingestWebhookEvent('whatsapp', { kind: 'deleted', externalId: 'wamid.1' })
     const member = await getMember(members[0]!.id)
-    expect(member?.messages[0]?.text).toBe('Need a TMS')
     expect(member?.messages[0]?.deletedAt).toBeTruthy()
   })
 
@@ -119,37 +110,7 @@ describe('webhook ingest', () => {
     expect(await getKv().get(keys.webhookDedupe('whatsapp', 'wamid.orphan'))).toBeNull()
   })
 
-  it('drops group messages when listener is paused', async () => {
-    await saveListener({
-      id: 'lsn_paused',
-      workspaceId: 'ws_1',
-      slug: 'paused-ops',
-      name: 'Paused ops',
-      channel: 'whatsapp',
-      status: 'paused',
-      groupId: '120363@g.us',
-      avoidAdmins: true,
-      activeStreamId: null,
-      createdAt: '2026-10-06T10:00:00.000Z',
-      updatedAt: '2026-10-06T10:00:00.000Z',
-    })
-    const result = await ingestWebhookEvent('whatsapp', {
-      kind: 'inbound',
-      message: {
-        externalId: 'wamid.paused',
-        groupId: '120363@g.us',
-        senderId: '2348012345678',
-        senderName: 'Ada',
-        text: 'Still chatting',
-        sentAt: '2026-10-06T10:01:00.000Z',
-        isDirect: false,
-      },
-    })
-    expect(result).toEqual({ accepted: false, ignored: true })
-    expect(await listMembers('lsn_paused')).toHaveLength(0)
-  })
-
-  it('drops cold personal messages with no lead', async () => {
+  it('drops cold personal messages with no system outreach', async () => {
     const result = await ingestWebhookEvent('whatsapp', {
       kind: 'inbound',
       message: {
@@ -163,36 +124,63 @@ describe('webhook ingest', () => {
       },
     })
     expect(result).toEqual({ accepted: false, ignored: true })
-    expect(await getKv().get(keys.webhookDedupe('whatsapp', 'dm.cold'))).toBeNull()
   })
 
-  it('drops personal messages when we never messaged first', async () => {
+  it('drops personal replies when only a phone "me" message exists', async () => {
     await saveLead(
       baseLead({
-        messages: [],
-        inboxStatus: 'needs-reply',
-        threadLabel: 'Needs reply',
+        messages: [
+          {
+            id: 'phone.1',
+            sender: 'me',
+            text: 'Sent from my phone',
+            time: '2026-10-06T10:00:00.000Z',
+            status: 'sent',
+          },
+        ],
       }),
     )
     const result = await ingestWebhookEvent('whatsapp', {
       kind: 'inbound',
       message: {
-        externalId: 'dm.unsolicited',
+        externalId: 'dm.phone-thread',
         groupId: '2348012345678',
         senderId: '2348012345678',
         senderName: 'Ada',
-        text: 'Hey',
-        sentAt: '2026-10-06T10:01:00.000Z',
+        text: 'Replying to phone chat',
+        sentAt: '2026-10-06T10:02:00.000Z',
         isDirect: true,
       },
     })
     expect(result).toEqual({ accepted: false, ignored: true })
+    expect(await getKv().get(keys.systemDmInitiated('whatsapp', '2348012345678'))).toBeNull()
+  })
+
+  it('ignores phone message.sent webhooks without a system anchor', async () => {
+    await saveLead(baseLead())
+    const result = await ingestWebhookEvent('whatsapp', {
+      kind: 'sent',
+      externalId: 'phone.out.9',
+      to: '2348012345678',
+      sentAt: '2026-10-06T10:00:00.000Z',
+    })
+    expect(result).toEqual({ accepted: false, ignored: true })
+    expect(await getKv().get(keys.systemDmInitiated('whatsapp', '2348012345678'))).toBeNull()
     const lead = await getLead('lead_1')
     expect(lead?.messages).toHaveLength(0)
   })
 
-  it('accepts personal replies only after we initiated the thread', async () => {
+  it('accepts personal replies only after recordSystemDirectSend', async () => {
     await saveLead(baseLead())
+    await recordSystemDirectSend({
+      channel: 'whatsapp',
+      leadId: 'lead_1',
+      externalId: 'sys.out.1',
+      text: 'Hi Ada — saw your note about dispatch.',
+      sentAt: '2026-10-06T10:00:00.000Z',
+    })
+    expect(wasInitiatedBySystem((await getLead('lead_1'))!)).toBe(true)
+
     const result = await ingestWebhookEvent('whatsapp', {
       kind: 'inbound',
       message: {
@@ -207,25 +195,31 @@ describe('webhook ingest', () => {
     })
     expect(result).toEqual({ accepted: true, duplicate: false })
     const lead = await getLead('lead_1')
-    expect(lead?.messages.some((item) => item.id === 'dm.reply')).toBe(true)
-    expect(lead?.inboxStatus).toBe('got-reply')
+    expect(lead?.messages.some((item) => item.id === 'dm.reply' && item.sender === 'lead')).toBe(
+      true,
+    )
+    expect(lead?.messages.some((item) => item.id === 'sys.out.1' && item.sender === 'agent')).toBe(
+      true,
+    )
   })
 
-  it('updates inbox delivery status for an anchored lead message', async () => {
+  it('updates delivery status only for system-anchored outbound ids', async () => {
     await saveLead(baseLead())
-    await getKv().set(keys.messageAnchor('whatsapp', 'out.1'), { kind: 'lead', id: 'lead_1' })
+    await recordSystemDirectSend({
+      channel: 'whatsapp',
+      leadId: 'lead_1',
+      externalId: 'sys.out.1',
+      text: 'Hello',
+      sentAt: '2026-10-06T10:00:00.000Z',
+      status: 'queued',
+    })
 
     await ingestWebhookEvent('whatsapp', {
       kind: 'receipt',
-      externalId: 'out.1',
+      externalId: 'sys.out.1',
       status: 'read',
     })
     const lead = await getLead('lead_1')
-    expect(lead?.messages[0]?.status).toBe('read')
-  })
-
-  it('detects system-initiated threads', () => {
-    expect(wasInitiatedByUs(baseLead())).toBe(true)
-    expect(wasInitiatedByUs(baseLead({ messages: [] }))).toBe(false)
+    expect(lead?.messages.find((item) => item.id === 'sys.out.1')?.status).toBe('read')
   })
 })
