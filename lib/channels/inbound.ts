@@ -16,6 +16,7 @@ import {
   saveLead,
   saveMember,
 } from '@/lib/repos'
+import { deriveInboxStatus, inboxThreadLabel } from '@/lib/channels/inbox-status'
 import { resolveSystemInitiatedLead } from '@/lib/channels/system-dm'
 import { jidToHandle } from '@/lib/channels/wassender-parse'
 import type { DeliveryStatus, ParsedInboundMessage, ParsedWebhookEvent } from '@/lib/channels/types'
@@ -164,10 +165,16 @@ async function upsertGroupMember(listener: Listener, message: ParsedInboundMessa
         ? {
             status: 'excluded' as const,
             aiMindCategory: 'excluded' as const,
-            aiMindThought: 'Group admin — avoid-admins is on for this listener.',
+            aiMindThought: '',
             reasoning: 'Skipped for outreach because avoidAdmins is enabled.',
+            inMind: false,
+            needsMindReview: false,
           }
-        : {}),
+        : existing.inboxLeadId || existing.status === 'reached-out'
+          ? {}
+          : {
+              needsMindReview: true,
+            }),
     }
     await saveMember(next)
     logger.debug('webhook.inbound', 'updated existing member', {
@@ -199,11 +206,13 @@ async function upsertGroupMember(listener: Listener, message: ParsedInboundMessa
     company: '',
     messagesCount: 1,
     lastActiveAt: message.sentAt,
-    status: 'evaluating',
-    aiMindCategory: 'should-reach',
-    aiMindThought: 'Inbound group message captured from webhook.',
+    status: 'passive',
+    aiMindCategory: 'passive',
+    aiMindThought: '',
+    inMind: false,
+    needsMindReview: true,
     lastSnippet: message.text.slice(0, 280),
-    reasoning: 'Raw webhook ingest — scoring happens in the listener agent.',
+    reasoning: 'Webhook history stored — agent evaluates and adds to Mind.',
     messages: [inbound],
   }
   await saveMember(created)
@@ -326,13 +335,15 @@ async function markDelivery(
 async function appendLeadMessage(leadId: string, message: ThreadMessage): Promise<void> {
   const lead = await getLead(leadId)
   if (!lead) return
+  const messages = [...lead.messages, message].slice(-80)
   const next: Lead = {
     ...lead,
     preview: message.text.slice(0, 180),
     timestamp: message.time,
     unread: message.sender === 'lead',
-    inboxStatus: message.sender === 'lead' ? 'got-reply' : lead.inboxStatus,
-    messages: [...lead.messages, message].slice(-80),
+    inboxStatus: deriveInboxStatus(messages),
+    threadLabel: inboxThreadLabel(deriveInboxStatus(messages)),
+    messages,
   }
   await saveLead(next)
 }

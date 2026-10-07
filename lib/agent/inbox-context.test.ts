@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest'
+import { buildInboxThreadContext } from '@/lib/agent/inbox-context'
+import type { Lead } from '@/lib/schemas'
+
+function lead(partial: Partial<Lead> = {}): Lead {
+  return {
+    id: 'lead_1',
+    workspaceId: 'ws',
+    listenerId: 'lsn',
+    name: 'Ada',
+    role: '',
+    company: 'Fleet',
+    bio: '',
+    source: 'group',
+    listenerName: 'Jobs',
+    channel: 'whatsapp',
+    phone: '234801',
+    handle: '234801',
+    inboxStatus: 'sent',
+    threadLabel: 'Sent',
+    flaggedAsHot: false,
+    preview: 'hi',
+    timestamp: '2026-01-01T00:00:00.000Z',
+    unread: false,
+    starred: false,
+    intentScore: 50,
+    dealEstimate: '',
+    signalQuote: 'need logistics',
+    signalContext: '',
+    reasons: [],
+    currentDraft: 'Hello',
+    leadApproval: 'approved',
+    messages: [],
+    notes: [],
+    ...partial,
+  }
+}
+
+describe('buildInboxThreadContext', () => {
+  it('includes strategy notes from the listener agent', () => {
+    const text = buildInboxThreadContext(
+      lead({ strategyNotes: '[t] Push booking link gently.' }),
+    )
+    expect(text).toMatch(/Push booking link/i)
+    expect(text).toMatch(/Outreach direction|Strategy notes/i)
+  })
+})

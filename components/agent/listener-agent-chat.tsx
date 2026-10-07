@@ -3,7 +3,7 @@
 import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport, type UIMessage } from 'ai'
 import { Loader2, Paperclip, SendHorizontal, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChatMarkdown } from '@/components/agent/chat-markdown'
 import { ToolDeed } from '@/components/agent/tool-deed'
 import { classNames } from '@/components/signalroom/ui'
@@ -18,30 +18,50 @@ import { readApiEnvelope } from '@/lib/http/envelope'
 
 type PendingFile = { id: string; name: string; file: File }
 
-export function ListenerAgentChat({ listenerId }: { listenerId: string }) {
+type AgentHydrate = {
+  messages: UIMessage[]
+  needsKickoff: boolean
+}
+
+async function loadAgentChat(listenerId: string): Promise<AgentHydrate> {
+  const response = await fetch(`/api/listeners/${listenerId}/agent`, { cache: 'no-store' })
+  const envelope = readApiEnvelope(await response.json())
+  if (!envelope?.success || !envelope.data || typeof envelope.data !== 'object') {
+    return { messages: [], needsKickoff: false }
+  }
+  const data = envelope.data as { messages?: UIMessage[]; needsKickoff?: boolean }
+  return {
+    messages: Array.isArray(data.messages) ? data.messages : [],
+    needsKickoff: Boolean(data.needsKickoff),
+  }
+}
+
+export function ListenerAgentChat({
+  listenerId,
+  focusPrompt,
+  focusKey,
+}: {
+  listenerId: string
+  focusPrompt?: string | null
+  focusKey?: number
+}) {
   const transport = useMemo(
     () => new DefaultChatTransport({ api: `/api/listeners/${listenerId}/agent` }),
     [listenerId],
   )
-  const [seed, setSeed] = useState<UIMessage[] | null>(null)
+  const [seed, setSeed] = useState<AgentHydrate | null>(null)
   const [hydrateError, setHydrateError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
     void (async () => {
       try {
-        const response = await fetch(`/api/listeners/${listenerId}/agent`, { cache: 'no-store' })
-        const envelope = readApiEnvelope(await response.json())
-        if (!envelope?.success || !envelope.data || typeof envelope.data !== 'object') {
-          if (!cancelled) setSeed([])
-          return
-        }
-        const data = envelope.data as { messages?: UIMessage[] }
-        if (!cancelled) setSeed(Array.isArray(data.messages) ? data.messages : [])
+        const next = await loadAgentChat(listenerId)
+        if (!cancelled) setSeed(next)
       } catch {
         if (!cancelled) {
           setHydrateError('Could not load prior chat — starting fresh is fine.')
-          setSeed([])
+          setSeed({ messages: [], needsKickoff: false })
         }
       }
     })()
@@ -63,8 +83,11 @@ export function ListenerAgentChat({ listenerId }: { listenerId: string }) {
       key={listenerId}
       listenerId={listenerId}
       transport={transport}
-      initialMessages={seed}
+      initialMessages={seed.messages}
+      initialNeedsKickoff={seed.needsKickoff}
       hydrateError={hydrateError}
+      focusPrompt={focusPrompt}
+      focusKey={focusKey}
     />
   )
 }
@@ -73,14 +96,20 @@ function ListenerAgentChatSession({
   listenerId,
   transport,
   initialMessages,
+  initialNeedsKickoff,
   hydrateError,
+  focusPrompt,
+  focusKey,
 }: {
   listenerId: string
   transport: DefaultChatTransport<UIMessage>
   initialMessages: UIMessage[]
+  initialNeedsKickoff: boolean
   hydrateError: string | null
+  focusPrompt?: string | null
+  focusKey?: number
 }) {
-  const { messages, sendMessage, status, stop, error } = useChat({
+  const { messages, sendMessage, setMessages, status, stop, error, clearError } = useChat({
     transport,
     messages: initialMessages,
   })
@@ -88,32 +117,120 @@ function ListenerAgentChatSession({
   const [files, setFiles] = useState<PendingFile[]>([])
   const [queueLen, setQueueLen] = useState(0)
   const [uploading, setUploading] = useState(false)
+  const [awaitingBackground, setAwaitingBackground] = useState(false)
   const queueRef = useRef<QueuedUserTurn[]>([])
   const flushingRef = useRef(false)
   const bootstrappedRef = useRef(false)
+  const clearErrorRef = useRef(clearError)
+  clearErrorRef.current = clearError
   const fileRef = useRef<HTMLInputElement>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
   const busy = status === 'submitted' || status === 'streaming'
+  const awaitingKickoffReply =
+    !messages.some((message) => message.role === 'assistant') &&
+    messages.length === 1 &&
+    Boolean(messages[0] && isKickoffUserMessage(messages[0]))
+  const showPending = busy || awaitingBackground || (awaitingKickoffReply && status === 'ready')
 
   useEffect(() => {
     scrollerRef.current?.scrollTo({ top: scrollerRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages, status, queueLen])
 
-  // Kickoff is a user brief — trigger the agent once so it checks pulse/tools without a second bubble.
   useEffect(() => {
-    if (bootstrappedRef.current || busy || status !== 'ready') return
-    if (messages.length !== 1) return
+    if (!focusPrompt?.trim() || focusKey == null) return
+    setInput(focusPrompt.trim())
+  }, [focusKey, focusPrompt])
+
+  // Primary path: live SSE stream in the chat UI (tools + tokens).
+  useEffect(() => {
+    if (!initialNeedsKickoff && !awaitingKickoffReply) return
+    if (bootstrappedRef.current || busy || awaitingBackground) return
+    if (status !== 'ready') return
+    if (!awaitingKickoffReply) return
     const first = messages[0]
-    if (!first || !isKickoffUserMessage(first)) return
+    if (!first) return
     const text = first.parts
       .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
       .map((part) => part.text)
       .join('\n')
       .trim()
     if (!text) return
-    bootstrappedRef.current = true
-    void sendMessage({ text, messageId: first.id })
-  }, [busy, messages, sendMessage, status])
+
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      if (cancelled) return
+      bootstrappedRef.current = true
+      void sendMessage({ text, messageId: first.id }).catch(() => {
+        // Launch background may already hold the lock — fall back to polling.
+        bootstrappedRef.current = false
+        setAwaitingBackground(true)
+      })
+    }, 50)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [
+    awaitingBackground,
+    awaitingKickoffReply,
+    busy,
+    initialNeedsKickoff,
+    messages,
+    sendMessage,
+    status,
+  ])
+
+  // useChat surfaces 409 / transport failures on `error` rather than only via sendMessage().catch.
+  useEffect(() => {
+    if (!error || !awaitingKickoffReply) return
+    const message = error.message.toLowerCase()
+    if (
+      message.includes('409') ||
+      message.includes('conflict') ||
+      message.includes('already running')
+    ) {
+      bootstrappedRef.current = false
+      clearErrorRef.current()
+      setAwaitingBackground(true)
+    }
+  }, [awaitingKickoffReply, error])
+
+  // If stream lost the race to a launch-time background job, poll until the reply is saved.
+  useEffect(() => {
+    if (!awaitingBackground || busy) return
+    if (messages.some((message) => message.role === 'assistant')) {
+      setAwaitingBackground(false)
+      return
+    }
+    let cancelled = false
+    const tick = window.setInterval(() => {
+      void (async () => {
+        try {
+          const next = await loadAgentChat(listenerId)
+          if (cancelled) return
+          if (next.messages.some((message) => message.role === 'assistant')) {
+            setMessages(next.messages)
+            setAwaitingBackground(false)
+          } else if (!next.needsKickoff) {
+            setAwaitingBackground(false)
+          }
+        } catch {
+          // keep polling briefly
+        }
+      })()
+    }, 2_000)
+    const stopAt = window.setTimeout(() => {
+      if (!cancelled) {
+        setAwaitingBackground(false)
+        bootstrappedRef.current = false
+      }
+    }, 90_000)
+    return () => {
+      cancelled = true
+      window.clearInterval(tick)
+      window.clearTimeout(stopAt)
+    }
+  }, [awaitingBackground, busy, listenerId, messages, setMessages])
 
   useEffect(() => {
     if (busy || flushingRef.current) return
@@ -162,7 +279,6 @@ function ListenerAgentChatSession({
     setInput('')
 
     if (busy) {
-      // Stop further model steps after the in-flight tool settles — save tokens.
       void stop?.()
       queueRef.current = enqueueInterrupt(queueRef.current, turn)
       setQueueLen(queueRef.current.length)
@@ -177,7 +293,8 @@ function ListenerAgentChatSession({
       <header className="shrink-0 border-b border-[var(--border)] px-4 py-3 dark:border-[#222226]">
         <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--muted)]">Listener agent</p>
         <p className="mt-0.5 text-xs text-[var(--muted)]">
-          Approves lead fit + outreach direction. First DM sends after lead approval — no per-message gate.
+          Search, evaluate, and add people to Mind with tools. Propose leads — first DM sends after you
+          approve. After send, inbox owns replies; you can still set thread strategy here.
         </p>
       </header>
 
@@ -189,55 +306,64 @@ function ListenerAgentChatSession({
         {messages.length === 0 ? (
           <p className="text-xs text-[var(--muted)]">Kickoff will appear after launch.</p>
         ) : null}
-        {messages.map((message) => (
-          <div
-            key={message.id}
-            className={classNames(
-              'max-w-[95%] space-y-1.5',
-              message.role === 'user' ? 'ml-auto' : 'mr-auto',
-            )}
-          >
-            <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--muted)]">
-              {message.role === 'user' ? 'You' : 'Agent'}
-            </p>
-            {message.parts.map((part, index) => {
-              if (part.type === 'text') {
-                return (
-                  <div
-                    key={`${message.id}-t-${index}`}
-                    className={classNames(
-                      'rounded-2xl px-3 py-2',
-                      message.role === 'user'
-                        ? 'bg-[#111114] text-[#f5f5f5] dark:bg-[#f4f4f5] dark:text-[#111114]'
-                        : 'border border-[var(--border)] bg-white dark:border-[#222226] dark:bg-[#1c1c20]',
-                    )}
-                  >
-                    <ChatMarkdown text={part.text} />
-                  </div>
-                )
-              }
-              if (part.type.startsWith('tool-')) {
-                const toolName = part.type.replace(/^tool-/, '')
-                const state = 'state' in part ? String(part.state) : 'running'
-                const inputPart = 'input' in part ? part.input : undefined
-                const outputPart = 'output' in part ? part.output : undefined
-                return (
-                  <ToolDeed
-                    key={`${message.id}-tool-${index}`}
-                    toolName={toolName}
-                    state={state}
-                    input={inputPart}
-                    output={outputPart}
-                  />
-                )
-              }
-              return null
-            })}
-          </div>
-        ))}
-        {status === 'submitted' ? (
+        {messages.map((message) => {
+          const isUser = message.role === 'user'
+          return (
+            <div
+              key={message.id}
+              className={classNames(
+                'agent-turn',
+                isUser ? 'agent-turn-user' : 'agent-turn-assistant',
+              )}
+            >
+              <p className="agent-turn-meta">
+                {isUser ? 'You' : 'Agent'}
+              </p>
+              <div className={classNames('agent-turn-body', isUser && 'agent-turn-body-user')}>
+                {message.parts.map((part, index) => {
+                  if (part.type === 'text') {
+                    if (!part.text.trim()) return null
+                    return (
+                      <div
+                        key={`${message.id}-t-${index}`}
+                        className={classNames(
+                          'agent-turn-text',
+                          isUser && 'agent-turn-text-user',
+                        )}
+                      >
+                        <ChatMarkdown text={part.text} />
+                      </div>
+                    )
+                  }
+                  if (part.type.startsWith('tool-')) {
+                    const toolName = part.type.replace(/^tool-/, '')
+                    const state = 'state' in part ? String(part.state) : 'running'
+                    const inputPart = 'input' in part ? part.input : undefined
+                    const outputPart = 'output' in part ? part.output : undefined
+                    return (
+                      <ToolDeed
+                        key={`${message.id}-tool-${index}`}
+                        toolName={toolName}
+                        state={state}
+                        input={inputPart}
+                        output={outputPart}
+                      />
+                    )
+                  }
+                  return null
+                })}
+              </div>
+            </div>
+          )
+        })}
+        {showPending ? (
           <p className="inline-flex items-center gap-2 text-[11px] text-[var(--muted)]">
-            <Loader2 className="size-3 animate-spin" /> Thinking…
+            <Loader2 className="size-3 animate-spin" />
+            {status === 'streaming'
+              ? 'Agent responding…'
+              : awaitingBackground
+                ? 'Agent finishing in the background…'
+                : 'Thinking…'}
           </p>
         ) : null}
         {error ? (

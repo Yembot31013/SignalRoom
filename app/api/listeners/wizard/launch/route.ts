@@ -1,8 +1,9 @@
 import { after } from 'next/server'
 import { requireUserId } from '@/lib/auth/session'
 import { buildListenerKickoffMessage } from '@/lib/agent/kickoff'
+import { ensureListenerKickoffReply } from '@/lib/agent/run-kickoff'
 import { ensureChannelAdapters, getChannelAdapter } from '@/lib/channels'
-import { enrichListenerMemberProfiles } from '@/lib/channels/contact-profile'
+import { PROFILE_PAGE_SIZE, enrichListenerMemberProfiles } from '@/lib/channels/contact-profile'
 import { errorResponse, ok } from '@/lib/errors'
 import { createId } from '@/lib/ids'
 import { jidToHandle } from '@/lib/channels/wassender-parse'
@@ -125,8 +126,9 @@ export async function POST(): Promise<Response> {
             ? {
                 status: 'excluded' as const,
                 aiMindCategory: 'excluded' as const,
-                aiMindThought: 'Group admin — avoid-admins is on for this listener.',
+                aiMindThought: '',
                 reasoning: 'Skipped for outreach because avoidAdmins is enabled.',
+                inMind: false,
               }
             : {}),
         })
@@ -147,13 +149,12 @@ export async function POST(): Promise<Response> {
         lastActiveAt: nowIso(),
         status: blocked ? 'excluded' : 'passive',
         aiMindCategory: blocked ? 'excluded' : 'passive',
-        aiMindThought: blocked
-          ? 'Group admin — avoid-admins is on for this listener.'
-          : 'Synced from group roster.',
+        aiMindThought: '',
+        inMind: false,
         lastSnippet: '',
         reasoning: blocked
           ? 'Skipped for outreach because avoidAdmins is enabled.'
-          : 'Roster sync — waiting for a pain signal.',
+          : 'Roster sync — waiting for messages.',
         messages: [],
       })
     }
@@ -176,7 +177,18 @@ export async function POST(): Promise<Response> {
 
     after(async () => {
       const roster = await listMembers(listener.id)
-      await enrichListenerMemberProfiles(listener.id, roster)
+      await enrichListenerMemberProfiles(listener.id, roster, {
+        limit: PROFILE_PAGE_SIZE,
+        memberIds: roster
+          .slice()
+          .sort((a, b) => (b.messagesCount ?? 0) - (a.messagesCount ?? 0))
+          .slice(0, PROFILE_PAGE_SIZE)
+          .map((member) => member.id),
+      })
+      // Give the open listen page ~12s to own the live SSE stream; only run
+      // background kickoff if the user never opened chat (or stream failed).
+      await new Promise((resolve) => setTimeout(resolve, 12_000))
+      await ensureListenerKickoffReply(listener.id)
     })
 
     return ok(listener)

@@ -8,8 +8,11 @@ export type ParsedPage = {
   headings: string[]
   paragraphs: string[]
   prices: string[]
+  offers: string[]
   jsonLdNames: string[]
   siteLinks: string[]
+  /** Absolute URL → anchor label (for catalog titles). */
+  linkLabels: Record<string, string>
   sameOriginLinks: string[]
   calendarLinks: string[]
   emails: string[]
@@ -18,6 +21,9 @@ export type ParsedPage = {
 
 const PRICE_RE =
   /(?:USD|EUR|GBP|NGN|\$|€|£|₦)\s?\d[\d,]*(?:\.\d+)?(?:\s*(?:\/|per)\s*\w+)?|\d[\d,]*(?:\.\d+)?\s*(?:USD|EUR|GBP|NGN)\b|from\s+\$?\d[\d,]*/gi
+
+const OFFER_RE =
+  /\b(?:\d+\s*[-–]?\s*day(?:s)?\s+free\s+trial|free\s+trial(?:\s+for\s+\d+\s+days?)?|free\s+for\s+\d+\s+(?:days?|weeks?|months?)|start\s+free|no\s+credit\s+card|freemium|money[- ]back\s+guarantee)\b/gi
 
 export function parseHtmlPage(url: string, html: string): ParsedPage {
   const $ = load(html)
@@ -39,8 +45,13 @@ export function parseHtmlPage(url: string, html: string): ParsedPage {
     .toArray()
     .map((el) => $(el).text().replace(/\s+/g, ' ').trim())
     .filter((text) => text.length > 0)
-  const paragraphs = rawBlocks.filter((text) => text.length > 40).slice(0, 24)
+  const longBlocks = rawBlocks.filter((text) => text.length > 40)
+  const priceSnippets = rawBlocks.filter(
+    (text) => text.length <= 40 && collectPrices([text]).length > 0,
+  )
+  const paragraphs = [...longBlocks, ...priceSnippets].slice(0, 32)
   const prices = collectPrices([...rawBlocks, description, ...headings]).slice(0, 24)
+  const offers = collectOffers([...rawBlocks, description, ...headings]).slice(0, 12)
   const jsonLdNames: string[] = []
   $('script[type="application/ld+json"]').each((_, el) => {
     try {
@@ -49,27 +60,27 @@ export function parseHtmlPage(url: string, html: string): ParsedPage {
       return
     }
   })
+  const linkLabels: Record<string, string> = {}
   const siteLinks = $('a[href]')
     .toArray()
-    .map((el) => $(el).attr('href'))
-    .filter((href): href is string => typeof href === 'string' && href.length > 0)
-    .map((href) => {
+    .map((el) => {
+      const href = $(el).attr('href')
+      if (!href) return null
       try {
-        return new URL(href, url).toString()
+        const absolute = new URL(href, url).toString()
+        const parsed = new URL(absolute)
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+        if (!isAllowedSiteHost(parsed.hostname, allowed)) return null
+        const label = $(el).text().replace(/\s+/g, ' ').trim()
+        if (label && label.length < 80 && !linkLabels[absolute]) {
+          linkLabels[absolute] = label
+        }
+        return absolute
       } catch {
         return null
       }
     })
-    .filter((href): href is string => {
-      if (href === null) return false
-      try {
-        const parsed = new URL(href)
-        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
-        return isAllowedSiteHost(parsed.hostname, allowed)
-      } catch {
-        return false
-      }
-    })
+    .filter((href): href is string => href !== null)
     .filter((href, index, all) => all.indexOf(href) === index)
     .slice(0, 48)
 
@@ -121,8 +132,10 @@ export function parseHtmlPage(url: string, html: string): ParsedPage {
     headings,
     paragraphs,
     prices,
+    offers,
     jsonLdNames: jsonLdNames.slice(0, 12),
     siteLinks,
+    linkLabels,
     sameOriginLinks: siteLinks,
     calendarLinks,
     emails,
@@ -138,6 +151,20 @@ function collectPrices(texts: string[]): string[] {
     for (const match of matches) {
       const cleaned = match.replace(/\s+/g, ' ').trim()
       if (cleaned.length < 2) continue
+      if (!found.includes(cleaned)) found.push(cleaned)
+    }
+  }
+  return found
+}
+
+function collectOffers(texts: string[]): string[] {
+  const found: string[] = []
+  for (const text of texts) {
+    const matches = text.match(OFFER_RE)
+    if (!matches) continue
+    for (const match of matches) {
+      const cleaned = match.replace(/\s+/g, ' ').trim()
+      if (cleaned.length < 4) continue
       if (!found.includes(cleaned)) found.push(cleaned)
     }
   }

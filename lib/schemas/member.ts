@@ -46,6 +46,13 @@ export const groupMemberSchema = z.object({
   status: memberStatusSchema,
   aiMindCategory: aiMindCategorySchema,
   aiMindThought: z.string(),
+  /** When true, member appears on AI Mind & Insights (agent-committed). */
+  inMind: z.boolean().optional(),
+  aiMindUpdatedAt: isoDateSchema.optional(),
+  /** Webhook/export flagged this member for agent review — not Mind visibility. */
+  needsMindReview: z.boolean().optional(),
+  proposedDraft: z.string().optional(),
+  outreachDirection: z.string().optional(),
   lastSnippet: z.string(),
   reasoning: z.string(),
   intentScore: z.number().min(0).max(100).optional(),
@@ -55,3 +62,4 @@ export const groupMemberSchema = z.object({
 
 export type GroupMember = z.infer<typeof groupMemberSchema>
 export type AiMindCategory = z.infer<typeof aiMindCategorySchema>
+export type MemberStatus = z.infer<typeof memberStatusSchema>

@@ -53,7 +53,8 @@ export async function* generateWorkspaceFromUrl(
     try {
       pump.emit({
         kind: 'queued',
-        message: 'Analyst queued — homepage first, then a gap loop (search → open → note → next gap).',
+        message:
+          'Analyst queued — homepage, then sitemap/nav catalog, then a gap loop (search → open → note → next gap).',
       })
       const env = getEnv()
       const session = new SiteResearchSession({ startUrl, maxPages: env.CRAWL_MAX_PAGES })

@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Clock,
   Flame,
@@ -17,7 +17,9 @@ import {
 import { ListenerTargetingBrief } from '@/components/listen/listener-targeting-brief'
 import { WhatsAppIcon, TelegramIcon } from '@/components/signalroom/channel-icons'
 import { classNames } from '@/components/signalroom/ui'
+import { EmptyState } from '@/components/ui/empty-state'
 import { ProfileAvatar } from '@/components/ui/profile-avatar'
+import { PROFILE_PAGE_SIZE, needsProfileRefresh } from '@/lib/channels/profile-freshness'
 import { displayHandle, memberDisplayName } from '@/lib/channels/display-handle'
 import type { TargetingBriefSource } from '@/lib/listeners/targeting-brief'
 
@@ -30,11 +32,15 @@ export type RadarMember = {
   isAdmin?: boolean
   avatarUrl?: string
   profileAbout?: string
+  profileSyncedAt?: string
   messagesCount: number
   lastSnippet?: string
   status?: string
   aiMindCategory?: string
   aiMindThought?: string
+  inMind?: boolean
+  proposedDraft?: string
+  outreachDirection?: string
   reasoning?: string
   intentScore?: number
   inboxLeadId?: string
@@ -53,8 +59,10 @@ const DONUT_C = 2 * Math.PI * DONUT_R
 
 export function ListenerRadarPanel({
   channel,
+  listenerId,
   listenerName,
   members,
+  membersLoading = false,
   targeting,
   projectTargeting,
   targetingScopeId,
@@ -62,10 +70,14 @@ export function ListenerRadarPanel({
   expanded = false,
   onExpandedChange,
   onTargetingSaved,
+  onProfilesUpdated,
+  onFocusMember,
 }: {
   channel: 'whatsapp' | 'telegram'
+  listenerId?: string
   listenerName: string
   members: RadarMember[]
+  membersLoading?: boolean
   /** Listener-scope targeting (project values fill any empty fields). */
   targeting: RadarTargeting
   projectTargeting: RadarTargeting
@@ -74,6 +86,16 @@ export function ListenerRadarPanel({
   expanded?: boolean
   onExpandedChange?: (expanded: boolean) => void
   onTargetingSaved?: () => void
+  onProfilesUpdated?: (
+    patches: Array<{
+      id: string
+      name?: string
+      avatarUrl?: string
+      profileAbout?: string
+      profileSyncedAt?: string
+    }>,
+  ) => void
+  onFocusMember?: (member: RadarMember) => void
 }) {
   const [rightTab, setRightTab] = useState<RightTab>('targeting')
   const [radarSubTab, setRadarSubTab] = useState<RadarSubTab>('roster')
@@ -81,6 +103,11 @@ export function ListenerRadarPanel({
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>('all')
   const [chartMode, setChartMode] = useState<ChartMode>('active-leads')
   const [query, setQuery] = useState('')
+  const [rosterVisible, setRosterVisible] = useState(PROFILE_PAGE_SIZE)
+  const [mindVisible, setMindVisible] = useState(PROFILE_PAGE_SIZE)
+  /** Member ids already sent to enrich this session — never re-hit Wasender for them. */
+  const attemptedRef = useRef(new Set<string>())
+  const enrichInFlightRef = useRef(false)
 
   const stats = useMemo(() => {
     const counts = {
@@ -135,10 +162,90 @@ export function ListenerRadarPanel({
   const mindFeed = useMemo(
     () =>
       [...members]
-        .filter((member) => (member.lastSnippet || member.aiMindThought || '').trim().length > 0)
+        .filter((member) => member.inMind === true)
         .sort((a, b) => (b.messagesCount ?? 0) - (a.messagesCount ?? 0)),
     [members],
   )
+
+  const visibleRoster = useMemo(
+    () => filtered.slice(0, rosterVisible),
+    [filtered, rosterVisible],
+  )
+  const visibleMind = useMemo(() => mindFeed.slice(0, mindVisible), [mindFeed, mindVisible])
+  const enrichPageIds = useMemo(() => {
+    const page =
+      rightTab === 'radar' && radarSubTab === 'mind'
+        ? visibleMind
+        : visibleRoster.length > 0
+          ? visibleRoster
+          : members.slice(0, PROFILE_PAGE_SIZE)
+    return page.map((member) => member.id).join(',')
+  }, [rightTab, radarSubTab, visibleMind, visibleRoster, members])
+
+  // Reset pages when filters change so "show more" stays predictable.
+  useEffect(() => {
+    setRosterVisible(PROFILE_PAGE_SIZE)
+  }, [query, statusFilter, activityFilter])
+
+  useEffect(() => {
+    setMindVisible(PROFILE_PAGE_SIZE)
+  }, [members.length])
+
+  // Enrich visible page once per member id — merge patches into cache, never re-fetch roster.
+  useEffect(() => {
+    if (!listenerId || channel !== 'whatsapp' || membersLoading || enrichInFlightRef.current) return
+    if (!enrichPageIds) return
+    const idList = enrichPageIds.split(',').filter(Boolean)
+    const byId = new Map(members.map((member) => [member.id, member]))
+    const needs = idList
+      .map((id) => byId.get(id))
+      .filter((member): member is RadarMember => Boolean(member))
+      .filter(
+        (member) =>
+          !attemptedRef.current.has(member.id) &&
+          needsProfileRefresh({
+            avatarUrl: member.avatarUrl,
+            profileSyncedAt: member.profileSyncedAt,
+          }),
+      )
+      .slice(0, PROFILE_PAGE_SIZE)
+    if (needs.length === 0) return
+
+    for (const member of needs) attemptedRef.current.add(member.id)
+    enrichInFlightRef.current = true
+    void (async () => {
+      try {
+        const response = await fetch(`/api/listeners/${listenerId}/enrich-profiles`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ memberIds: needs.map((member) => member.id) }),
+        })
+        if (!response.ok) return
+        const payload: unknown = await response.json()
+        const data =
+          payload &&
+          typeof payload === 'object' &&
+          'data' in payload &&
+          payload.data &&
+          typeof payload.data === 'object'
+            ? (payload.data as {
+                members?: Array<{
+                  id: string
+                  name?: string
+                  avatarUrl?: string
+                  profileAbout?: string
+                  profileSyncedAt?: string
+                }>
+              })
+            : null
+        if (data?.members?.length) onProfilesUpdated?.(data.members)
+      } catch {
+        // Keep attempted ids so we do not hammer Wasender on transient errors.
+      } finally {
+        enrichInFlightRef.current = false
+      }
+    })()
+  }, [listenerId, channel, membersLoading, enrichPageIds, members, onProfilesUpdated])
 
   const toggleExpanded = () => {
     onExpandedChange?.(!expanded)
@@ -196,7 +303,7 @@ export function ListenerRadarPanel({
                 <div className="flex items-center gap-2">
                   <h3 className="text-sm font-black">Group Member Radar & Mind</h3>
                   <span className="rounded-full bg-[#f48a5b]/15 px-2 py-0.5 text-[10px] font-black text-[#c2410c] dark:bg-[#f48a5b]/20 dark:text-[#f48a5b]">
-                    {members.length} profiles
+                    {membersLoading && members.length === 0 ? '…' : members.length} profiles
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-[var(--muted)]">
@@ -247,7 +354,22 @@ export function ListenerRadarPanel({
               />
             </div>
 
-            {radarSubTab === 'roster' ? (
+            {membersLoading && members.length === 0 ? (
+              <div className="space-y-2" aria-busy="true" aria-label="Loading members">
+                {Array.from({ length: 5 }).map((_, index) => (
+                  <div
+                    key={index}
+                    className="flex items-center gap-3 rounded-xl border border-[var(--border)] p-3 dark:border-[#222226]"
+                  >
+                    <div className="size-8 shrink-0 animate-pulse rounded-full bg-[#ece5d8] dark:bg-[#25252d]" />
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <div className="h-3 w-2/3 animate-pulse rounded bg-[#ece5d8] dark:bg-[#25252d]" />
+                      <div className="h-2.5 w-1/3 animate-pulse rounded bg-[#ece5d8] dark:bg-[#25252d]" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : radarSubTab === 'roster' ? (
               <div className="space-y-3">
                 <RosterDonut
                   chartMode={chartMode}
@@ -310,10 +432,30 @@ export function ListenerRadarPanel({
                   ))}
                 </div>
 
-                <RosterTable channel={channel} members={filtered} />
+                <RosterTable channel={channel} members={visibleRoster} />
+                {filtered.length > rosterVisible ? (
+                  <button
+                    type="button"
+                    onClick={() => setRosterVisible((n) => n + PROFILE_PAGE_SIZE)}
+                    className="w-full rounded-xl border border-dashed border-[var(--border)] bg-white py-2.5 text-xs font-black text-[var(--ink)] transition hover:bg-[#fff9eb] dark:border-[#2a2a30] dark:bg-[#161619] dark:text-white dark:hover:bg-[#1c1c22]"
+                  >
+                    Show more · {filtered.length - rosterVisible} remaining
+                  </button>
+                ) : null}
               </div>
             ) : (
-              <MindFeed channel={channel} members={mindFeed} />
+              <>
+                <MindFeed channel={channel} members={visibleMind} onFocusMember={onFocusMember} />
+                {mindFeed.length > mindVisible ? (
+                  <button
+                    type="button"
+                    onClick={() => setMindVisible((n) => n + PROFILE_PAGE_SIZE)}
+                    className="w-full rounded-xl border border-dashed border-[var(--border)] bg-white py-2.5 text-xs font-black text-[var(--ink)] transition hover:bg-[#fff9eb] dark:border-[#2a2a30] dark:bg-[#161619] dark:text-white dark:hover:bg-[#1c1c22]"
+                  >
+                    Show more · {mindFeed.length - mindVisible} remaining
+                  </button>
+                ) : null}
+              </>
             )}
           </div>
         ) : null}
@@ -507,8 +649,14 @@ function RosterTable({
 }) {
   if (members.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-[var(--border)] px-4 py-8 text-center text-xs text-[var(--muted)] dark:border-[#222226]">
-        No members match this filter.
+      <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[#faf6ee]/55 dark:border-[#2a2a30] dark:bg-[#141418]/80">
+        <EmptyState
+          icon={<Search size={22} strokeWidth={1.75} />}
+          title="No matches"
+          body="Try another filter or clear search to see the full roster."
+          accent="warm"
+          compact
+        />
       </div>
     )
   }
@@ -579,14 +727,22 @@ function RosterTable({
 function MindFeed({
   channel,
   members,
+  onFocusMember,
 }: {
   channel: 'whatsapp' | 'telegram'
   members: RadarMember[]
+  onFocusMember?: (member: RadarMember) => void
 }) {
   if (members.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-[var(--border)] px-4 py-8 text-center text-xs text-[var(--muted)] dark:border-[#222226]">
-        No AI mind notes yet. Live group messages fill this feed.
+      <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[#faf6ee]/55 dark:border-[#2a2a30] dark:bg-[#141418]/80">
+        <EmptyState
+          icon={<Sparkles size={22} strokeWidth={1.75} />}
+          title="Mind is empty"
+          body="Ask the agent to search the roster, evaluate speakers, and add insights here."
+          hint="Try: “Who needs review?” or attach a chat export."
+          accent="mind"
+        />
       </div>
     )
   }
@@ -629,8 +785,30 @@ function MindFeed({
                 <Sparkles size={11} /> AI Mind Analysis:
               </p>
               <p className="mt-1 text-[11px] leading-relaxed">
-                {member.aiMindThought || member.reasoning || 'Waiting for a pain signal.'}
+                {member.status === 'reached-out' || member.aiMindCategory === 'already-reached'
+                  ? member.aiMindThought ||
+                    'First DM sent — inbox agent owns replies for this thread.'
+                  : member.aiMindThought || member.reasoning || 'No analysis yet.'}
               </p>
+              {member.outreachDirection && member.status !== 'reached-out' ? (
+                <p className="mt-1.5 text-[10px] text-[var(--muted)]">
+                  Direction: {member.outreachDirection}
+                </p>
+              ) : null}
+              {member.proposedDraft && member.status !== 'reached-out' ? (
+                <p className="mt-2 rounded-lg bg-[#faf6ee] px-2.5 py-2 text-[11px] leading-relaxed dark:bg-[#1a1a20]">
+                  Draft: {member.proposedDraft}
+                </p>
+              ) : null}
+              {onFocusMember ? (
+                <button
+                  type="button"
+                  onClick={() => onFocusMember(member)}
+                  className="mt-2 text-[10px] font-bold text-[var(--muted)] underline-offset-2 hover:text-[var(--ink)] hover:underline dark:hover:text-white"
+                >
+                  Open in agent chat
+                </button>
+              ) : null}
             </div>
           </li>
         )

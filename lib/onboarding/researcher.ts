@@ -10,8 +10,8 @@ import {
   applyFaqNote,
   applyListNote,
   applyStringNote,
-  emptyStringFields,
   LIST_NOTE_FIELDS,
+  researchGapFields,
   STRING_NOTE_FIELDS,
 } from '@/lib/onboarding/notes'
 import { fieldLabel, gapLabels } from '@/lib/onboarding/field-labels'
@@ -22,8 +22,15 @@ import { nowIso } from '@/lib/schemas'
 
 export const ONBOARDING_MODEL_ID = DEFAULT_MODEL_ID
 
+const faqSchema = z.object({
+  question: z.string(),
+  answer: z.string(),
+})
+
 const synthesisSchema = z.object({
   whoItsNotFor: z.string(),
+  markets: z.array(z.string()),
+  competitors: z.array(z.string()),
   icpIndustries: z.array(z.string()),
   companySize: z.string(),
   decisionMakers: z.array(z.string()),
@@ -33,6 +40,10 @@ const synthesisSchema = z.object({
   currentAlternatives: z.array(z.string()),
   qualificationNotes: z.string(),
   exclusions: z.array(z.string()),
+  packaging: z.string(),
+  typicalDeal: z.string(),
+  salesCycle: z.string(),
+  timeToValue: z.string(),
   tone: z.string(),
   objections: z.string(),
   forbiddenClaims: z.string(),
@@ -43,6 +54,7 @@ const synthesisSchema = z.object({
   handoffWhen: z.string(),
   successLooksLike: z.string(),
   neverDo: z.array(z.string()),
+  faq: z.array(faqSchema),
 })
 
 type Emit = (event: OnboardingEvent) => void
@@ -53,9 +65,83 @@ function keepOrFill(current: FilledField, next: string): FilledField {
   return trimmed ? filled(trimmed, 'ai') : current
 }
 
+/** Synthesis should overwrite empty judgment fields (voice/playbook seeds stay blank on purpose). */
+function preferAiFill(current: FilledField, next: string): FilledField {
+  const trimmed = next.trim()
+  if (!trimmed) return current
+  return filled(trimmed, 'ai')
+}
+
 function mergeListPreferExisting(current: string[], next: string[]): string[] {
   if (current.length > 0) return current
   return next.map((item) => item.trim()).filter((item) => item.length > 0).slice(0, 12)
+}
+
+/** Prefer AI voice/playbook lists so product-specific copy replaces empty seeds. */
+function mergeListPreferAi(current: string[], next: string[]): string[] {
+  const cleaned = next.map((item) => item.trim()).filter((item) => item.length > 0)
+  if (cleaned.length > 0) return cleaned.slice(0, 12)
+  return current
+}
+
+function mergeFaq(
+  existing: ProjectDocs['faq'],
+  drafted: Array<{ question: string; answer: string }>,
+): ProjectDocs['faq'] {
+  return drafted.reduce(
+    (faq, item) => {
+      const question = item.question.trim()
+      const answer = item.answer.trim()
+      if (!question || !answer) return faq
+      if (faq.some((row) => row.question === question)) return faq
+      return [...faq, { question, answer }].slice(0, 10)
+    },
+    existing,
+  )
+}
+
+async function prefetchPriorityPages(session: SiteResearchSession, emit: Emit, limit = 12): Promise<void> {
+  const targets = session.priorityUnread().slice(0, limit)
+  for (const entry of targets) {
+    if (session.pages().length >= session.maxPages) break
+    emit({
+      kind: 'fetching',
+      url: entry.url,
+      pagesRead: session.pages().length,
+      message: `Prefetching ${pathnameLabel(entry.url)}…`,
+    })
+    const result = await session.open(entry.url)
+    if (!result.ok) {
+      emit({
+        kind: 'skipped',
+        url: entry.url,
+        message: skippedPageMessage(entry.url, result.message),
+      })
+      continue
+    }
+    if (result.alreadyOpened) continue
+    emit({
+      kind: 'page',
+      url: result.card.url,
+      title: result.card.title || pathnameLabel(result.card.url),
+      snippet: result.card.description || result.card.copy.slice(0, 180),
+      jsShell: result.card.jsShell,
+      message: result.card.jsShell
+        ? `Thin page at ${pathnameLabel(result.card.url)} — using what is visible.`
+        : `Read ${result.card.title || pathnameLabel(result.card.url)}`,
+    })
+  }
+}
+
+function backfillPricingFromPages(docs: ProjectDocs, session: SiteResearchSession): ProjectDocs {
+  if (docs.commercial.pricing.value.trim()) return docs
+  const prices = session
+    .pages()
+    .flatMap((page) => [...page.prices, ...page.offers])
+    .filter((item, index, all) => all.indexOf(item) === index)
+    .slice(0, 10)
+  if (prices.length === 0) return docs
+  return applyStringNote(docs, 'commercial.pricing', prices.join(' · '), 'crawl')
 }
 
 export async function researchProductDocs(
@@ -74,14 +160,45 @@ export async function researchProductDocs(
   if (!modelId) return seed
   let docs = seed
   const model = resolveLanguageModel(modelId)
+
+  emit({
+    kind: 'thinking',
+    gaps: gapLabels(researchGapFields(docs)),
+    message: 'Checking robots.txt + sitemap for real URLs before guessing paths.',
+  })
+  try {
+    const sitemap = await session.ingestSitemaps()
+    emit({
+      kind: 'thinking',
+      gaps: gapLabels(researchGapFields(docs)),
+      message:
+        sitemap.urls > 0
+          ? `Sitemap catalog ready — ${sitemap.urls} high-value URL${sitemap.urls === 1 ? '' : 's'} from ${sitemap.sitemapFiles} file${sitemap.sitemapFiles === 1 ? '' : 's'}. Opening those next.`
+          : 'No usable sitemap — falling back to nav links and a short list of common paths.',
+    })
+  } catch {
+    emit({
+      kind: 'thinking',
+      gaps: gapLabels(researchGapFields(docs)),
+      message: 'Sitemap unavailable — using nav links and common paths.',
+    })
+  }
+  emit({
+    kind: 'thinking',
+    gaps: gapLabels(researchGapFields(docs)),
+    message: 'Opening high-value pages first (pricing, about, product) before the gap loop.',
+  })
+  await prefetchPriorityPages(session, emit)
+  docs = backfillPricingFromPages(docs, session)
+
   const tools = {
     listPages: tool({
-      description: 'Check remaining gaps and unread URLs. Call this often — before each new hunt.',
+      description: 'Check remaining gaps (strings AND lists) and unread URLs. Call this often — before each new hunt.',
       inputSchema: z.object({
         focus: z.string().optional().describe('Optional gap to prioritize in the listing'),
       }),
       execute: async ({ focus }) => {
-        const stillEmpty = emptyStringFields(docs)
+        const stillEmpty = researchGapFields(docs)
         const gaps = gapLabels(stillEmpty)
         const unread = session.unread().slice(0, 40)
         const priorityUnread = session.priorityUnread().slice(0, 16)
@@ -107,7 +224,7 @@ export async function researchProductDocs(
     }),
     openPage: tool({
       description:
-        'Fetch one page on this company site (including root domain) for a missing fact — prefer pricing, about, product, customers.',
+        'Fetch one page on this company site (including root domain) for a missing fact — prefer pricing, about, product, customers. Prefer priorityUnread nav links over guessed paths.',
       inputSchema: z.object({
         url: z.string().min(1),
         lookingFor: z.string().min(1).describe('What fact you hope this page answers'),
@@ -116,7 +233,7 @@ export async function researchProductDocs(
         emit({
           kind: 'thinking',
           lookingFor,
-          gaps: gapLabels(emptyStringFields(docs)),
+          gaps: gapLabels(researchGapFields(docs)),
           message: `Gap chase: “${lookingFor}” — opening ${pathnameLabel(url)}.`,
         })
         emit({
@@ -187,7 +304,7 @@ export async function researchProductDocs(
       },
     }),
     noteList: tool({
-      description: 'Save a list field (buyers, pains, competitors, FAQ-adjacent chips).',
+      description: 'Save a list field (markets, competitors, buyers, pains, exclusions, FAQ-adjacent chips).',
       inputSchema: z.object({
         field: z.enum(LIST_NOTE_FIELDS),
         values: z.array(z.string()),
@@ -245,8 +362,8 @@ export async function researchProductDocs(
 
   emit({
     kind: 'thinking',
-    gaps: gapLabels(emptyStringFields(docs)),
-    message: 'Starting gap loop: check what’s empty, search, open one page, note facts, repeat.',
+    gaps: gapLabels(researchGapFields(docs)),
+    message: 'Starting gap loop: check what’s empty (including Markets / Competitors / Buyers), search, open, note, repeat.',
   })
   try {
     await generateText({
@@ -255,14 +372,14 @@ export async function researchProductDocs(
       prompt: `Website: ${session.startUrl}
 Company root: ${session.rootUrl}
 
-Homepage is already open. Priority catalog (pricing, about, root home, etc.) is seeded.
-Run a deep gap loop: pricing → company story → product → proof → commercial details.
-Open many high-value pages within budget. Do not fabricate.`,
+Homepage + priority pages may already be open. Prefer real nav links over guessed paths.
+Run a deep gap loop: pricing → markets/competitors → buyers/exclusions → product → commercial → proof.
+Open many high-value pages within budget. Do not fabricate site facts.`,
       tools,
-      stopWhen: stepCountIs(40),
+      stopWhen: stepCountIs(48),
       prepareStep: ({ stepNumber }) => {
         if (stepNumber === 0 || stepNumber % 3 === 0) {
-          const stillEmpty = emptyStringFields(docs)
+          const stillEmpty = researchGapFields(docs)
           const gaps = gapLabels(stillEmpty)
           emit({
             kind: 'thinking',
@@ -287,8 +404,9 @@ Other unread: ${session
               .map((entry) => entry.url)
               .join(', ')}
 Pages left: ${Math.max(0, session.maxPages - session.pages().length)}
+Opened: ${session.pages().length}
 
-Call listPages, then open the best next page (pricing/about/root if still unread). Do not invent.`,
+Call listPages, then open the best next page (pricing/about/product if still unread). Chase list gaps too. Do not invent.`,
           }
         }
         return undefined
@@ -299,6 +417,7 @@ Call listPages, then open the best next page (pricing/about/root if still unread
       error: error instanceof Error ? error.message : 'unknown',
     })
   }
+  docs = backfillPricingFromPages(docs, session)
   return { ...docs, extractedAt: nowIso() }
 }
 
@@ -308,62 +427,83 @@ export async function synthesizeSalesEnablement(docs: ProjectDocs, emit: Emit): 
   if (!facts.includes('Brand:')) return docs
   emit({
     kind: 'enriching',
-    message: 'Evidence locked. Drafting ICP + first-DM playbook from verified facts only.',
+    message: 'Evidence locked. Drafting markets, ICP, commercial judgment, FAQ, and first-DM playbook.',
   })
   const modelId = pickConfiguredModelId()
   if (!modelId) return docs
   try {
+    const booking = docs.commercial.calendarLink.value.trim()
     const { output } = await generateText({
       model: resolveLanguageModel(modelId),
       instructions: SYNTHESIS_INSTRUCTIONS,
-      prompt: `Verified facts:\n${facts}`,
+      prompt: `Verified facts:\n${facts}
+
+Booking / calendar link: ${booking || 'none found'}
+
+Fill Markets, Competitors, Who it's not for, Decision makers, Exclusions, Commercial judgment, FAQ, and product-specific Do say / Never say / First DM / Never do.
+Be opinionated for THIS brand. If a booking link exists, teach when to offer it — do not ban “book a session”. Only leave blank what is truly unknowable.`,
       output: Output.object({ schema: synthesisSchema }),
     })
     if (!output) return docs
     const next: ProjectDocs = {
       ...docs,
+      company: {
+        ...docs.company,
+        markets: mergeListPreferExisting(docs.company.markets, output.markets),
+        competitors: mergeListPreferExisting(docs.company.competitors, output.competitors),
+      },
       positioning: {
         ...docs.positioning,
-        whoItsNotFor: keepOrFill(docs.positioning.whoItsNotFor, output.whoItsNotFor),
+        whoItsNotFor: preferAiFill(docs.positioning.whoItsNotFor, output.whoItsNotFor),
       },
       icp: {
         industries: mergeListPreferExisting(docs.icp.industries, output.icpIndustries),
-        companySize: keepOrFill(docs.icp.companySize, output.companySize),
+        companySize: preferAiFill(docs.icp.companySize, output.companySize),
         decisionMakers: mergeListPreferExisting(docs.icp.decisionMakers, output.decisionMakers),
         geographies: mergeListPreferExisting(docs.icp.geographies, output.geographies),
         jobsToBeDone: mergeListPreferExisting(docs.icp.jobsToBeDone, output.jobsToBeDone),
         painTriggers: mergeListPreferExisting(docs.icp.painTriggers, output.painTriggers),
         currentAlternatives: mergeListPreferExisting(docs.icp.currentAlternatives, output.currentAlternatives),
-        qualificationNotes: keepOrFill(docs.icp.qualificationNotes, output.qualificationNotes),
+        qualificationNotes: preferAiFill(docs.icp.qualificationNotes, output.qualificationNotes),
         exclusions: mergeListPreferExisting(docs.icp.exclusions, output.exclusions),
+      },
+      commercial: {
+        ...docs.commercial,
+        packaging: preferAiFill(docs.commercial.packaging, output.packaging),
+        typicalDeal: preferAiFill(docs.commercial.typicalDeal, output.typicalDeal),
+        salesCycle: preferAiFill(docs.commercial.salesCycle, output.salesCycle),
+        timeToValue: preferAiFill(docs.commercial.timeToValue, output.timeToValue),
       },
       voice: {
         ...docs.voice,
-        tone: keepOrFill(docs.voice.tone, output.tone),
-        objections: keepOrFill(docs.voice.objections, output.objections),
-        forbiddenClaims: keepOrFill(docs.voice.forbiddenClaims, output.forbiddenClaims),
-        doSay: mergeListPreferExisting(docs.voice.doSay, output.doSay),
-        dontSay: mergeListPreferExisting(docs.voice.dontSay, output.dontSay),
+        tone: preferAiFill(docs.voice.tone, output.tone),
+        objections: preferAiFill(docs.voice.objections, output.objections),
+        forbiddenClaims: preferAiFill(docs.voice.forbiddenClaims, output.forbiddenClaims),
+        doSay: mergeListPreferAi(docs.voice.doSay, output.doSay),
+        dontSay: mergeListPreferAi(docs.voice.dontSay, output.dontSay),
       },
       playbook: {
-        firstDmApproach: output.firstDmApproach.trim()
-          ? filled(output.firstDmApproach.trim(), 'ai')
-          : docs.playbook.firstDmApproach,
-        qualifyingQuestions: mergeListPreferExisting(docs.playbook.qualifyingQuestions, output.qualifyingQuestions),
-        handoffWhen: output.handoffWhen.trim()
-          ? filled(output.handoffWhen.trim(), 'ai')
-          : docs.playbook.handoffWhen,
-        successLooksLike: keepOrFill(docs.playbook.successLooksLike, output.successLooksLike),
-        neverDo: mergeListPreferExisting(docs.playbook.neverDo, output.neverDo),
+        firstDmApproach: preferAiFill(docs.playbook.firstDmApproach, output.firstDmApproach),
+        qualifyingQuestions: mergeListPreferAi(
+          docs.playbook.qualifyingQuestions,
+          output.qualifyingQuestions,
+        ),
+        handoffWhen: preferAiFill(docs.playbook.handoffWhen, output.handoffWhen),
+        successLooksLike: preferAiFill(docs.playbook.successLooksLike, output.successLooksLike),
+        neverDo: mergeListPreferAi(docs.playbook.neverDo, output.neverDo),
       },
+      faq: mergeFaq(docs.faq, output.faq ?? []),
       extractedAt: nowIso(),
     }
-    if (next.playbook.firstDmApproach.value) {
+    if (next.company.markets.length > 0 || next.playbook.firstDmApproach.value) {
       emit({
         kind: 'insight',
-        label: 'First DM',
-        value: next.playbook.firstDmApproach.value,
-        message: 'Playbook drafted from verified product facts.',
+        label: next.company.markets.length > 0 ? 'Markets' : 'First DM',
+        value:
+          next.company.markets.length > 0
+            ? next.company.markets.join(', ')
+            : next.playbook.firstDmApproach.value,
+        message: 'Playbook + commercial judgment drafted from verified product facts.',
       })
     }
     return next
@@ -388,6 +528,9 @@ function skippedPageMessage(url: string, reason: string): string {
   }
   if (/timeout|too long/i.test(reason)) {
     return `Skipped ${path} — timed out. Continuing with opened pages.`
+  }
+  if (/already skipped/i.test(reason)) {
+    return `Skipped ${path} — already tried. Using opened pages.`
   }
   return `Skipped ${path} — ${reason}`
 }

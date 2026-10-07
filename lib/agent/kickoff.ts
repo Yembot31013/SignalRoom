@@ -24,11 +24,10 @@ export function buildListenerKickoffMessage(input: {
     offer ? `Offer focus: ${offer}` : '',
     problem ? `Problem focus: ${problem}` : '',
     '',
-    'Start now:',
-    '1. Check live pulse (roster + captured group messages) and group info.',
-    '2. If there are no messages yet, say you’re waiting on webhook traffic and that a chat export in the composer will help.',
-    '3. Do not invent activity. Do not paste the full ICP — the Targeting Brief sidebar already has it.',
-    '4. Never post in the group. Outreach is 1:1 after lead approval.',
+    'Say a short hello as their listener pal, then check live pulse (+ group info if useful) and tell them what’s actually in the room.',
+    'If there are no messages yet, say you’re waiting on webhooks and that a chat export in the composer will help.',
+    'Do not invent activity. Do not paste the full ICP — the Targeting Brief sidebar already has it.',
+    'Never post in the group. Outreach is 1:1 after lead approval.',
   ].filter((line) => line.length > 0)
 
   return {

@@ -22,5 +22,6 @@ describe('tool deeds', () => {
     })
     expect(deed.phase).toBe('done')
     expect(deed.label).toMatch(/profile/i)
+    expect(deed.hint).toMatch(/plain-english summary/i)
   })
 })

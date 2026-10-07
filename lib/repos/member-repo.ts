@@ -20,10 +20,11 @@ export async function getMemberByHandle(
 
 export async function listMembers(listenerId: string): Promise<GroupMember[]> {
   const ids = await getKv().smembers(keys.listenerMembers(listenerId))
+  if (ids.length === 0) return []
+  const raws = await getKv().mget(ids.map((id) => keys.member(id)))
   const members: GroupMember[] = []
-  for (const id of ids) {
-    const raw = await getKv().get(keys.member(id))
-    if (raw === null) continue
+  for (const raw of raws) {
+    if (raw === null || raw === undefined) continue
     members.push(parseStored(groupMemberSchema, raw, 'member'))
   }
   return members

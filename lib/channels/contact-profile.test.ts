@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import {
-  awaitingProfilePicture,
-  needsProfileRefresh,
-  safeHttpUrl,
-} from '@/lib/channels/contact-profile'
+import { safeHttpUrl } from '@/lib/channels/contact-profile'
+import { awaitingProfilePicture, needsProfileRefresh } from '@/lib/channels/profile-freshness'
 
 describe('needsProfileRefresh', () => {
   it('refreshes when never synced', () => {
@@ -58,5 +55,12 @@ describe('safeHttpUrl', () => {
     expect(safeHttpUrl('https://cdn.example.com/a.jpg')).toBe('https://cdn.example.com/a.jpg')
     expect(safeHttpUrl('javascript:alert(1)')).toBeUndefined()
     expect(safeHttpUrl('')).toBeUndefined()
+  })
+})
+
+describe('PROFILE_PAGE_SIZE', () => {
+  it('keeps enrich batches small to avoid Wasender 429s', async () => {
+    const { PROFILE_PAGE_SIZE } = await import('@/lib/channels/profile-freshness')
+    expect(PROFILE_PAGE_SIZE).toBeLessThanOrEqual(10)
   })
 })

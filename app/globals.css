@@ -453,7 +453,72 @@ button:active { transform: scale(.97); }
   .onboard-glass { transform: none !important; }
 }
 
-/* Listener agent tool deeds (inline loading feedback) */
+/* Listener agent — interleaved text + tool deeds (Signal Desk style) */
+.agent-turn {
+  /* Hug short lines; long kicks (kickoff briefs) can use most of the column */
+  width: fit-content;
+  max-width: min(96%, 40rem);
+  min-width: 0;
+}
+.agent-turn-assistant {
+  max-width: min(96%, 40rem);
+}
+.agent-turn-user {
+  margin-left: auto;
+  max-width: min(96%, 40rem);
+}
+.agent-turn-meta {
+  margin: 0 0 0.35rem;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.agent-turn-user .agent-turn-meta {
+  text-align: right;
+}
+.agent-turn-body {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: 0;
+  border-radius: 18px 18px 18px 8px;
+  border: 1px solid var(--border);
+  background: #fff;
+  padding: 0.75rem 0.9rem 0.85rem;
+}
+.dark .agent-turn-body {
+  border-color: #222226;
+  background: #1c1c20;
+}
+.agent-turn-body-user {
+  border-radius: 18px 18px 8px 18px;
+  border-color: transparent;
+  background: #111114;
+  color: #f5f5f5;
+}
+.dark .agent-turn-body-user {
+  background: #f4f4f5;
+  color: #111114;
+}
+.agent-turn-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.agent-turn-text-user {
+  color: inherit;
+}
+
+.agent-deed-wrap {
+  display: flex;
+  width: 100%;
+  max-width: 100%;
+  flex-direction: column;
+  gap: 0.4rem;
+}
 .agent-deed {
   display: inline-flex;
   align-items: center;
@@ -466,10 +531,20 @@ button:active { transform: scale(.97); }
   font-size: 11px;
   font-weight: 700;
   color: var(--ink);
+  text-align: left;
 }
 .dark .agent-deed {
   border-color: #2a2a2e;
   color: #f5f5f5;
+}
+.agent-deed-interactive {
+  cursor: pointer;
+}
+.agent-deed-interactive:hover {
+  border-color: color-mix(in srgb, var(--yellow) 60%, var(--border));
+}
+.agent-deed-interactive:disabled {
+  cursor: default;
 }
 .agent-deed-running {
   border-color: color-mix(in srgb, var(--yellow) 55%, var(--border));
@@ -507,4 +582,39 @@ button:active { transform: scale(.97); }
 }
 @media (prefers-reduced-motion: reduce) {
   .agent-deed-pulse { animation: none; }
+}
+
+.tip-anchor {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  max-width: none;
+  vertical-align: top;
+}
+div.tip-anchor {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+}
+.tip-float {
+  position: fixed;
+  z-index: 10000;
+  width: max-content;
+  max-width: min(380px, calc(100vw - 24px));
+  white-space: pre-line;
+  padding: 0.5rem 0.75rem;
+  border-radius: 12px;
+  background: var(--ink);
+  color: #fff8ec;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.35;
+  text-align: left;
+  box-shadow: 0 8px 24px color-mix(in srgb, #000 22%, transparent);
+  pointer-events: none;
+}
+.dark .tip-float {
+  background: #f4f4f5;
+  color: #111114;
 }

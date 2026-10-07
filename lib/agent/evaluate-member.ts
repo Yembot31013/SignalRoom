@@ -1,0 +1,232 @@
+import { generateText, Output } from 'ai'
+import { z } from 'zod'
+import { hasAnyAiKey, pickConfiguredModelId, resolveLanguageModel } from '@/lib/ai/provider'
+import { projectBrief } from '@/lib/docs/brief'
+import { getListener, getTargetingScope, getWorkspace, saveMember } from '@/lib/repos'
+import { nowIso, type AiMindCategory, type GroupMember, type MemberStatus } from '@/lib/schemas'
+
+const evaluateOutputSchema = z.object({
+  aiMindCategory: z.enum([
+    'should-reach',
+    'cant-reach-yet',
+    'already-reached',
+    'excluded',
+    'passive',
+  ]),
+  status: z.enum(['high-intent', 'evaluating', 'reached-out', 'excluded', 'passive']),
+  aiMindThought: z.string().min(1).max(600),
+  reasoning: z.string().min(1).max(400),
+  intentScore: z.number().min(0).max(100),
+  proposedDraft: z.string().max(800).optional(),
+  outreachDirection: z.string().max(280).optional(),
+})
+
+export type EvaluateMemberResult = z.infer<typeof evaluateOutputSchema> & {
+  memberId: string
+  skipped?: boolean
+  skipReason?: string
+}
+
+export async function evaluateMemberMind(input: {
+  member: GroupMember
+  addToMind?: boolean
+  force?: boolean
+}): Promise<EvaluateMemberResult> {
+  const { member } = input
+  const listener = await getListener(member.listenerId)
+  if (!listener) {
+    return skipped(member.id, 'Listener missing')
+  }
+  if (listener.avoidAdmins !== false && member.isAdmin) {
+    const next = await saveMember({
+      ...member,
+      status: 'excluded',
+      aiMindCategory: 'excluded',
+      aiMindThought: '',
+      reasoning: 'Skipped for outreach because avoidAdmins is enabled.',
+      inMind: false,
+      needsMindReview: false,
+    })
+    return {
+      memberId: next.id,
+      aiMindCategory: 'excluded',
+      status: 'excluded',
+      aiMindThought: '',
+      reasoning: next.reasoning,
+      intentScore: 0,
+      skipped: true,
+      skipReason: 'admin_excluded',
+    }
+  }
+  if (!input.force && (member.status === 'reached-out' || member.aiMindCategory === 'already-reached')) {
+    return {
+      memberId: member.id,
+      aiMindCategory: 'already-reached',
+      status: 'reached-out',
+      aiMindThought:
+        member.aiMindThought || 'First DM already sent — inbox agent owns replies.',
+      reasoning: member.reasoning || 'Already handed off.',
+      intentScore: member.intentScore ?? 0,
+      proposedDraft: member.proposedDraft,
+      outreachDirection: member.outreachDirection,
+      skipped: true,
+      skipReason: 'already_reached',
+    }
+  }
+
+  const workspace = await getWorkspace(member.workspaceId)
+  const targeting = listener.targetingScopeId
+    ? await getTargetingScope(listener.targetingScopeId)
+    : null
+  const history = member.messages
+    .slice(-24)
+    .map((row) => `[${row.time}] ${row.text}`)
+    .join('\n')
+  const heuristic = heuristicEvaluate(member)
+  let judgment = heuristic
+
+  if (hasAnyAiKey() && pickConfiguredModelId() && (history.trim() || member.lastSnippet.trim())) {
+    try {
+      const modelId = pickConfiguredModelId()!
+      const { output } = await generateText({
+        model: resolveLanguageModel(modelId),
+        instructions: [
+          'You evaluate one WhatsApp/Telegram group member for SignalRoom outreach.',
+          'Never invent quotes. Ground only on their message history + the listener purpose/brief.',
+          'If history is thin or no pain signal: cant-reach-yet / passive — do not force outreach.',
+          'should-reach + high-intent only when a clear pain or buying signal appears.',
+          'proposedDraft: optional short 1:1 first DM (never a group post). outreachDirection: who + pain + angle.',
+          'aiMindThought: one plain operator-facing paragraph on what you think right now and why reach or wait.',
+        ].join(' '),
+        prompt: [
+          `Listener: ${listener.name}`,
+          listener.purposePrompt ? `Purpose: ${listener.purposePrompt}` : '',
+          workspace ? `Brief:\n${projectBrief(workspace.docs)}` : '',
+          targeting
+            ? `Targeting: offer=${targeting.offer}; problem=${targeting.customerProblem}; pains=${targeting.painTriggers.selected.join(', ')}`
+            : '',
+          `Member: ${member.name} (${member.channelUserId})`,
+          `Messages count: ${member.messagesCount}`,
+          `Last snippet: ${member.lastSnippet || '(none)'}`,
+          'History:',
+          history || '(empty)',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        output: Output.object({ schema: evaluateOutputSchema }),
+      })
+      if (output) judgment = output
+    } catch {
+      judgment = heuristic
+    }
+  }
+
+  const next = await saveMember({
+    ...member,
+    status: judgment.status,
+    aiMindCategory: judgment.aiMindCategory,
+    aiMindThought: judgment.aiMindThought,
+    reasoning: judgment.reasoning,
+    intentScore: judgment.intentScore,
+    ...(judgment.proposedDraft ? { proposedDraft: judgment.proposedDraft } : {}),
+    ...(judgment.outreachDirection ? { outreachDirection: judgment.outreachDirection } : {}),
+    aiMindUpdatedAt: nowIso(),
+    needsMindReview: false,
+    ...(input.addToMind ? { inMind: true } : {}),
+  })
+
+  return {
+    memberId: next.id,
+    aiMindCategory: next.aiMindCategory,
+    status: next.status,
+    aiMindThought: next.aiMindThought,
+    reasoning: next.reasoning,
+    intentScore: next.intentScore ?? 0,
+    proposedDraft: next.proposedDraft,
+    outreachDirection: next.outreachDirection,
+  }
+}
+
+function heuristicEvaluate(member: GroupMember): z.infer<typeof evaluateOutputSchema> {
+  const blob = `${member.lastSnippet}\n${member.messages.map((m) => m.text).join('\n')}`.toLowerCase()
+  const painHints = ['price', 'cost', 'help', 'need', 'looking for', 'anyone', 'recommend', 'stuck', 'issue']
+  const hit = painHints.some((word) => blob.includes(word))
+  if (!member.messagesCount || !member.lastSnippet.trim()) {
+    return {
+      aiMindCategory: 'cant-reach-yet',
+      status: 'passive',
+      aiMindThought: 'No useful group messages from this person yet — waiting for a signal.',
+      reasoning: 'Empty or silent history.',
+      intentScore: 5,
+    }
+  }
+  if (hit) {
+    return {
+      aiMindCategory: 'should-reach',
+      status: 'high-intent',
+      aiMindThought: `Recent messages suggest a possible pain signal worth a careful 1:1. Latest: “${member.lastSnippet.slice(0, 120)}”`,
+      reasoning: 'Keyword pain heuristics matched.',
+      intentScore: 72,
+      outreachDirection: `Cite their recent group note and offer a light 1:1 relevant to the listener purpose.`,
+      proposedDraft: `Hi ${member.name.split(' ')[0] || 'there'} — saw your note in the group about ${member.lastSnippet.slice(0, 80)}. Happy to share how we handle that 1:1 if useful.`,
+    }
+  }
+  return {
+    aiMindCategory: 'cant-reach-yet',
+    status: 'evaluating',
+    aiMindThought: `Watching ${member.name} — ${member.messagesCount} messages captured, no clear outreach trigger yet.`,
+    reasoning: 'Active but no clear pain match.',
+    intentScore: 35,
+  }
+}
+
+function skipped(memberId: string, reason: string): EvaluateMemberResult {
+  return {
+    memberId,
+    aiMindCategory: 'passive',
+    status: 'passive',
+    aiMindThought: '',
+    reasoning: reason,
+    intentScore: 0,
+    skipped: true,
+    skipReason: reason,
+  }
+}
+
+export function memberMatchesSearch(
+  member: GroupMember,
+  opts: {
+    query?: string
+    status?: MemberStatus | 'all'
+    speaking?: 'any' | 'speaking' | 'silent'
+    needsMindReview?: boolean
+    inMind?: boolean
+    category?: AiMindCategory | 'all'
+  },
+): boolean {
+  if (opts.status && opts.status !== 'all' && member.status !== opts.status) return false
+  if (opts.category && opts.category !== 'all' && member.aiMindCategory !== opts.category) {
+    return false
+  }
+  if (opts.needsMindReview === true && !member.needsMindReview) return false
+  if (opts.inMind === true && member.inMind !== true) return false
+  if (opts.inMind === false && member.inMind === true) return false
+  const msgs = member.messagesCount ?? 0
+  if (opts.speaking === 'speaking' && msgs <= 0) return false
+  if (opts.speaking === 'silent' && msgs > 0) return false
+  const needle = (opts.query ?? '').trim().toLowerCase()
+  if (!needle) return true
+  const hay = [
+    member.name,
+    member.channelUserId,
+    member.company,
+    member.role,
+    member.lastSnippet,
+    member.aiMindThought,
+    ...member.messages.map((row) => row.text),
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase()
+  return hay.includes(needle)
+}

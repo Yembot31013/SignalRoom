@@ -1,14 +1,16 @@
-import { after } from 'next/server'
 import { requireUserId } from '@/lib/auth/session'
-import { enrichListenerMemberProfiles } from '@/lib/channels/contact-profile'
 import { AppError, errorResponse, ok } from '@/lib/errors'
 import { hydrateTargetingScopes } from '@/lib/listeners/hydrate-targeting'
 import { mergeTargetingWithProject } from '@/lib/listeners/merge-targeting'
-import { getListenerBySlug, listMembers, listTargetingScopes } from '@/lib/repos'
+import { getListenerBySlug, listTargetingScopes } from '@/lib/repos'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
 
 type Params = { params: Promise<{ slug: string }> }
 
+/**
+ * Light listener shell — no member roster.
+ * Members load via GET /api/listeners/[id]/members so chat can mount independently.
+ */
 export async function GET(_request: Request, { params }: Params): Promise<Response> {
   try {
     const userId = await requireUserId()
@@ -18,10 +20,7 @@ export async function GET(_request: Request, { params }: Params): Promise<Respon
     if (!listener) {
       throw new AppError('not_found', 'Listener not found')
     }
-    const [members, stored] = await Promise.all([
-      listMembers(listener.id),
-      listTargetingScopes(workspace.id),
-    ])
+    const stored = await listTargetingScopes(workspace.id)
     const targeting = hydrateTargetingScopes(workspace.id, workspace.docs, stored)
     const project = targeting.find((item) => item.isDefault) ?? null
     const listenerScope =
@@ -32,11 +31,12 @@ export async function GET(_request: Request, { params }: Params): Promise<Respon
       null
     const scope = mergeTargetingWithProject(listenerScope, project)
 
-    after(() => {
-      void enrichListenerMemberProfiles(listener.id, members)
+    return ok({
+      workspace: { id: workspace.id, name: workspace.name },
+      listener,
+      targeting: scope,
+      projectTargeting: project,
     })
-
-    return ok({ workspace, listener, members, targeting: scope, projectTargeting: project })
   } catch (error) {
     return errorResponse(error)
   }

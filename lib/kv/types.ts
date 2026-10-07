@@ -5,6 +5,7 @@ export interface KvSetOptions {
 
 export interface KvStore {
   get(key: string): Promise<unknown>
+  mget(keys: string[]): Promise<unknown[]>
   set(key: string, value: unknown, options?: KvSetOptions): Promise<boolean>
   del(key: string): Promise<void>
   sadd(key: string, member: string): Promise<void>
@@ -32,6 +33,10 @@ export class MemoryKvStore implements KvStore {
       return null
     }
     return entry.value
+  }
+
+  async mget(keys: string[]): Promise<unknown[]> {
+    return Promise.all(keys.map((key) => this.get(key)))
   }
 
   async set(key: string, value: unknown, options?: KvSetOptions): Promise<boolean> {

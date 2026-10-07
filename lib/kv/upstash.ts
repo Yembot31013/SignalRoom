@@ -8,6 +8,12 @@ export class UpstashKvStore implements KvStore {
     return this.redis.get(key)
   }
 
+  async mget(keys: string[]): Promise<unknown[]> {
+    if (keys.length === 0) return []
+    const values = await this.redis.mget(...keys)
+    return Array.isArray(values) ? values : []
+  }
+
   async set(key: string, value: unknown, options?: KvSetOptions): Promise<boolean> {
     if (options?.ex !== undefined && options.nx) {
       const result = await this.redis.set(key, value, { ex: options.ex, nx: true })

@@ -1,5 +1,6 @@
 import { getKv } from '@/lib/kv'
 import { getLead, getLeadByHandle, keys, saveLead } from '@/lib/repos'
+import { deriveInboxStatus, inboxThreadLabel } from '@/lib/channels/inbox-status'
 import { jidToHandle } from '@/lib/channels/wassender-parse'
 import { nowIso, type Lead, type ThreadMessage } from '@/lib/schemas'
 
@@ -46,14 +47,16 @@ export async function recordSystemDirectSend(input: {
     time,
     status: input.status ?? 'sent',
   }
+  const messages = [...lead.messages, outbound].slice(-80)
+  const inboxStatus = deriveInboxStatus(messages)
   const next = await saveLead({
     ...lead,
     preview: input.text.slice(0, 180),
     timestamp: time,
     unread: false,
-    inboxStatus: 'sent',
-    threadLabel: 'Sent',
-    messages: [...lead.messages, outbound].slice(-80),
+    inboxStatus,
+    threadLabel: inboxThreadLabel(inboxStatus),
+    messages,
   })
   const kv = getKv()
   await kv.set(keys.systemDmInitiated(input.channel, handle), next.id)

@@ -44,8 +44,10 @@ describe('docsFromParsedPages', () => {
         headings: ['Acme Fleet'],
         paragraphs: ['We help courier companies assign riders.'],
         prices: ['$49 / branch'],
+        offers: ['14-day free trial'],
         jsonLdNames: [],
         siteLinks: [],
+        linkLabels: {},
         sameOriginLinks: [],
         calendarLinks: [],
         emails: [],
@@ -56,7 +58,64 @@ describe('docsFromParsedPages', () => {
     expect(docs.company.name.source).toBe('crawl')
     expect(docs.positioning.oneLiner.value).toBe('Dispatch software')
     expect(docs.commercial.pricing.value).toContain('$49')
+    expect(docs.commercial.pricing.value).toContain('free trial')
     expect(docs.documents[0]?.sourceUrl).toBe('https://acme.test')
     expect(docs.sourceUrl).toBe('https://acme.test')
+  })
+
+  it('distinguishes crawled pages that share the same meta description', () => {
+    const shared = 'Advanced B2B logistics platform.'
+    const docs = docsFromParsedPages('https://acme.test', [
+      {
+        url: 'https://acme.test/',
+        title: 'Acme Business',
+        description: shared,
+        headings: ['Acme Business'],
+        paragraphs: ['Homepage copy about courier dispatch for branch managers.'],
+        prices: [],
+        offers: [],
+        jsonLdNames: [],
+        siteLinks: [],
+        linkLabels: {},
+        sameOriginLinks: [],
+        calendarLinks: [],
+        emails: [],
+        socialLinks: [],
+      },
+      {
+        url: 'https://acme.test/pricing',
+        title: 'Acme Business',
+        description: shared,
+        headings: ['Pricing'],
+        paragraphs: ['Scale plan is $99 per branch each month with route optimization.'],
+        prices: ['$99'],
+        offers: [],
+        jsonLdNames: [],
+        siteLinks: [],
+        linkLabels: {},
+        sameOriginLinks: [],
+        calendarLinks: [],
+        emails: [],
+        socialLinks: [],
+      },
+    ])
+    expect(docs.documents[0]?.title).toBe('Acme Business')
+    expect(docs.documents[1]?.title).toMatch(/Pricing/i)
+    expect(docs.documents[1]?.summary).toContain('Scale plan')
+  })
+})
+
+describe('parseHtmlPage offers', () => {
+  it('captures free trial language and short price snippets', () => {
+    const page = parseHtmlPage(
+      'https://acme.test/pricing',
+      `<html><body>
+        <h1>Pricing</h1>
+        <li>$49/mo</li>
+        <p>Start with a 14-day free trial. No credit card required for onboarding.</p>
+      </body></html>`,
+    )
+    expect(page.prices.some((price) => price.includes('49'))).toBe(true)
+    expect(page.offers.some((offer) => /free trial/i.test(offer))).toBe(true)
   })
 })

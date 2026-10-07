@@ -42,6 +42,66 @@ const DEED_COPY: Record<string, { running: string; done: string; error: string }
     done: 'Listed attachments',
     error: 'Could not list attachments',
   },
+  searchMembers: {
+    running: 'Searching roster…',
+    done: 'Roster search done',
+    error: 'Roster search failed',
+  },
+  getMemberHistory: {
+    running: 'Loading member history…',
+    done: 'Loaded member history',
+    error: 'History unavailable',
+  },
+  evaluateMember: {
+    running: 'Evaluating member…',
+    done: 'Member evaluated',
+    error: 'Evaluation failed',
+  },
+  evaluateMembers: {
+    running: 'Evaluating several members…',
+    done: 'Bulk evaluate done',
+    error: 'Bulk evaluate failed',
+  },
+  addToMind: {
+    running: 'Adding to Mind…',
+    done: 'Added to Mind',
+    error: 'Could not add to Mind',
+  },
+  removeFromMind: {
+    running: 'Removing from Mind…',
+    done: 'Removed from Mind',
+    error: 'Could not remove from Mind',
+  },
+  updateMemberMind: {
+    running: 'Updating mind note…',
+    done: 'Mind note updated',
+    error: 'Mind update failed',
+  },
+  proposeLead: {
+    running: 'Proposing lead…',
+    done: 'Lead proposed',
+    error: 'Propose lead failed',
+  },
+  ingestChatExport: {
+    running: 'Ingesting chat export…',
+    done: 'Chat export ingested',
+    error: 'Export ingest failed',
+  },
+  listListenerInbox: {
+    running: 'Checking listener inbox…',
+    done: 'Listener inbox checked',
+    error: 'Inbox lookup failed',
+  },
+  getInboxThread: {
+    running: 'Loading inbox thread…',
+    done: 'Inbox thread loaded',
+    error: 'Thread unavailable',
+  },
+  setThreadStrategy: {
+    running: 'Saving thread strategy…',
+    done: 'Thread strategy saved',
+    error: 'Strategy save failed',
+  },
 }
 
 export function phaseFromState(state: string): DeedPhase {
@@ -70,7 +130,9 @@ export function toolDeedFor(params: {
   const base = phase === 'running' ? copy.running : phase === 'done' ? copy.done : copy.error
   return {
     label: subject ? `${base.replace(/…$/, '')} · ${subject}` : base,
-    hint: subject ? `${params.toolName}: ${subject}` : params.toolName,
+    hint: subject
+      ? `${base.replace(/…$/, '')} · ${subject}. Open for a plain-English summary.`
+      : `${base} Open for a plain-English summary.`,
     phase,
   }
 }

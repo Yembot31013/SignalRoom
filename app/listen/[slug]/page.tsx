@@ -1,6 +1,6 @@
 'use client'
 
-import { use, useState } from 'react'
+import { use, useCallback, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
 import useSWR from 'swr'
@@ -11,7 +11,7 @@ import { Shell } from '@/components/signalroom/shell'
 import { WhatsAppIcon, TelegramIcon } from '@/components/signalroom/channel-icons'
 import { readApiEnvelope } from '@/lib/http/envelope'
 
-type ListenerPayload = {
+type ListenerShell = {
   listener: {
     id: string
     slug: string
@@ -21,63 +21,119 @@ type ListenerPayload = {
     status: string
     targetingScopeId?: string
   }
-  workspace: { id: string }
-  members: Array<{
-    id: string
-    name: string
-    channelUserId?: string
-    role?: string
-    company: string
-    isAdmin?: boolean
-    avatarUrl?: string
-    profileAbout?: string
-    profileSyncedAt?: string
-    messagesCount: number
-    lastSnippet?: string
-    status?: string
-    aiMindCategory?: string
-    aiMindThought?: string
-    reasoning?: string
-    intentScore?: number
-    inboxLeadId?: string
-  }>
+  workspace: { id: string; name?: string }
   targeting: RadarTargeting
   projectTargeting: RadarTargeting
+}
+
+type RadarMemberRow = {
+  id: string
+  name: string
+  channelUserId?: string
+  role?: string
+  company: string
+  isAdmin?: boolean
+  avatarUrl?: string
+  profileAbout?: string
+  profileSyncedAt?: string
+  messagesCount: number
+  lastSnippet?: string
+  status?: string
+  aiMindCategory?: string
+  aiMindThought?: string
+  inMind?: boolean
+  proposedDraft?: string
+  outreachDirection?: string
+  reasoning?: string
+  intentScore?: number
+  inboxLeadId?: string
 }
 
 function messageCountLabel(count: number): string {
   return count === 1 ? '1 message' : `${count} messages`
 }
 
-async function fetchListener(url: string): Promise<ListenerPayload | null> {
+async function fetchEnvelope<T>(url: string): Promise<T | null> {
   const response = await fetch(url)
   const payload: unknown = await response.json()
   const envelope = readApiEnvelope(payload)
   if (!envelope?.success || envelope.data === null || typeof envelope.data !== 'object') {
     return null
   }
-  return envelope.data as ListenerPayload
+  return envelope.data as T
 }
 
 export default function ListenerPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params)
   const [radarExpanded, setRadarExpanded] = useState(false)
-  const { data, isLoading, error, mutate } = useSWR(`/api/listeners/by-slug/${slug}`, fetchListener, {
-    refreshInterval: (latest) => {
-      const members = latest?.members ?? []
-      // Poll only while enrichment is still in flight (no sync stamp yet).
-      const waiting = members.some((member) => !member.avatarUrl && !member.profileSyncedAt)
-      return waiting ? 12_000 : 0
+  const [agentFocusPrompt, setAgentFocusPrompt] = useState<string | null>(null)
+  const [agentFocusKey, setAgentFocusKey] = useState(0)
+
+  const {
+    data: shell,
+    isLoading: shellLoading,
+    error: shellError,
+    mutate: mutateShell,
+  } = useSWR(`/api/listeners/by-slug/${slug}`, (url) => fetchEnvelope<ListenerShell>(url))
+
+  const listenerId = shell?.listener.id
+  const {
+    data: roster,
+    isLoading: membersLoading,
+    error: membersError,
+    mutate: mutateMembers,
+  } = useSWR(
+    listenerId ? `/api/listeners/${listenerId}/members` : null,
+    (url) => fetchEnvelope<{ members: RadarMemberRow[]; total: number }>(url),
+    {
+      // Stable roster — profile enrich merges into cache; do not poll/refetch.
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
     },
-  })
+  )
 
-  // Only a listener-owned scope may be saved from the brief; never the project default.
+  const members = roster?.members ?? []
+  const applyProfilePatches = useCallback(
+    (
+      patches: Array<{
+        id: string
+        name?: string
+        avatarUrl?: string
+        profileAbout?: string
+        profileSyncedAt?: string
+      }>,
+    ) => {
+      if (patches.length === 0) return
+      void mutateMembers(
+        (current) => {
+          if (!current) return current
+          const byId = new Map(patches.map((patch) => [patch.id, patch]))
+          return {
+            ...current,
+            members: current.members.map((member) => {
+              const patch = byId.get(member.id)
+              if (!patch) return member
+              return {
+                ...member,
+                ...(patch.name ? { name: patch.name } : {}),
+                ...(patch.avatarUrl ? { avatarUrl: patch.avatarUrl } : {}),
+                ...(patch.profileAbout ? { profileAbout: patch.profileAbout } : {}),
+                ...(patch.profileSyncedAt ? { profileSyncedAt: patch.profileSyncedAt } : {}),
+              }
+            }),
+          }
+        },
+        { revalidate: false },
+      )
+    },
+    [mutateMembers],
+  )
+
   const targetingScopeId =
-    data?.listener.targetingScopeId ??
-    (data?.targeting && !data.targeting.isDefault ? data.targeting.id : undefined)
+    shell?.listener.targetingScopeId ??
+    (shell?.targeting && !shell.targeting.isDefault ? shell.targeting.id : undefined)
 
-  const totalMessages =
-    data?.members.reduce((sum, member) => sum + (member.messagesCount ?? 0), 0) ?? 0
+  const totalMessages = members.reduce((sum, member) => sum + (member.messagesCount ?? 0), 0)
 
   return (
     <Shell>
@@ -89,9 +145,9 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
           >
             <ArrowLeft size={12} /> Dashboard
           </Link>
-          {isLoading ? (
-            <p className="mt-3 text-sm text-[var(--muted)]">Loading listener…</p>
-          ) : !data ? (
+          {shellLoading ? (
+            <ListenerHeaderSkeleton />
+          ) : !shell ? (
             <div className="mt-4">
               <h1 className="text-xl font-black">Listener not found</h1>
               <p className="mt-1 text-xs text-[var(--muted)]">
@@ -107,27 +163,29 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
           ) : (
             <div className="mt-2 flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-start gap-3">
-                {data.listener.channel === 'telegram' ? (
+                {shell.listener.channel === 'telegram' ? (
                   <TelegramIcon className="mt-1 size-5 shrink-0" />
                 ) : (
                   <WhatsAppIcon className="mt-1 size-5 shrink-0" />
                 )}
                 <div className="min-w-0">
-                  <h1 className="text-xl font-black tracking-tight">{data.listener.name}</h1>
+                  <h1 className="text-xl font-black tracking-tight">{shell.listener.name}</h1>
                   <p className="mt-1 text-xs text-[var(--muted)]">
-                    {data.listener.groupName ?? data.listener.channel} · {data.listener.status}
-                    {data.members.length > 0
-                      ? ` · ${data.members.length} members · ${messageCountLabel(totalMessages)}`
-                      : ''}
+                    {shell.listener.groupName ?? shell.listener.channel} · {shell.listener.status}
+                    {membersLoading
+                      ? ' · loading members…'
+                      : members.length > 0
+                        ? ` · ${members.length} members · ${messageCountLabel(totalMessages)}`
+                        : ''}
                   </p>
                 </div>
               </div>
               <ListenerHeaderActions
-                listenerId={data.listener.id}
-                listenerName={data.listener.name}
-                status={data.listener.status}
+                listenerId={shell.listener.id}
+                listenerName={shell.listener.name}
+                status={shell.listener.status}
                 onStatusChange={(status) => {
-                  void mutate(
+                  void mutateShell(
                     (current) =>
                       current
                         ? {
@@ -143,7 +201,7 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
           )}
         </header>
 
-        {data ? (
+        {shell ? (
           <div
             className={
               radarExpanded
@@ -153,7 +211,11 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
           >
             {!radarExpanded ? (
               <div className="flex min-h-[55vh] min-w-0 flex-col overflow-hidden border-b border-[var(--border)] lg:min-h-0 lg:border-r lg:border-b-0 dark:border-[#222226]">
-                <ListenerAgentChat listenerId={data.listener.id} />
+                <ListenerAgentChat
+                  listenerId={shell.listener.id}
+                  focusPrompt={agentFocusPrompt}
+                  focusKey={agentFocusKey}
+                />
               </div>
             ) : null}
             <div
@@ -164,27 +226,98 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
               }
             >
               <ListenerRadarPanel
-                channel={data.listener.channel}
-                listenerName={data.listener.name}
-                members={data.members.map((member) => ({
+                channel={shell.listener.channel}
+                listenerId={shell.listener.id}
+                listenerName={shell.listener.name}
+                members={members.map((member) => ({
                   ...member,
                   channelUserId: member.channelUserId ?? member.name,
                 }))}
-                targeting={data.targeting}
-                projectTargeting={data.projectTargeting ?? data.targeting}
+                membersLoading={membersLoading}
+                targeting={shell.targeting}
+                projectTargeting={shell.projectTargeting ?? shell.targeting}
                 targetingScopeId={targetingScopeId}
-                workspaceId={data.workspace.id}
+                workspaceId={shell.workspace.id}
                 expanded={radarExpanded}
                 onExpandedChange={setRadarExpanded}
-                onTargetingSaved={() => void mutate()}
+                onTargetingSaved={() => void mutateShell()}
+                onProfilesUpdated={applyProfilePatches}
+                onFocusMember={(member) => {
+                  setRadarExpanded(false)
+                  setAgentFocusPrompt(
+                    `Focus on member ${member.id} (${member.name} / ${member.channelUserId}). Use getMemberHistory, then updateMemberMind or proposeLead if useful.`,
+                  )
+                  setAgentFocusKey((key) => key + 1)
+                }}
               />
-              {error ? (
-                <p className="shrink-0 px-5 pb-3 text-xs text-red-600">Could not refresh listener.</p>
+              {shellError || membersError ? (
+                <p className="shrink-0 px-5 pb-3 text-xs text-red-600">
+                  {membersError ? 'Could not load members.' : 'Could not refresh listener.'}
+                </p>
               ) : null}
             </div>
           </div>
+        ) : shellLoading ? (
+          <ListenerBodySkeleton />
         ) : null}
       </div>
     </Shell>
+  )
+}
+
+function ListenerHeaderSkeleton() {
+  return (
+    <div className="mt-3 flex items-start justify-between gap-3" aria-busy="true" aria-label="Loading listener">
+      <div className="flex min-w-0 items-start gap-3">
+        <div className="mt-1 size-5 shrink-0 animate-pulse rounded-md bg-[#ece5d8] dark:bg-[#25252d]" />
+        <div className="min-w-0 space-y-2">
+          <div className="h-6 w-48 animate-pulse rounded-md bg-[#ece5d8] dark:bg-[#25252d]" />
+          <div className="h-3 w-72 max-w-full animate-pulse rounded-md bg-[#ece5d8] dark:bg-[#25252d]" />
+        </div>
+      </div>
+      <div className="flex shrink-0 gap-2">
+        <div className="h-8 w-20 animate-pulse rounded-full bg-[#ece5d8] dark:bg-[#25252d]" />
+        <div className="h-8 w-20 animate-pulse rounded-full bg-[#ece5d8] dark:bg-[#25252d]" />
+      </div>
+    </div>
+  )
+}
+
+function ListenerBodySkeleton() {
+  return (
+    <div
+      className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(320px,1.15fr)_minmax(340px,0.95fr)]"
+      aria-busy="true"
+    >
+      <div className="flex min-h-[55vh] flex-col gap-3 border-b border-[var(--border)] p-5 lg:min-h-0 lg:border-r lg:border-b-0 dark:border-[#222226]">
+        <div className="h-4 w-32 animate-pulse rounded bg-[#ece5d8] dark:bg-[#25252d]" />
+        <div className="min-h-0 flex-1 animate-pulse rounded-2xl bg-[#f3efe4] dark:bg-[#1a1a20]" />
+        <div className="h-11 animate-pulse rounded-2xl bg-[#ece5d8] dark:bg-[#25252d]" />
+      </div>
+      <RadarMembersSkeleton />
+    </div>
+  )
+}
+
+function RadarMembersSkeleton() {
+  return (
+    <div className="flex min-h-[55vh] flex-col gap-3 p-5 lg:min-h-0" aria-busy="true" aria-label="Loading members">
+      <div className="h-10 animate-pulse rounded-xl bg-[#ece5d8] dark:bg-[#25252d]" />
+      <div className="h-24 animate-pulse rounded-2xl bg-[#f3efe4] dark:bg-[#1a1a20]" />
+      <div className="space-y-2">
+        {Array.from({ length: 5 }).map((_, index) => (
+          <div
+            key={index}
+            className="flex items-center gap-3 rounded-xl border border-[var(--border)] p-3 dark:border-[#222226]"
+          >
+            <div className="size-8 shrink-0 animate-pulse rounded-full bg-[#ece5d8] dark:bg-[#25252d]" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="h-3 w-2/3 animate-pulse rounded bg-[#ece5d8] dark:bg-[#25252d]" />
+              <div className="h-2.5 w-1/3 animate-pulse rounded bg-[#ece5d8] dark:bg-[#25252d]" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
   )
 }

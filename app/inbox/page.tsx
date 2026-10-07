@@ -3,11 +3,12 @@
 import { Suspense, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { Inbox, SendHorizontal } from 'lucide-react'
+import { Inbox, MessageSquareText, MessagesSquare, SendHorizontal } from 'lucide-react'
 import useSWR from 'swr'
 import { Shell } from '@/components/signalroom/shell'
 import { classNames, type InboxFilterTab } from '@/components/signalroom/ui'
 import { ThreadBubble } from '@/components/inbox/thread-bubble'
+import { EmptyState } from '@/components/ui/empty-state'
 import { ProfileAvatar } from '@/components/ui/profile-avatar'
 import { readApiEnvelope } from '@/lib/http/envelope'
 
@@ -30,6 +31,7 @@ type LeadRow = {
   lastMessage?: string
   preview?: string
   timestamp?: string
+  currentDraft?: string
   messages?: Array<{
     id: string
     sender: string
@@ -54,6 +56,36 @@ async function fetchInbox(url: string): Promise<InboxPayload> {
   return { leads: data.leads ?? [] }
 }
 
+function tabEmptyCopy(tab: InboxFilterTab): {
+  icon: typeof Inbox
+  title: string
+  body: string
+  hint: string
+} {
+  if (tab === 'sent') {
+    return {
+      icon: SendHorizontal,
+      title: 'Nothing sent yet',
+      body: 'Approved first DMs from a listener land here under Sent.',
+      hint: 'Approve a lead on the listen page to start a thread.',
+    }
+  }
+  if (tab === 'got-reply') {
+    return {
+      icon: MessagesSquare,
+      title: 'No replies yet',
+      body: 'When a lead replies and you’ve answered last, threads show up here.',
+      hint: 'Waiting on inbound 1:1 replies after outreach.',
+    }
+  }
+  return {
+    icon: Inbox,
+    title: 'Inbox is clear',
+    body: 'Threads that need your reply (lead spoke last) appear in this list.',
+    hint: 'Outreach starts from the listener Mind → approve → Sent.',
+  }
+}
+
 function InboxContent() {
   const searchParams = useSearchParams()
   const tabParam = searchParams.get('tab')
@@ -62,7 +94,6 @@ function InboxContent() {
   const { data, isLoading, mutate } = useSWR('/api/workspace', fetchInbox, {
     refreshInterval: (latest) => {
       const rows = latest?.leads ?? []
-      // Poll only while enrichment is still in flight (no sync stamp yet).
       return rows.some((lead) => !lead.avatarUrl && !lead.profileSyncedAt) ? 15_000 : 0
     },
   })
@@ -71,12 +102,14 @@ function InboxContent() {
     return rows.filter((lead) => (lead.inboxStatus ?? 'needs-reply') === tab)
   }, [data?.leads, tab])
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const selected = leads.find((lead) => lead.id === selectedId) ?? leads[0] ?? null
+  const selected = leads.find((lead) => lead.id === selectedId) ?? null
   const [directionDraft, setDirectionDraft] = useState('')
   const [approveBusy, setApproveBusy] = useState(false)
   const [approveError, setApproveError] = useState<string | null>(null)
 
   const pendingApproval = selected && (selected.leadApproval ?? 'pending') === 'pending'
+  const listEmpty = tabEmptyCopy(tab)
+  const ListEmptyIcon = listEmpty.icon
 
   async function approveLead(decision: 'approved' | 'skipped') {
     if (!selected) return
@@ -89,6 +122,7 @@ function InboxContent() {
         body: JSON.stringify({
           decision,
           outreachDirection: directionDraft.trim() || selected.outreachDirection,
+          draft: selected.currentDraft,
         }),
       })
       const envelope = readApiEnvelope(await response.json())
@@ -138,17 +172,28 @@ function InboxContent() {
       <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(240px,320px)_1fr]">
         <div className="overflow-y-auto border-b border-[var(--border)] lg:border-b-0 lg:border-r dark:border-[#222226]">
           {isLoading ? (
-            <p className="px-6 py-6 text-xs text-[var(--muted)]">Loading conversations…</p>
-          ) : leads.length === 0 ? (
-            <div className="px-6 py-12 text-center">
-              <div className="mx-auto flex size-10 items-center justify-center rounded-full bg-[#fff3d6] dark:bg-[#242428]">
-                {tab === 'sent' ? <SendHorizontal size={16} /> : <Inbox size={16} />}
-              </div>
-              <p className="mt-3 text-sm font-black">No conversations yet</p>
-              <p className="mt-1 text-xs text-[var(--muted)]">
-                Group webhooks fill the listener roster. 1:1 threads show here after outreach.
-              </p>
+            <div className="space-y-2 p-4" aria-busy="true" aria-label="Loading conversations">
+              {Array.from({ length: 5 }).map((_, index) => (
+                <div
+                  key={index}
+                  className="flex items-center gap-2.5 rounded-xl border border-[var(--border)] p-3 dark:border-[#222226]"
+                >
+                  <div className="size-9 shrink-0 animate-pulse rounded-full bg-[#ece5d8] dark:bg-[#25252d]" />
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="h-3 w-1/2 animate-pulse rounded bg-[#ece5d8] dark:bg-[#25252d]" />
+                    <div className="h-2.5 w-4/5 animate-pulse rounded bg-[#ece5d8] dark:bg-[#25252d]" />
+                  </div>
+                </div>
+              ))}
             </div>
+          ) : leads.length === 0 ? (
+            <EmptyState
+              icon={<ListEmptyIcon size={22} strokeWidth={1.75} />}
+              title={listEmpty.title}
+              body={listEmpty.body}
+              hint={listEmpty.hint}
+              accent="warm"
+            />
           ) : (
             <ul>
               {leads.map((lead) => {
@@ -223,7 +268,7 @@ function InboxContent() {
                   </p>
                   <p className="text-xs text-[var(--muted)]">
                     First DM does not need a separate approval. You approve the person and the angle —
-                    the inbox agent sends and replies from there.
+                    then the first 1:1 can send.
                   </p>
                   {selected.signalQuote ? (
                     <blockquote className="rounded-xl border border-[var(--border)] bg-white px-3 py-2 text-[12px] dark:border-[#222226] dark:bg-[#161619]">
@@ -277,23 +322,46 @@ function InboxContent() {
                 </div>
               ) : null}
 
-              <div className="flex-1 space-y-3 overflow-y-auto px-5 py-5">
+              <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-5">
                 {(selected.messages ?? []).length === 0 ? (
-                  <p className="text-xs text-[var(--muted)]">
-                    {pendingApproval
-                      ? 'Approve the lead to let the agent send the first 1:1 along that direction.'
-                      : 'No thread yet. Outreach and replies land here.'}
-                  </p>
+                  <div className="flex flex-1 items-center justify-center">
+                    <EmptyState
+                      icon={<MessageSquareText size={22} strokeWidth={1.75} />}
+                      title={pendingApproval ? 'Waiting on approval' : 'No messages yet'}
+                      body={
+                        pendingApproval
+                          ? 'Approve the lead to send the first 1:1 along that direction.'
+                          : 'Outreach and replies for this thread will show up here.'
+                      }
+                      hint={
+                        selected.currentDraft
+                          ? `Draft ready: “${selected.currentDraft.slice(0, 72)}${selected.currentDraft.length > 72 ? '…' : ''}”`
+                          : undefined
+                      }
+                      accent="warm"
+                    />
+                  </div>
                 ) : (
-                  (selected.messages ?? []).map((message) => (
-                    <ThreadBubble key={message.id} message={message} />
-                  ))
+                  <div className="space-y-3">
+                    {(selected.messages ?? []).map((message) => (
+                      <ThreadBubble key={message.id} message={message} />
+                    ))}
+                  </div>
                 )}
               </div>
             </>
           ) : (
-            <div className="flex flex-1 items-center justify-center px-6 text-center text-xs text-[var(--muted)]">
-              Select a conversation
+            <div className="flex flex-1 items-center justify-center px-6">
+              <EmptyState
+                icon={<MessagesSquare size={24} strokeWidth={1.75} />}
+                title={leads.length === 0 ? 'No conversation open' : 'Select a conversation'}
+                body={
+                  leads.length === 0
+                    ? 'When a thread appears in the list, open it here to read and approve.'
+                    : 'Pick someone on the left to read the thread and manage outreach.'
+                }
+                accent="neutral"
+              />
             </div>
           )}
         </div>
@@ -305,7 +373,19 @@ function InboxContent() {
 export default function InboxPage() {
   return (
     <Shell>
-      <Suspense fallback={<div className="p-6 text-xs text-[var(--muted)]">Loading inbox…</div>}>
+      <Suspense
+        fallback={
+          <div className="flex flex-1 items-center justify-center p-6">
+            <EmptyState
+              icon={<Inbox size={22} strokeWidth={1.75} />}
+              title="Loading inbox…"
+              body="Pulling your conversations."
+              accent="warm"
+              compact
+            />
+          </div>
+        }
+      >
         <InboxContent />
       </Suspense>
     </Shell>

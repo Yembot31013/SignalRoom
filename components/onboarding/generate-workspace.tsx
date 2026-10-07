@@ -97,8 +97,11 @@ export function GenerateWorkspaceForm() {
   }
 
   function pushEvent(event: OnboardingEvent) {
+    // Capture id synchronously — reading nextId inside setState can collide when
+    // many SSE events land in the same tick (updater runs after later increments).
     nextId.current += 1
-    setActivity((prev) => [...prev, { ...event, id: nextId.current }])
+    const id = nextId.current
+    setActivity((prev) => [...prev, { ...event, id }])
     if (event.kind === 'page') setPagesRead((count) => count + 1)
     if (event.kind === 'skipped') setSkipped((count) => count + 1)
     if (event.kind === 'insight') {
@@ -123,6 +126,7 @@ export function GenerateWorkspaceForm() {
     setInsights([])
     setPagesRead(0)
     setSkipped(0)
+    nextId.current = 0
     pulseEnergy(0.85)
     try {
       const response = await fetch('/api/onboarding', {
@@ -186,8 +190,10 @@ export function GenerateWorkspaceForm() {
       <div aria-hidden className="onboard-noise" />
 
       <div
-        className={`relative z-10 mx-auto flex min-h-svh w-full flex-col px-5 py-10 sm:px-8 lg:px-10 ${
-          inFlow ? 'max-w-4xl justify-start pt-10 lg:pt-14' : 'max-w-6xl justify-center'
+        className={`relative z-10 mx-auto flex w-full flex-col px-5 sm:px-8 lg:px-10 ${
+          inFlow
+            ? 'h-svh max-h-svh max-w-4xl justify-start overflow-hidden py-6 lg:py-8'
+            : 'min-h-svh max-w-6xl justify-center py-10'
         }`}
       >
         <div
@@ -195,7 +201,9 @@ export function GenerateWorkspaceForm() {
           onPointerMove={onCardPointer}
           onPointerLeave={() => setTilt({ x: 0, y: 0 })}
           className={`onboard-glass relative w-full origin-center transition-[max-width,transform] duration-500 ease-out will-change-transform ${
-            inFlow ? 'mx-auto max-w-4xl' : 'mx-auto max-w-xl'
+            inFlow
+              ? 'mx-auto flex min-h-0 max-h-full max-w-4xl flex-1 flex-col overflow-hidden'
+              : 'mx-auto max-w-xl'
           }`}
           style={
             inFlow
@@ -206,8 +214,8 @@ export function GenerateWorkspaceForm() {
           <div aria-hidden className="onboard-glass-shine" />
 
           {inFlow ? (
-            <div className="relative p-5 sm:p-7">
-              <div className="onboard-card-brand flex items-center gap-3 pb-5">
+            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden p-5 sm:p-7">
+              <div className="onboard-card-brand flex shrink-0 items-center gap-3 pb-5">
                 <span className="onboard-mark" aria-hidden>
                   S
                 </span>
@@ -226,12 +234,12 @@ export function GenerateWorkspaceForm() {
                 ) : null}
               </div>
 
-              <ol className="onboard-stepper mb-6">
+              <ol className="onboard-stepper mb-6 shrink-0">
                 {STEPS.map((item) => {
                   const state =
                     item.id < step ? 'done' : item.id === step ? (error && item.id !== 4 ? 'error' : 'active') : 'idle'
                   return (
-                    <li key={item.id} className={`onboard-step is-${state}`}>
+                    <li key={`step-${item.id}`} className={`onboard-step is-${state}`}>
                       <span className="onboard-step-index">
                         {state === 'done' ? <Check size={11} strokeWidth={3} /> : item.id}
                       </span>
@@ -244,7 +252,7 @@ export function GenerateWorkspaceForm() {
               {error ? (
                 <div
                   role="alert"
-                  className="mb-5 flex gap-2.5 rounded-2xl border border-red-400/40 bg-red-500/10 px-3.5 py-3 text-xs leading-relaxed text-red-800 dark:text-red-100"
+                  className="mb-5 flex shrink-0 gap-2.5 rounded-2xl border border-red-400/40 bg-red-500/10 px-3.5 py-3 text-xs leading-relaxed text-red-800 dark:text-red-100"
                 >
                   <TriangleAlert size={15} className="mt-0.5 shrink-0 text-red-600 dark:text-red-300" />
                   <div>
@@ -255,7 +263,7 @@ export function GenerateWorkspaceForm() {
               ) : null}
 
               {done ? (
-                <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--yellow)]/40 bg-[var(--yellow)]/10 px-4 py-3">
+                <div className="mb-5 flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--yellow)]/40 bg-[var(--yellow)]/10 px-4 py-3">
                   <p className="text-sm font-semibold">Brief is ready for review.</p>
                   <button
                     type="button"
@@ -272,7 +280,7 @@ export function GenerateWorkspaceForm() {
               ) : null}
 
               {step === 2 && (chasingGaps.length > 0 || lookingFor) ? (
-                <div className="mb-5 rounded-2xl border border-white/10 bg-black/10 px-4 py-3 dark:bg-white/[0.03]">
+                <div className="mb-5 shrink-0 rounded-2xl border border-white/10 bg-black/10 px-4 py-3 dark:bg-white/[0.03]">
                   <p className="status-label text-[9px] text-[var(--muted)]">Gap loop</p>
                   {lookingFor ? (
                     <p className="mt-2 text-xs font-semibold">Currently hunting: {lookingFor}</p>
@@ -281,8 +289,8 @@ export function GenerateWorkspaceForm() {
                   )}
                   {chasingGaps.length > 0 ? (
                     <div className="mt-2.5 flex flex-wrap gap-1.5">
-                      {chasingGaps.map((gap) => (
-                        <span key={gap} className="onboard-chip text-[10px]">
+                      {chasingGaps.map((gap, index) => (
+                        <span key={`gap-${index}-${gap}`} className="onboard-chip text-[10px]">
                           {gap}
                         </span>
                       ))}
@@ -291,20 +299,23 @@ export function GenerateWorkspaceForm() {
                 </div>
               ) : null}
 
-              <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
-                <section>
-                  <p className="status-label text-[9px] text-[var(--muted)]">Loop trail</p>
-                  <p className="mt-2 text-sm font-semibold leading-relaxed">
+              <div className="grid min-h-0 flex-1 gap-6 overflow-hidden lg:grid-cols-[0.95fr_1.05fr]">
+                <section className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+                  <p className="status-label shrink-0 text-[9px] text-[var(--muted)]">Loop trail</p>
+                  <p className="mt-2 shrink-0 text-sm font-semibold leading-relaxed">
                     {error
                       ? STEPS[step - 1]?.hint
                       : current?.message || STEPS[step - 1]?.hint}
                   </p>
-                  <p className="mt-3 text-[11px] text-[var(--muted)]">
+                  <p className="mt-3 shrink-0 text-[11px] text-[var(--muted)]">
                     {pagesRead} pages · {skipped} skipped · {insightMap.size} facts noted
                   </p>
-                  <div ref={logRef} className="custom-scrollbar mt-4 max-h-[240px] space-y-1.5 overflow-y-auto pr-1">
+                  <div
+                    ref={logRef}
+                    className="custom-scrollbar mt-4 min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain pr-1"
+                  >
                     {recent.map((item) => (
-                      <ActivityRow key={item.id} event={item} compact />
+                      <ActivityRow key={`trail-${item.id}`} event={item} compact />
                     ))}
                     {busy ? (
                       <p className="flex items-center gap-2 px-1 py-2 text-xs text-[var(--muted)]">
@@ -314,16 +325,21 @@ export function GenerateWorkspaceForm() {
                   </div>
                 </section>
 
-                <section>
-                  <p className="status-label text-[9px] text-[var(--muted)]">Evidence so far</p>
-                  <dl className="mt-3 space-y-3">
+                <section className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+                  <div className="flex shrink-0 items-baseline justify-between gap-2">
+                    <p className="status-label text-[9px] text-[var(--muted)]">Evidence so far</p>
+                    {insightMap.size > 0 ? (
+                      <p className="text-[10px] text-[var(--muted)]">{insightMap.size} facts</p>
+                    ) : null}
+                  </div>
+                  <dl className="custom-scrollbar mt-3 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
                     {insightMap.size === 0 ? (
                       <p className="text-xs text-[var(--muted)]">
                         Facts land here only after a page is opened for a specific gap.
                       </p>
                     ) : (
-                      [...insightMap.entries()].slice(0, 8).map(([label, value]) => (
-                        <div key={label} className="onboard-insight">
+                      [...insightMap.entries()].map(([label, value]) => (
+                        <div key={`evidence-${label}`} className="onboard-insight">
                           <dt className="status-label text-[9px] text-[var(--muted)]">{label}</dt>
                           <dd className="mt-1 line-clamp-3 text-xs leading-relaxed">{value}</dd>
                         </div>

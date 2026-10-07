@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest'
+import { memberMatchesSearch } from '@/lib/agent/evaluate-member'
+import type { GroupMember } from '@/lib/schemas'
+
+function member(partial: Partial<GroupMember> = {}): GroupMember {
+  return {
+    id: 'mem_1',
+    workspaceId: 'ws_1',
+    listenerId: 'lsn_1',
+    channelUserId: '234801',
+    name: 'Ada',
+    company: '',
+    messagesCount: 2,
+    status: 'passive',
+    aiMindCategory: 'passive',
+    aiMindThought: '',
+    lastSnippet: 'need cheaper logistics',
+    reasoning: '',
+    messages: [],
+    ...partial,
+  }
+}
+
+describe('memberMatchesSearch', () => {
+  it('filters by query and speaking', () => {
+    expect(memberMatchesSearch(member(), { query: 'logistics', speaking: 'speaking' })).toBe(true)
+    expect(memberMatchesSearch(member({ messagesCount: 0 }), { speaking: 'speaking' })).toBe(false)
+    expect(memberMatchesSearch(member(), { query: 'fleet' })).toBe(false)
+  })
+
+  it('filters needsMindReview and inMind', () => {
+    expect(memberMatchesSearch(member({ needsMindReview: true }), { needsMindReview: true })).toBe(
+      true,
+    )
+    expect(memberMatchesSearch(member({ inMind: true }), { inMind: true })).toBe(true)
+    expect(memberMatchesSearch(member({ inMind: false }), { inMind: true })).toBe(false)
+  })
+})

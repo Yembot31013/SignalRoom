@@ -67,6 +67,9 @@ export const leadSchema = z.object({
   outreachDirection: z.string().optional(),
   /** Approve the lead (not each first DM). pending = needs operator OK. */
   leadApproval: z.enum(['pending', 'approved', 'skipped']).default('pending'),
+  /** Durable direction from the listener agent for the inbox agent. */
+  strategyNotes: z.string().optional(),
+  memberId: z.string().optional(),
   messages: z.array(threadMessageSchema),
   notes: z.array(leadNoteSchema),
   autoReply: z

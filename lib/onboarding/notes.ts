@@ -119,14 +119,52 @@ export function applyFaqNote(
   return { ...docs, faq: [...docs.faq, { question, answer }].slice(0, 10), extractedAt: nowIso() }
 }
 
+/** List fields the site researcher must chase (not voice/playbook chips). */
+export const RESEARCH_LIST_FIELDS = [
+  'company.markets',
+  'company.competitors',
+  'positioning.exampleClients',
+  'icp.industries',
+  'icp.decisionMakers',
+  'icp.geographies',
+  'icp.jobsToBeDone',
+  'icp.painTriggers',
+  'icp.currentAlternatives',
+  'icp.exclusions',
+] as const satisfies readonly ListNoteField[]
+
+export type ResearchListField = (typeof RESEARCH_LIST_FIELDS)[number]
+
 export function emptyStringFields(docs: ProjectDocs): StringNoteField[] {
-  return STRING_NOTE_FIELDS.filter((field) => {
+  return STRING_NOTE_FIELDS.filter((field) => isEmptyStringField(docs, field))
+}
+
+export function emptyListFields(docs: ProjectDocs, fields: readonly ListNoteField[] = RESEARCH_LIST_FIELDS): ListNoteField[] {
+  return fields.filter((field) => {
     const [head, tail] = field.split('.')
     if (!head || !tail) return false
     const parent = docs[head as keyof ProjectDocs]
     if (typeof parent !== 'object' || parent === null) return false
     const current = (parent as NestedRecord)[tail]
-    if (typeof current !== 'object' || current === null || !('value' in current)) return false
-    return typeof current.value !== 'string' || current.value.trim().length === 0
+    return !Array.isArray(current) || current.length === 0
   })
+}
+
+/** Gaps the hunt loop must keep chasing (site facts + ICP lists). Voice/playbook are synthesis-only. */
+export function researchGapFields(docs: ProjectDocs): Array<StringNoteField | ListNoteField> {
+  const strings = emptyStringFields(docs).filter(
+    (field) => !field.startsWith('voice.') && !field.startsWith('playbook.'),
+  )
+  const lists = emptyListFields(docs)
+  return [...strings, ...lists]
+}
+
+function isEmptyStringField(docs: ProjectDocs, field: StringNoteField): boolean {
+  const [head, tail] = field.split('.')
+  if (!head || !tail) return false
+  const parent = docs[head as keyof ProjectDocs]
+  if (typeof parent !== 'object' || parent === null) return false
+  const current = (parent as NestedRecord)[tail]
+  if (typeof current !== 'object' || current === null || !('value' in current)) return false
+  return typeof current.value !== 'string' || current.value.trim().length === 0
 }

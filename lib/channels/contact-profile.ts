@@ -1,13 +1,17 @@
 import { getWassenderContactInfo, getWassenderContactPicture } from '@/lib/channels/wassender-client'
 import { jidToHandle } from '@/lib/channels/wassender-parse'
+import {
+  PROFILE_PAGE_SIZE,
+  awaitingProfilePicture,
+  needsProfileRefresh,
+} from '@/lib/channels/profile-freshness'
 import { logger } from '@/lib/logger'
 import { getLead, getListener, getMember, saveLead, saveMember } from '@/lib/repos'
 import { nowIso, type GroupMember, type Lead } from '@/lib/schemas'
 
-const PROFILE_TTL_MS = 7 * 24 * 60 * 60 * 1000
-const MISSING_AVATAR_RETRY_MS = 6 * 60 * 60 * 1000
-const MAX_BATCH = 24
-const CONCURRENCY = 3
+export { PROFILE_PAGE_SIZE, awaitingProfilePicture, needsProfileRefresh }
+
+const CONCURRENCY = 2
 
 export type ResolvedContactProfile = {
   handle: string
@@ -15,27 +19,6 @@ export type ResolvedContactProfile = {
   about?: string
   avatarUrl?: string
   verifiedName?: string
-}
-
-export function needsProfileRefresh(input: {
-  avatarUrl?: string
-  profileSyncedAt?: string
-}): boolean {
-  if (!input.profileSyncedAt) return true
-  const syncedAt = Date.parse(input.profileSyncedAt)
-  if (!Number.isFinite(syncedAt)) return true
-  const age = Date.now() - syncedAt
-  if (!input.avatarUrl && age >= MISSING_AVATAR_RETRY_MS) return true
-  return age >= PROFILE_TTL_MS
-}
-
-/** True when the client should keep polling for a picture still in flight. */
-export function awaitingProfilePicture(input: {
-  avatarUrl?: string
-  profileSyncedAt?: string
-}): boolean {
-  if (input.avatarUrl) return false
-  return !input.profileSyncedAt
 }
 
 /** Resolve WhatsApp contact name / about / picture via Wasender. */
@@ -117,20 +100,28 @@ export async function enrichLeadProfile(lead: Lead): Promise<Lead> {
   return next
 }
 
-/** Background-friendly: enrich a capped set of members missing fresh avatars. */
+/**
+ * Enrich profiles for a small visible page only (avoids Wasender 429s on large groups).
+ * Prefer passing `memberIds` for the currently rendered roster page.
+ * Returns the updated members so the client can merge without re-fetching the roster.
+ */
 export async function enrichListenerMemberProfiles(
   listenerId: string,
   members: GroupMember[],
-): Promise<void> {
+  options?: { memberIds?: string[]; limit?: number },
+): Promise<{ queued: number; members: GroupMember[] }> {
   const listener = await getListener(listenerId)
-  if (!listener || listener.channel !== 'whatsapp') return
+  if (!listener || listener.channel !== 'whatsapp') return { queued: 0, members: [] }
 
+  const limit = Math.min(Math.max(options?.limit ?? PROFILE_PAGE_SIZE, 1), PROFILE_PAGE_SIZE)
+  const allow = options?.memberIds?.length ? new Set(options.memberIds) : null
   const queue = members
+    .filter((member) => (allow ? allow.has(member.id) : true))
     .filter((member) => needsProfileRefresh(member))
     .sort((a, b) => (b.messagesCount ?? 0) - (a.messagesCount ?? 0))
-    .slice(0, MAX_BATCH)
+    .slice(0, limit)
 
-  if (queue.length === 0) return
+  if (queue.length === 0) return { queued: 0, members: [] }
 
   logger.info('contact.profile', 'enriching listener members', {
     listenerId,
@@ -138,27 +129,33 @@ export async function enrichListenerMemberProfiles(
     queued: queue.length,
   })
 
+  const updated: GroupMember[] = []
   for (let i = 0; i < queue.length; i += CONCURRENCY) {
     const chunk = queue.slice(i, i + CONCURRENCY)
-    await Promise.all(
+    const results = await Promise.all(
       chunk.map(async (member) => {
         try {
-          await enrichMemberProfile(member, listener.channel)
+          return await enrichMemberProfile(member, listener.channel)
         } catch (error) {
           logger.warn('contact.profile', 'member enrich failed', {
             memberId: member.id,
             error: error instanceof Error ? error.message : 'unknown',
           })
+          // Stamp sync so a dead Wasender contact is not retried every page load.
+          await markMemberProfileAttempted(member.id).catch(() => undefined)
+          return (await getMember(member.id)) ?? member
         }
       }),
     )
+    updated.push(...results)
   }
+  return { queued: queue.length, members: updated }
 }
 
 export async function enrichLeadsMissingAvatars(leads: Lead[]): Promise<void> {
   const queue = leads
     .filter((lead) => lead.channel === 'whatsapp' && needsProfileRefresh(lead))
-    .slice(0, MAX_BATCH)
+    .slice(0, PROFILE_PAGE_SIZE)
   if (queue.length === 0) return
   for (let i = 0; i < queue.length; i += CONCURRENCY) {
     const chunk = queue.slice(i, i + CONCURRENCY)
@@ -175,6 +172,12 @@ export async function enrichLeadsMissingAvatars(leads: Lead[]): Promise<void> {
       }),
     )
   }
+}
+
+async function markMemberProfileAttempted(memberId: string): Promise<void> {
+  const latest = await getMember(memberId)
+  if (!latest || latest.profileSyncedAt) return
+  await saveMember({ ...latest, profileSyncedAt: nowIso() })
 }
 
 async function mirrorProfileToLead(leadId: string, member: GroupMember): Promise<void> {

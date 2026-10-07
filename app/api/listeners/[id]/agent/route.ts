@@ -11,6 +11,11 @@ import { after } from 'next/server'
 import { requireUserId } from '@/lib/auth/session'
 import { hasAnyAiKey, resolveLanguageModel } from '@/lib/ai/provider'
 import { buildListenerKickoffMessage } from '@/lib/agent/kickoff'
+import {
+  conversationNeedsKickoffReply,
+  releaseKickoffLock,
+  tryAcquireKickoffLock,
+} from '@/lib/agent/run-kickoff'
 import { buildListenerInstructions } from '@/lib/agent/prompt'
 import { createSdkTools } from '@/lib/agent/sdk-tools'
 import { errorResponse } from '@/lib/errors'
@@ -70,11 +75,14 @@ export async function GET(
         updatedAt: nowIso(),
       })
     }
+    // Page owns streaming when open — do not start a competing background turn here.
+    const needsKickoff = conversationNeedsKickoffReply(messages)
     return Response.json({
       success: true,
       data: {
         messages,
         activeStreamId: conversation?.activeStreamId ?? null,
+        needsKickoff,
       },
       error: null,
     })
@@ -114,46 +122,72 @@ export async function POST(
       : null
     const tools = createSdkTools({ workspaceId: workspace.id, listenerId: listener.id })
 
-    const result = streamText({
-      model,
-      system: buildListenerInstructions(workspace, listener.groupName ?? listener.name, {
-        listener,
-        targeting,
-      }),
-      messages: await convertToModelMessages(messages),
-      tools,
-      stopWhen: isStepCount(8),
-    })
+    const isKickoffTurn = conversationNeedsKickoffReply(messages)
+    let kickoffLocked = false
+    if (isKickoffTurn) {
+      kickoffLocked = await tryAcquireKickoffLock(listener.id)
+      if (!kickoffLocked) {
+        return Response.json(
+          {
+            success: false,
+            data: null,
+            error: 'Kickoff is already running. Refresh in a moment.',
+            code: 'conflict',
+          },
+          { status: 409 },
+        )
+      }
+    }
 
-    return createUIMessageStreamResponse({
-      stream: toUIMessageStream({
-        stream: result.stream,
+    try {
+      const result = streamText({
+        model,
+        system: buildListenerInstructions(workspace, listener.groupName ?? listener.name, {
+          listener,
+          targeting,
+        }),
+        messages: await convertToModelMessages(messages),
         tools,
-        originalMessages: messages,
-        generateMessageId: generateId,
-        onEnd: async ({ messages: nextMessages }) => {
-          await saveConversation({
-            id: existing?.id ?? `conv_${listener.id}`,
-            workspaceId: listener.workspaceId,
-            listenerId: listener.id,
-            activeStreamId: null,
-            messages: nextMessages,
-            updatedAt: nowIso(),
-          })
+        stopWhen: isStepCount(8),
+      })
+
+      return createUIMessageStreamResponse({
+        stream: toUIMessageStream({
+          stream: result.stream,
+          tools,
+          originalMessages: messages,
+          generateMessageId: generateId,
+          onEnd: async ({ messages: nextMessages }) => {
+            try {
+              await saveConversation({
+                id: existing?.id ?? `conv_${listener.id}`,
+                workspaceId: listener.workspaceId,
+                listenerId: listener.id,
+                activeStreamId: null,
+                messages: nextMessages,
+                updatedAt: nowIso(),
+              })
+            } finally {
+              if (kickoffLocked) await releaseKickoffLock(listener.id)
+            }
+          },
+        }),
+        async consumeSseStream({ stream }) {
+          const env = getEnv()
+          if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
+            return
+          }
+          const streamId = generateId()
+          const streamContext = createAgentStreamContext(after)
+          await streamContext.createNewResumableStream(streamId, () => stream)
+          await setActiveStreamId(listener.id, listener.workspaceId, streamId)
+          logger.info('agent.run', 'started resumable stream', { listenerId: listener.id, streamId })
         },
-      }),
-      async consumeSseStream({ stream }) {
-        const env = getEnv()
-        if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
-          return
-        }
-        const streamId = generateId()
-        const streamContext = createAgentStreamContext(after)
-        await streamContext.createNewResumableStream(streamId, () => stream)
-        await setActiveStreamId(listener.id, listener.workspaceId, streamId)
-        logger.info('agent.run', 'started resumable stream', { listenerId: listener.id, streamId })
-      },
-    })
+      })
+    } catch (error) {
+      if (kickoffLocked) await releaseKickoffLock(listener.id)
+      throw error
+    }
   } catch (error) {
     logger.error('agent.run', 'failed to start agent run', {
       error: error instanceof Error ? error.message : 'unknown',

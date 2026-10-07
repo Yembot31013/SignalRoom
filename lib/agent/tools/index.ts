@@ -1,8 +1,24 @@
 import { createDraftOutreachTool } from './draft-outreach'
 import { createGetGroupInfoTool } from './get-group-info'
+import { createGetMemberHistoryTool } from './get-member-history'
 import { createGetMemberProfileTool } from './get-member-profile'
+import {
+  createGetInboxThreadTool,
+  createListListenerInboxTool,
+  createSetThreadStrategyTool,
+} from './inbox-bridge'
+import { createIngestChatExportTool } from './ingest-chat-export'
 import { createListListenerPulseTool } from './list-listener-pulse'
+import {
+  createAddToMindTool,
+  createEvaluateMemberTool,
+  createEvaluateMembersTool,
+  createRemoveFromMindTool,
+  createUpdateMemberMindTool,
+} from './mind-tools'
+import { createProposeLeadTool } from './propose-lead'
 import { createListArtifactsTool, createReadArtifactTool } from './read-artifact'
+import { createSearchMembersTool } from './search-members'
 import { createSearchProjectDocsTool } from './search-project-docs'
 import type { AgentToolContext } from './context'
 
@@ -15,6 +31,18 @@ export function createAgentToolset(ctx: AgentToolContext) {
     createListArtifactsTool(ctx),
     createReadArtifactTool(ctx),
     createDraftOutreachTool(),
+    createSearchMembersTool(ctx),
+    createGetMemberHistoryTool(ctx),
+    createEvaluateMemberTool(ctx),
+    createEvaluateMembersTool(ctx),
+    createAddToMindTool(ctx),
+    createRemoveFromMindTool(ctx),
+    createUpdateMemberMindTool(ctx),
+    createProposeLeadTool(ctx),
+    createIngestChatExportTool(ctx),
+    createListListenerInboxTool(ctx),
+    createGetInboxThreadTool(ctx),
+    createSetThreadStrategyTool(ctx),
   ] as const
 }
 

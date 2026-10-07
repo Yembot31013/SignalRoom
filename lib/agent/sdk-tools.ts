@@ -2,19 +2,48 @@ import { tool } from 'ai'
 import type { AgentToolContext } from './tools'
 import { createDraftOutreachTool } from './tools/draft-outreach'
 import { createGetGroupInfoTool } from './tools/get-group-info'
+import { createGetMemberHistoryTool } from './tools/get-member-history'
 import { createGetMemberProfileTool } from './tools/get-member-profile'
+import {
+  createGetInboxThreadTool,
+  createListListenerInboxTool,
+  createSetThreadStrategyTool,
+} from './tools/inbox-bridge'
+import { createIngestChatExportTool } from './tools/ingest-chat-export'
 import { createListListenerPulseTool } from './tools/list-listener-pulse'
+import {
+  createAddToMindTool,
+  createEvaluateMemberTool,
+  createEvaluateMembersTool,
+  createRemoveFromMindTool,
+  createUpdateMemberMindTool,
+} from './tools/mind-tools'
+import { createProposeLeadTool } from './tools/propose-lead'
 import { createListArtifactsTool, createReadArtifactTool } from './tools/read-artifact'
+import { createSearchMembersTool } from './tools/search-members'
 import { createSearchProjectDocsTool } from './tools/search-project-docs'
 
 export function createSdkTools(ctx: AgentToolContext) {
   const pulse = createListListenerPulseTool(ctx)
-  const search = createSearchProjectDocsTool(ctx)
+  const searchDocs = createSearchProjectDocsTool(ctx)
   const groupInfo = createGetGroupInfoTool(ctx)
   const memberProfile = createGetMemberProfileTool(ctx)
   const listArtifacts = createListArtifactsTool(ctx)
   const readArtifact = createReadArtifactTool(ctx)
   const draft = createDraftOutreachTool()
+  const searchMembers = createSearchMembersTool(ctx)
+  const memberHistory = createGetMemberHistoryTool(ctx)
+  const evaluateMember = createEvaluateMemberTool(ctx)
+  const evaluateMembers = createEvaluateMembersTool(ctx)
+  const addToMind = createAddToMindTool(ctx)
+  const removeFromMind = createRemoveFromMindTool(ctx)
+  const updateMemberMind = createUpdateMemberMindTool(ctx)
+  const proposeLead = createProposeLeadTool(ctx)
+  const ingestChatExport = createIngestChatExportTool(ctx)
+  const listListenerInbox = createListListenerInboxTool(ctx)
+  const getInboxThread = createGetInboxThreadTool(ctx)
+  const setThreadStrategy = createSetThreadStrategyTool(ctx)
+
   return {
     listListenerPulse: tool({
       description: pulse.description,
@@ -22,9 +51,9 @@ export function createSdkTools(ctx: AgentToolContext) {
       execute: pulse.execute,
     }),
     searchProjectDocs: tool({
-      description: search.description,
-      inputSchema: search.inputSchema,
-      execute: search.execute,
+      description: searchDocs.description,
+      inputSchema: searchDocs.inputSchema,
+      execute: searchDocs.execute,
     }),
     getGroupInfo: tool({
       description: groupInfo.description,
@@ -50,6 +79,66 @@ export function createSdkTools(ctx: AgentToolContext) {
       description: draft.description,
       inputSchema: draft.inputSchema,
       execute: draft.execute,
+    }),
+    searchMembers: tool({
+      description: searchMembers.description,
+      inputSchema: searchMembers.inputSchema,
+      execute: searchMembers.execute,
+    }),
+    getMemberHistory: tool({
+      description: memberHistory.description,
+      inputSchema: memberHistory.inputSchema,
+      execute: memberHistory.execute,
+    }),
+    evaluateMember: tool({
+      description: evaluateMember.description,
+      inputSchema: evaluateMember.inputSchema,
+      execute: evaluateMember.execute,
+    }),
+    evaluateMembers: tool({
+      description: evaluateMembers.description,
+      inputSchema: evaluateMembers.inputSchema,
+      execute: evaluateMembers.execute,
+    }),
+    addToMind: tool({
+      description: addToMind.description,
+      inputSchema: addToMind.inputSchema,
+      execute: addToMind.execute,
+    }),
+    removeFromMind: tool({
+      description: removeFromMind.description,
+      inputSchema: removeFromMind.inputSchema,
+      execute: removeFromMind.execute,
+    }),
+    updateMemberMind: tool({
+      description: updateMemberMind.description,
+      inputSchema: updateMemberMind.inputSchema,
+      execute: updateMemberMind.execute,
+    }),
+    proposeLead: tool({
+      description: proposeLead.description,
+      inputSchema: proposeLead.inputSchema,
+      execute: proposeLead.execute,
+    }),
+    ingestChatExport: tool({
+      description: ingestChatExport.description,
+      inputSchema: ingestChatExport.inputSchema,
+      execute: ingestChatExport.execute,
+    }),
+    listListenerInbox: tool({
+      description: listListenerInbox.description,
+      inputSchema: listListenerInbox.inputSchema,
+      execute: listListenerInbox.execute,
+    }),
+    getInboxThread: tool({
+      description: getInboxThread.description,
+      inputSchema: getInboxThread.inputSchema,
+      execute: getInboxThread.execute,
+    }),
+    setThreadStrategy: tool({
+      description: setThreadStrategy.description,
+      inputSchema: setThreadStrategy.inputSchema,
+      execute: setThreadStrategy.execute,
     }),
   }
 }

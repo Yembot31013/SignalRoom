@@ -60,7 +60,7 @@ describe('crawl js-shell detection', () => {
 })
 
 describe('registries', () => {
-  it('exposes pulse, search, group info, member profile, and artifact tools', () => {
+  it('exposes pulse, mind, and inbox bridge tools', () => {
     const ctx = { workspaceId: 'ws_1', listenerId: 'lsn_1' }
     expect(getAgentTool('listListenerPulse', ctx)?.name).toBe('listListenerPulse')
     expect(getAgentTool('searchProjectDocs', ctx)?.name).toBe('searchProjectDocs')
@@ -68,6 +68,12 @@ describe('registries', () => {
     expect(getAgentTool('getMemberProfile', ctx)?.name).toBe('getMemberProfile')
     expect(getAgentTool('listArtifacts', ctx)?.name).toBe('listArtifacts')
     expect(getAgentTool('readArtifact', ctx)?.name).toBe('readArtifact')
+    expect(getAgentTool('searchMembers', ctx)?.name).toBe('searchMembers')
+    expect(getAgentTool('evaluateMembers', ctx)?.name).toBe('evaluateMembers')
+    expect(getAgentTool('addToMind', ctx)?.name).toBe('addToMind')
+    expect(getAgentTool('proposeLead', ctx)?.name).toBe('proposeLead')
+    expect(getAgentTool('ingestChatExport', ctx)?.name).toBe('ingestChatExport')
+    expect(getAgentTool('setThreadStrategy', ctx)?.name).toBe('setThreadStrategy')
   })
 
   it('registers whatsapp and telegram adapters that refuse group send', async () => {
