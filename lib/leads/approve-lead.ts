@@ -4,6 +4,7 @@ import { requireWorkspaceSchedule } from '@/lib/repos/schedule-repo'
 import { saveScheduledSend } from '@/lib/repos/send-repo'
 import { getMember, saveLead, saveMember } from '@/lib/repos'
 import { nextSendSlot } from '@/lib/schedule/next-slot'
+import { startOutreachWorkflow } from '@/lib/schedule/start-outreach-workflow'
 import { nowIso, type Lead, type ScheduledSend } from '@/lib/schemas'
 
 export type ApproveLeadDecision = 'approved' | 'skipped'
@@ -11,6 +12,7 @@ export type ApproveLeadDecision = 'approved' | 'skipped'
 export type ApproveLeadResult = {
   lead: Lead
   scheduledSend?: ScheduledSend
+  workflowRunId?: string
 }
 
 export async function applyLeadApproval(input: {
@@ -82,9 +84,23 @@ export async function applyLeadApproval(input: {
     body: draft,
     status: 'queued',
     notBefore,
-    reason: 'Approved from Mind — waiting for local send window',
+    reason: 'Approved — durable workflow waiting for local send window',
     createdAt: nowIso(),
   })
+
+  let workflowRunId: string | undefined
+  let sendRecord = scheduledSend
+  try {
+    const started = await startOutreachWorkflow({
+      leadId: input.lead.id,
+      firstSendId: scheduledSend.id,
+    })
+    workflowRunId = started.runId
+    if (started.send) sendRecord = started.send
+  } catch (error) {
+    // Keep the queued send — cron safety net can still flush orphans.
+    console.error('Failed to start outreach workflow', error)
+  }
 
   const next = await saveLead({
     ...input.lead,
@@ -105,7 +121,9 @@ export async function applyLeadApproval(input: {
       {
         id: createId('note'),
         author: 'system',
-        text: `First DM scheduled for ${notBefore} (${scheduledSend.id}).`,
+        text: workflowRunId
+          ? `First DM workflow ${workflowRunId} — send at ${notBefore}.`
+          : `First DM queued for ${notBefore} (${scheduledSend.id}); workflow start deferred.`,
         time: nowIso(),
       },
     ].slice(-40),
@@ -122,7 +140,7 @@ export async function applyLeadApproval(input: {
         aiMindThought:
           input.mindNote ||
           `Approved — first DM scheduled for the local send window (${notBefore}).`,
-        reasoning: 'Queued after operator approval; waiting for timezone window.',
+        reasoning: 'Queued after operator approval; durable workflow owns delivery + follow-ups.',
         proposedDraft: draft,
         outreachDirection: direction,
         inboxLeadId: input.lead.id,
@@ -134,5 +152,5 @@ export async function applyLeadApproval(input: {
     }
   }
 
-  return { lead: next, scheduledSend }
+  return { lead: next, scheduledSend: sendRecord, ...(workflowRunId ? { workflowRunId } : {}) }
 }

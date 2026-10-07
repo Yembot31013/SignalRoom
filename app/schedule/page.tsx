@@ -78,8 +78,8 @@ export default function SchedulePage() {
             <div>
               <h1 className="text-2xl font-black tracking-tight">Sending schedule</h1>
               <p className="mt-1 max-w-xl text-xs text-[var(--muted)]">
-                Quiet hours by market timezone. Approved Mind outreach queues into these windows —
-                never a cold blast at 2am local.
+                Quiet hours by market timezone. Approved Mind outreach runs as durable Workflows that
+                sleep until these windows — never a cold blast at 2am local.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">

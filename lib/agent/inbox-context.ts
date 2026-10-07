@@ -29,8 +29,8 @@ export function buildInboxThreadContext(
     outreachVoiceInstructions(options?.channel ?? lead.channel),
     '',
     'Cadence for this thread:',
-    '- First DM is approved → queued into local send windows → delivered by cron.',
-    '- If still no reply after quietFollowUpDays (default 5): a short follow-up is auto-queued (maxFollowUps, default 2). Cancelled automatically if they reply first.',
+    '- First DM is approved → durable Vercel Workflow sleeps until the local send window → delivers.',
+    '- Same workflow then waits quietFollowUpDays (default 5) and sends up to maxFollowUps (default 2). Cancelled automatically if they reply first.',
     '- If they engage: answer helpfully, then offer booking/calendar only when fit is clear.',
     booking
       ? `- Booking link (only after interest): ${booking}`

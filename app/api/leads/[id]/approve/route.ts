@@ -37,6 +37,7 @@ export async function POST(request: Request, { params }: Params): Promise<Respon
     return ok({
       lead: result.lead,
       scheduledSend: result.scheduledSend ?? null,
+      workflowRunId: result.workflowRunId ?? null,
     })
   } catch (error) {
     return errorResponse(error)

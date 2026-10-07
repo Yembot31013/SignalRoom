@@ -2,7 +2,8 @@ import { errorResponse, ok } from '@/lib/errors'
 import { flushDueSends } from '@/lib/schedule/flush-due-sends'
 
 /**
- * Flush due 1:1s and enqueue quiet follow-ups for threads with no reply.
+ * Safety net: flush orphan queued sends (no workflow) and start workflows
+ * for quiet threads that never got one. Primary path is outreachLeadWorkflow.
  * Secure with CRON_SECRET (Authorization: Bearer …) when set.
  */
 export async function GET(request: Request): Promise<Response> {

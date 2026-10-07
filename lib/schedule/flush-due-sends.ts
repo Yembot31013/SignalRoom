@@ -1,138 +1,115 @@
-import { ensureChannelAdapters, getChannelAdapter } from '@/lib/channels'
-import { recordSystemDirectSend } from '@/lib/channels/system-dm'
-import { AppError } from '@/lib/errors'
 import { createId } from '@/lib/ids'
-import { getLead, getMember, saveLead, saveMember } from '@/lib/repos'
+import { getKv } from '@/lib/kv'
+import { listLeads, saveLead } from '@/lib/repos'
+import { keys } from '@/lib/repos/keys'
+import { requireWorkspaceSchedule } from '@/lib/repos/schedule-repo'
 import { listDueSends, saveScheduledSend } from '@/lib/repos/send-repo'
+import { getWorkspace } from '@/lib/repos/workspace-repo'
+import { deliverScheduledSend } from '@/lib/schedule/deliver-send'
+import { nextSendSlot } from '@/lib/schedule/next-slot'
 import {
-  enqueueQuietFollowUps,
-  leadHasInboundReply,
-  scheduleNextQuietFollowUp,
+  buildFollowUpDraft,
+  hasPendingOutbound,
+  isQuietForFollowUp,
 } from '@/lib/schedule/quiet-followups'
+import { startOutreachWorkflow } from '@/lib/schedule/start-outreach-workflow'
 import { nowIso } from '@/lib/schemas'
 
+/**
+ * Safety net for orphaned queued sends (no workflow attached) and quiet threads
+ * that never got a follow-up workflow. Primary path is outreachLeadWorkflow.
+ */
 export async function flushDueSends(limit = 40): Promise<{
   processed: number
   sent: number
   failed: number
   cancelled: number
-  followUpsQueued: number
+  workflowsStarted: number
 }> {
-  ensureChannelAdapters()
-  const due = await listDueSends(limit)
+  const due = await listDueSends(limit * 2)
+  const orphans = due.filter((row) => !row.workflowRunId).slice(0, limit)
+
   let sent = 0
   let failed = 0
   let cancelled = 0
-  let followUpsQueued = 0
 
-  for (const row of due) {
-    // If this is a follow-up and they already replied, drop it.
-    if (row.leadId && row.purpose === 'follow-up') {
-      const lead = await getLead(row.leadId)
-      if (lead && (leadHasInboundReply(lead) || lead.inboxStatus === 'needs-reply')) {
-        await saveScheduledSend({
-          ...row,
-          status: 'blocked',
-          reason: 'Cancelled — lead already replied',
-        })
-        if (lead.autoReply) {
-          await saveLead({ ...lead, autoReply: undefined, threadLabel: 'Needs reply' })
-        }
-        cancelled += 1
-        continue
-      }
-    }
-
-    await saveScheduledSend({ ...row, status: 'sending' })
-    try {
-      const adapter = getChannelAdapter(row.channel)
-      let externalId = createId('dm')
-      try {
-        const result = await adapter.sendDirectMessage({
-          workspaceId: row.workspaceId,
-          to: row.to,
-          text: row.body,
-        })
-        externalId = result.externalId || externalId
-      } catch (error) {
-        if (!(error instanceof AppError) || error.code !== 'channel_disconnected') {
-          throw error
-        }
-      }
-
-      let freshLead = row.leadId ? await getLead(row.leadId) : null
-      if (row.leadId) {
-        await recordSystemDirectSend({
-          channel: row.channel,
-          leadId: row.leadId,
-          externalId,
-          text: row.body,
-          sentAt: nowIso(),
-          status: 'sent',
-        })
-        freshLead = await getLead(row.leadId)
-        if (freshLead) {
-          const followUpCount =
-            (freshLead.followUpCount ?? 0) + (row.purpose === 'follow-up' ? 1 : 0)
-          freshLead = await saveLead({
-            ...freshLead,
-            leadApproval: 'approved',
-            threadLabel: 'Sent',
-            inboxStatus: 'sent',
-            autoReply: undefined,
-            followUpCount,
-          })
-        }
-      }
-
-      if (row.memberId) {
-        const member = await getMember(row.memberId)
-        if (member) {
-          const { outboundScheduledAt: _cleared, ...rest } = member
-          await saveMember({
-            ...rest,
-            status: 'reached-out',
-            aiMindCategory: 'already-reached',
-            aiMindThought:
-              row.purpose === 'follow-up'
-                ? 'Quiet follow-up sent — still waiting on a reply; inbox owns the thread.'
-                : 'First DM sent — inbox agent owns replies for this thread.',
-            reasoning:
-              row.purpose === 'follow-up'
-                ? 'Delivered quiet follow-up from send window.'
-                : 'Delivered from scheduled send window.',
-            inMind: true,
-            aiMindUpdatedAt: nowIso(),
-            needsMindReview: false,
-          })
-        }
-      }
-
-      await saveScheduledSend({ ...row, status: 'sent' })
-      sent += 1
-
-      if (freshLead && (row.purpose === 'first-dm' || row.purpose === 'follow-up')) {
-        const next = await scheduleNextQuietFollowUp({ lead: freshLead })
-        if (next) followUpsQueued += 1
-      }
-    } catch {
-      await saveScheduledSend({
-        ...row,
-        status: 'failed',
-        reason: row.reason || 'Send failed',
-      })
-      failed += 1
-    }
+  for (const row of orphans) {
+    const result = await deliverScheduledSend(row.id)
+    if (result.status === 'sent') sent += 1
+    else if (result.status === 'cancelled') cancelled += 1
+    else if (result.status === 'failed') failed += 1
   }
 
-  const quiet = await enqueueQuietFollowUps(Math.max(10, Math.floor(limit / 2)))
-  followUpsQueued += quiet.queued
+  const workflowsStarted = await startOrphanQuietWorkflows(Math.max(5, Math.floor(limit / 2)))
 
   return {
-    processed: due.length,
+    processed: orphans.length,
     sent,
     failed,
     cancelled,
-    followUpsQueued,
+    workflowsStarted,
   }
+}
+
+async function startOrphanQuietWorkflows(limit: number): Promise<number> {
+  const kv = getKv()
+  const workspaceIds = await kv.smembers(keys.allWorkspaces())
+  let started = 0
+
+  for (const workspaceId of workspaceIds) {
+    if (started >= limit) break
+    const schedule = await requireWorkspaceSchedule(workspaceId)
+    const quietDays = schedule.quietFollowUpDays ?? 5
+    const maxFollowUps = schedule.maxFollowUps ?? 2
+    const workspace = await getWorkspace(workspaceId)
+    const offerLine =
+      workspace?.docs.positioning.oneLiner.value?.trim() ||
+      workspace?.docs.positioning.solution.value?.trim() ||
+      undefined
+    const leads = await listLeads(workspaceId)
+
+    for (const lead of leads) {
+      if (started >= limit) break
+      if (!isQuietForFollowUp(lead, { quietDays, maxFollowUps })) continue
+      if (await hasPendingOutbound(lead.id, workspaceId)) continue
+
+      const draft = buildFollowUpDraft(lead, offerLine)
+      const notBefore = nextSendSlot({
+        windows: schedule.windows,
+        handle: lead.handle,
+        phone: lead.phone,
+      })
+      const to = lead.phone.trim() || lead.handle.trim()
+      const send = await saveScheduledSend({
+        id: createId('snd'),
+        workspaceId,
+        listenerId: lead.listenerId,
+        leadId: lead.id,
+        ...(lead.memberId ? { memberId: lead.memberId } : {}),
+        channel: lead.channel,
+        kind: 'direct',
+        purpose: 'follow-up',
+        to,
+        body: draft,
+        status: 'queued',
+        notBefore,
+        reason: `Orphan quiet follow-up after ${quietDays} day(s)`,
+        createdAt: nowIso(),
+      })
+      await saveLead({
+        ...lead,
+        threadLabel: 'Reply scheduled',
+        autoReply: { scheduledAt: notBefore, draft },
+      })
+
+      try {
+        await startOutreachWorkflow({ leadId: lead.id, firstSendId: send.id })
+        started += 1
+      } catch {
+        // leave queued for next cron deliver as orphan
+      }
+    }
+  }
+
+  return started
 }
