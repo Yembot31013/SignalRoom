@@ -1,0 +1,138 @@
+import { AppError } from '@/lib/errors'
+import { createId } from '@/lib/ids'
+import { requireWorkspaceSchedule } from '@/lib/repos/schedule-repo'
+import { saveScheduledSend } from '@/lib/repos/send-repo'
+import { getMember, saveLead, saveMember } from '@/lib/repos'
+import { nextSendSlot } from '@/lib/schedule/next-slot'
+import { nowIso, type Lead, type ScheduledSend } from '@/lib/schemas'
+
+export type ApproveLeadDecision = 'approved' | 'skipped'
+
+export type ApproveLeadResult = {
+  lead: Lead
+  scheduledSend?: ScheduledSend
+}
+
+export async function applyLeadApproval(input: {
+  lead: Lead
+  workspaceId: string
+  decision: ApproveLeadDecision
+  draft?: string
+  outreachDirection?: string
+  mindNote?: string
+  /** Bulk stagger index (0-based) so sends spread inside the window. */
+  staggerIndex?: number
+}): Promise<ApproveLeadResult> {
+  const direction = (input.outreachDirection ?? input.lead.outreachDirection ?? '').trim()
+  const draft = (input.draft ?? input.lead.currentDraft ?? '').trim()
+
+  if (input.decision === 'skipped') {
+    const next = await saveLead({
+      ...input.lead,
+      leadApproval: 'skipped',
+      ...(direction ? { outreachDirection: direction } : {}),
+      ...(draft ? { currentDraft: draft } : {}),
+    })
+    if (input.lead.memberId) {
+      const member = await getMember(input.lead.memberId)
+      if (member) {
+        await saveMember({
+          ...member,
+          aiMindThought: member.aiMindThought || 'Operator skipped outreach for now.',
+          aiMindCategory: 'cant-reach-yet',
+          needsMindReview: false,
+          aiMindUpdatedAt: nowIso(),
+        })
+      }
+    }
+    return { lead: next }
+  }
+
+  if (direction.length < 12) {
+    throw new AppError(
+      'validation',
+      'Add the outreach direction so you know where the first DM will go.',
+    )
+  }
+  if (draft.length < 8) {
+    throw new AppError('validation', 'Add the first DM draft before approving.')
+  }
+
+  const schedule = await requireWorkspaceSchedule(input.workspaceId)
+  const to = input.lead.phone.trim() || input.lead.handle.trim()
+  const staggerMs =
+    (input.staggerIndex ?? 0) * Math.max(0, schedule.staggerMinutes) * 60_000
+  const notBefore = nextSendSlot({
+    windows: schedule.windows,
+    handle: input.lead.handle,
+    phone: input.lead.phone,
+    staggerMs,
+  })
+
+  const scheduledSend = await saveScheduledSend({
+    id: createId('snd'),
+    workspaceId: input.workspaceId,
+    listenerId: input.lead.listenerId,
+    leadId: input.lead.id,
+    ...(input.lead.memberId ? { memberId: input.lead.memberId } : {}),
+    channel: input.lead.channel,
+    kind: 'direct',
+    purpose: 'first-dm',
+    to,
+    body: draft,
+    status: 'queued',
+    notBefore,
+    reason: 'Approved from Mind — waiting for local send window',
+    createdAt: nowIso(),
+  })
+
+  const next = await saveLead({
+    ...input.lead,
+    leadApproval: 'approved',
+    outreachDirection: direction,
+    currentDraft: draft,
+    inboxStatus: 'sent',
+    threadLabel: 'Reply scheduled',
+    preview: draft.slice(0, 180),
+    timestamp: nowIso(),
+    unread: false,
+    autoReply: {
+      scheduledAt: notBefore,
+      draft,
+    },
+    notes: [
+      ...input.lead.notes,
+      {
+        id: createId('note'),
+        author: 'system',
+        text: `First DM scheduled for ${notBefore} (${scheduledSend.id}).`,
+        time: nowIso(),
+      },
+    ].slice(-40),
+  })
+
+  if (input.lead.memberId) {
+    const member = await getMember(input.lead.memberId)
+    if (member) {
+      await saveMember({
+        ...member,
+        status: member.status === 'reached-out' ? 'reached-out' : 'evaluating',
+        aiMindCategory:
+          member.aiMindCategory === 'already-reached' ? 'already-reached' : 'should-reach',
+        aiMindThought:
+          input.mindNote ||
+          `Approved — first DM scheduled for the local send window (${notBefore}).`,
+        reasoning: 'Queued after operator approval; waiting for timezone window.',
+        proposedDraft: draft,
+        outreachDirection: direction,
+        inboxLeadId: input.lead.id,
+        outboundScheduledAt: notBefore,
+        inMind: true,
+        aiMindUpdatedAt: nowIso(),
+        needsMindReview: false,
+      })
+    }
+  }
+
+  return { lead: next, scheduledSend }
+}

@@ -78,6 +78,8 @@ export const leadSchema = z.object({
       draft: z.string(),
     })
     .optional(),
+  /** How many quiet follow-ups have already been delivered (not counting first DM). */
+  followUpCount: z.number().int().min(0).max(10).optional(),
 })
 
 export type Lead = z.infer<typeof leadSchema>

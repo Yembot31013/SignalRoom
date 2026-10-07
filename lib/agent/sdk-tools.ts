@@ -30,7 +30,7 @@ export function createSdkTools(ctx: AgentToolContext) {
   const memberProfile = createGetMemberProfileTool(ctx)
   const listArtifacts = createListArtifactsTool(ctx)
   const readArtifact = createReadArtifactTool(ctx)
-  const draft = createDraftOutreachTool()
+  const draft = createDraftOutreachTool(ctx)
   const searchMembers = createSearchMembersTool(ctx)
   const memberHistory = createGetMemberHistoryTool(ctx)
   const evaluateMember = createEvaluateMemberTool(ctx)

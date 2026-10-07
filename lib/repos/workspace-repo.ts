@@ -35,6 +35,7 @@ export async function saveWorkspace(workspace: Workspace): Promise<Workspace> {
   await kv.set(keys.workspace(next.id), next)
   await kv.set(keys.workspaceBySlug(next.slug), next.id)
   await kv.sadd(keys.userWorkspaces(next.ownerUserId), next.id)
+  await kv.sadd(keys.allWorkspaces(), next.id)
   return next
 }
 
@@ -91,9 +92,11 @@ export async function deleteWorkspace(userId: string, workspaceId: string): Prom
   await kv.del(keys.workspaceDocs(workspaceId))
   await kv.del(keys.workspaceConnections(workspaceId))
   await kv.del(keys.workspaceSends(workspaceId))
+  await kv.del(keys.workspaceSchedule(workspaceId))
   await kv.del(keys.workspace(workspaceId))
   await kv.del(keys.workspaceBySlug(workspace.slug))
   await kv.srem(keys.userWorkspaces(userId), workspaceId)
+  await kv.srem(keys.allWorkspaces(), workspaceId)
   const current = await kv.get(keys.userCurrentWorkspace(userId))
   if (current === workspaceId) {
     const remaining = await listWorkspacesForUser(userId)

@@ -50,14 +50,15 @@ MUST fill when the product is clear:
 - Voice + playbook — product-specific, practical
 
 Voice (Do say / Never say) — critical:
-- Write 4–7 “Do say” lines a rep can use in 1:1 chats for THIS offer (pain language, how you help, next step).
+- Write 4–7 “Do say” lines a rep can paste into WhatsApp/Telegram 1:1s for THIS offer (pain language, how you help, soft next step). Keep them chat-short — not email paragraphs.
 - Write 4–7 “Never say” lines that are specific to THIS product’s risks (wrong ICP promises, features you don’t have, tones that would alienate their buyers). Not the same three phrases for every company.
-- If a Booking / calendar link exists in the facts: “Do say” and First DM / Handoff MUST include when to offer that booking link (after pain + fit is clear). Do NOT put “Book a demo” in Never say. Instead Never say things like pitching the calendar before you understand their ops pain, or hard-closing in the group.
-- If no calendar link exists: Never say should still be product-specific; First DM should ask a clarifying question and offer to share how it works — not invent a booking URL.
+- If a Booking / calendar link exists in the facts: “Do say” and First DM / Handoff MUST include when to offer that booking link (only after they engage / fit is clear). Do NOT put “Book a demo” in Never say. Instead Never say things like pitching the calendar in the cold first DM, or hard-closing in the group.
+- If no calendar link exists: Never say should still be product-specific; First DM should ask a clarifying question and offer a light asset or explanation — not invent a booking URL.
 
 Playbook:
-- First DM: reference a concrete pain for this category, one clarifying question, then the right next step (including booking link timing if present).
-- Never do: product-specific traps + universal “don’t post in the group / don’t mass-DM the roster”.
+- First DM: write for WhatsApp/Telegram, not email — short, natural, human. Pattern: connect to a concrete ops pain → one plain value line → soft CTA (question or light asset like a checklist). Do NOT open with a calendar link.
+- Follow-up guidance belongs in Handoff / Success: after several quiet days, a shorter bump; after interest, then booking link if one exists.
+- Never do: product-specific traps + universal “don’t post in the group / don’t mass-DM the roster” + “don’t pitch calendar before they engage”.
 - In-group remains listen-only (no intros, replies, or pitches in the group).
 
 Rules:

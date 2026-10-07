@@ -267,8 +267,8 @@ function InboxContent() {
                     Approve lead · see message direction
                   </p>
                   <p className="text-xs text-[var(--muted)]">
-                    First DM does not need a separate approval. You approve the person and the angle —
-                    then the first 1:1 can send.
+                    Approve the person and angle — the first 1:1 queues into their local send window
+                    (Schedule), not an instant blast.
                   </p>
                   {selected.signalQuote ? (
                     <blockquote className="rounded-xl border border-[var(--border)] bg-white px-3 py-2 text-[12px] dark:border-[#222226] dark:bg-[#161619]">
@@ -300,14 +300,16 @@ function InboxContent() {
                     <button
                       type="button"
                       disabled={approveBusy}
+                      aria-busy={approveBusy}
                       onClick={() => void approveLead('approved')}
-                      className="rounded-full bg-[var(--yellow)] px-4 py-2 text-[11px] font-bold text-[var(--ink)] disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[var(--yellow)] px-4 py-2 text-[11px] font-bold text-[var(--ink)] disabled:opacity-50"
                     >
-                      {approveBusy ? 'Saving…' : 'Approve lead'}
+                      {approveBusy ? 'Scheduling…' : 'Approve & schedule'}
                     </button>
                     <button
                       type="button"
                       disabled={approveBusy}
+                      aria-busy={approveBusy}
                       onClick={() => void approveLead('skipped')}
                       className="rounded-full border border-[var(--border)] px-4 py-2 text-[11px] font-bold disabled:opacity-50 dark:border-[#222226]"
                     >

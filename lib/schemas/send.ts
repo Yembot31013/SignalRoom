@@ -4,12 +4,17 @@ import { isoDateSchema } from './common'
 export const sendKindSchema = z.enum(['direct', 'group'])
 export const sendStatusSchema = z.enum(['queued', 'sending', 'sent', 'deferred', 'blocked', 'failed'])
 
+export const sendPurposeSchema = z.enum(['first-dm', 'follow-up', 'manual'])
+
 export const scheduledSendSchema = z.object({
   id: z.string().min(1),
   workspaceId: z.string().min(1),
   listenerId: z.string().min(1),
+  leadId: z.string().min(1).optional(),
+  memberId: z.string().min(1).optional(),
   channel: z.enum(['whatsapp', 'telegram']),
   kind: sendKindSchema,
+  purpose: sendPurposeSchema.default('first-dm'),
   to: z.string().min(1),
   body: z.string().min(1),
   status: sendStatusSchema,

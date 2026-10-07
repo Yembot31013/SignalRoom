@@ -47,6 +47,7 @@ type RadarMemberRow = {
   reasoning?: string
   intentScore?: number
   inboxLeadId?: string
+  outboundScheduledAt?: string
 }
 
 function messageCountLabel(count: number): string {
@@ -68,6 +69,7 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
   const [radarExpanded, setRadarExpanded] = useState(false)
   const [agentFocusPrompt, setAgentFocusPrompt] = useState<string | null>(null)
   const [agentFocusKey, setAgentFocusKey] = useState(0)
+  const [mindPulse, setMindPulse] = useState(0)
 
   const {
     data: shell,
@@ -134,6 +136,11 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
     (shell?.targeting && !shell.targeting.isDefault ? shell.targeting.id : undefined)
 
   const totalMessages = members.reduce((sum, member) => sum + (member.messagesCount ?? 0), 0)
+
+  const refreshRoster = useCallback(() => {
+    void mutateMembers()
+    setMindPulse((pulse) => pulse + 1)
+  }, [mutateMembers])
 
   return (
     <Shell>
@@ -215,6 +222,7 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
                   listenerId={shell.listener.id}
                   focusPrompt={agentFocusPrompt}
                   focusKey={agentFocusKey}
+                  onRosterMutated={refreshRoster}
                 />
               </div>
             ) : null}
@@ -242,6 +250,8 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
                 onExpandedChange={setRadarExpanded}
                 onTargetingSaved={() => void mutateShell()}
                 onProfilesUpdated={applyProfilePatches}
+                onMindChanged={refreshRoster}
+                mindPulse={mindPulse}
                 onFocusMember={(member) => {
                   setRadarExpanded(false)
                   setAgentFocusPrompt(

@@ -57,6 +57,8 @@ export const groupMemberSchema = z.object({
   reasoning: z.string(),
   intentScore: z.number().min(0).max(100).optional(),
   inboxLeadId: z.string().optional(),
+  /** When set, first DM is queued for this local send-window instant. */
+  outboundScheduledAt: isoDateSchema.optional(),
   messages: z.array(groupMessageHistoryItemSchema),
 })
 

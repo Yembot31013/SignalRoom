@@ -4,13 +4,14 @@ import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport, type UIMessage } from 'ai'
 import { Loader2, Paperclip, SendHorizontal, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ChatArtifactChip } from '@/components/agent/chat-artifact-chip'
 import { ChatMarkdown } from '@/components/agent/chat-markdown'
 import { ToolDeed } from '@/components/agent/tool-deed'
 import { classNames } from '@/components/signalroom/ui'
 import {
-  enqueueInterrupt,
   formatQueuedUserText,
-  takeNextInterrupt,
+  MIND_MUTATING_TOOLS,
+  type QueuedArtifact,
   type QueuedUserTurn,
 } from '@/lib/agent/interrupt-queue'
 import { isKickoffUserMessage } from '@/lib/agent/kickoff'
@@ -40,10 +41,13 @@ export function ListenerAgentChat({
   listenerId,
   focusPrompt,
   focusKey,
+  onRosterMutated,
 }: {
   listenerId: string
   focusPrompt?: string | null
   focusKey?: number
+  /** Fired when Mind-mutating tools finish so the radar/Mind panel can revalidate. */
+  onRosterMutated?: () => void
 }) {
   const transport = useMemo(
     () => new DefaultChatTransport({ api: `/api/listeners/${listenerId}/agent` }),
@@ -88,6 +92,7 @@ export function ListenerAgentChat({
       hydrateError={hydrateError}
       focusPrompt={focusPrompt}
       focusKey={focusKey}
+      onRosterMutated={onRosterMutated}
     />
   )
 }
@@ -100,6 +105,7 @@ function ListenerAgentChatSession({
   hydrateError,
   focusPrompt,
   focusKey,
+  onRosterMutated,
 }: {
   listenerId: string
   transport: DefaultChatTransport<UIMessage>
@@ -108,24 +114,26 @@ function ListenerAgentChatSession({
   hydrateError: string | null
   focusPrompt?: string | null
   focusKey?: number
+  onRosterMutated?: () => void
 }) {
-  const { messages, sendMessage, setMessages, status, stop, error, clearError } = useChat({
+  const { messages, sendMessage, setMessages, status, error, clearError } = useChat({
     transport,
     messages: initialMessages,
   })
   const [input, setInput] = useState('')
   const [files, setFiles] = useState<PendingFile[]>([])
-  const [queueLen, setQueueLen] = useState(0)
   const [uploading, setUploading] = useState(false)
   const [awaitingBackground, setAwaitingBackground] = useState(false)
-  const queueRef = useRef<QueuedUserTurn[]>([])
-  const flushingRef = useRef(false)
   const bootstrappedRef = useRef(false)
   const clearErrorRef = useRef(clearError)
   clearErrorRef.current = clearError
+  const onRosterMutatedRef = useRef(onRosterMutated)
+  onRosterMutatedRef.current = onRosterMutated
+  const seenMindToolsRef = useRef(new Set<string>())
   const fileRef = useRef<HTMLInputElement>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
   const busy = status === 'submitted' || status === 'streaming'
+  const composerLocked = uploading || busy || awaitingBackground
   const awaitingKickoffReply =
     !messages.some((message) => message.role === 'assistant') &&
     messages.length === 1 &&
@@ -134,12 +142,31 @@ function ListenerAgentChatSession({
 
   useEffect(() => {
     scrollerRef.current?.scrollTo({ top: scrollerRef.current.scrollHeight, behavior: 'smooth' })
-  }, [messages, status, queueLen])
+  }, [messages, status])
 
   useEffect(() => {
     if (!focusPrompt?.trim() || focusKey == null) return
     setInput(focusPrompt.trim())
   }, [focusKey, focusPrompt])
+
+  // Refresh Mind / roster when mutating tools complete.
+  useEffect(() => {
+    for (const message of messages) {
+      if (message.role !== 'assistant') continue
+      for (let index = 0; index < message.parts.length; index++) {
+        const part = message.parts[index]
+        if (!part || !part.type.startsWith('tool-')) continue
+        const toolName = part.type.replace(/^tool-/, '')
+        if (!MIND_MUTATING_TOOLS.has(toolName)) continue
+        const state = 'state' in part ? String(part.state) : ''
+        if (state !== 'output-available' && state !== 'result') continue
+        const key = `${message.id}:${index}:${toolName}`
+        if (seenMindToolsRef.current.has(key)) continue
+        seenMindToolsRef.current.add(key)
+        onRosterMutatedRef.current?.()
+      }
+    }
+  }, [messages])
 
   // Primary path: live SSE stream in the chat UI (tools + tokens).
   useEffect(() => {
@@ -161,7 +188,6 @@ function ListenerAgentChatSession({
       if (cancelled) return
       bootstrappedRef.current = true
       void sendMessage({ text, messageId: first.id }).catch(() => {
-        // Launch background may already hold the lock — fall back to polling.
         bootstrappedRef.current = false
         setAwaitingBackground(true)
       })
@@ -180,7 +206,6 @@ function ListenerAgentChatSession({
     status,
   ])
 
-  // useChat surfaces 409 / transport failures on `error` rather than only via sendMessage().catch.
   useEffect(() => {
     if (!error || !awaitingKickoffReply) return
     const message = error.message.toLowerCase()
@@ -195,7 +220,6 @@ function ListenerAgentChatSession({
     }
   }, [awaitingKickoffReply, error])
 
-  // If stream lost the race to a launch-time background job, poll until the reply is saved.
   useEffect(() => {
     if (!awaitingBackground || busy) return
     if (messages.some((message) => message.role === 'assistant')) {
@@ -232,22 +256,10 @@ function ListenerAgentChatSession({
     }
   }, [awaitingBackground, busy, listenerId, messages, setMessages])
 
-  useEffect(() => {
-    if (busy || flushingRef.current) return
-    const { next, rest } = takeNextInterrupt(queueRef.current)
-    if (!next) return
-    queueRef.current = rest
-    setQueueLen(rest.length)
-    flushingRef.current = true
-    void sendMessage({ text: formatQueuedUserText(next) }).finally(() => {
-      flushingRef.current = false
-    })
-  }, [busy, sendMessage, status])
-
-  async function uploadPendingFiles(): Promise<string[]> {
+  const uploadPendingFiles = useCallback(async (): Promise<QueuedArtifact[]> => {
     if (files.length === 0) return []
     setUploading(true)
-    const ids: string[] = []
+    const artifacts: QueuedArtifact[] = []
     try {
       for (const pending of files) {
         const body = new FormData()
@@ -260,31 +272,28 @@ function ListenerAgentChatSession({
         if (!envelope?.success || !envelope.data || typeof envelope.data !== 'object') {
           throw new Error(envelope?.error ?? 'Upload failed')
         }
-        const data = envelope.data as { artifact?: { id?: string } }
-        if (data.artifact?.id) ids.push(data.artifact.id)
+        const data = envelope.data as { artifact?: { id?: string; name?: string } }
+        if (data.artifact?.id) {
+          artifacts.push({
+            id: data.artifact.id,
+            name: data.artifact.name || pending.name,
+          })
+        }
       }
       setFiles([])
-      return ids
+      return artifacts
     } finally {
       setUploading(false)
     }
-  }
+  }, [files, listenerId])
 
   async function submit() {
     const text = input.trim()
-    if ((!text && files.length === 0) || uploading) return
+    if ((!text && files.length === 0) || composerLocked) return
 
-    const artifactIds = await uploadPendingFiles()
-    const turn: QueuedUserTurn = { text, artifactIds }
+    const artifacts = await uploadPendingFiles()
+    const turn: QueuedUserTurn = { text, artifacts }
     setInput('')
-
-    if (busy) {
-      void stop?.()
-      queueRef.current = enqueueInterrupt(queueRef.current, turn)
-      setQueueLen(queueRef.current.length)
-      return
-    }
-
     await sendMessage({ text: formatQueuedUserText(turn) })
   }
 
@@ -293,8 +302,9 @@ function ListenerAgentChatSession({
       <header className="shrink-0 border-b border-[var(--border)] px-4 py-3 dark:border-[#222226]">
         <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--muted)]">Listener agent</p>
         <p className="mt-0.5 text-xs text-[var(--muted)]">
-          Search, evaluate, and add people to Mind with tools. Propose leads — first DM sends after you
-          approve. After send, inbox owns replies; you can still set thread strategy here.
+          Attach exports (stored in blob), evaluate people, add them to Mind. Approve on{' '}
+          <span className="font-bold text-[var(--ink)] dark:text-white">AI Mind</span> to send the first
+          DM — then inbox owns replies.
         </p>
       </header>
 
@@ -316,9 +326,7 @@ function ListenerAgentChatSession({
                 isUser ? 'agent-turn-user' : 'agent-turn-assistant',
               )}
             >
-              <p className="agent-turn-meta">
-                {isUser ? 'You' : 'Agent'}
-              </p>
+              <p className="agent-turn-meta">{isUser ? 'You' : 'Agent'}</p>
               <div className={classNames('agent-turn-body', isUser && 'agent-turn-body-user')}>
                 {message.parts.map((part, index) => {
                   if (part.type === 'text') {
@@ -331,7 +339,7 @@ function ListenerAgentChatSession({
                           isUser && 'agent-turn-text-user',
                         )}
                       >
-                        <ChatMarkdown text={part.text} />
+                        <ChatMarkdown text={part.text} tone={isUser ? 'user' : 'assistant'} />
                       </div>
                     )
                   }
@@ -359,11 +367,13 @@ function ListenerAgentChatSession({
         {showPending ? (
           <p className="inline-flex items-center gap-2 text-[11px] text-[var(--muted)]">
             <Loader2 className="size-3 animate-spin" />
-            {status === 'streaming'
-              ? 'Agent responding…'
-              : awaitingBackground
-                ? 'Agent finishing in the background…'
-                : 'Thinking…'}
+            {uploading
+              ? 'Uploading attachment…'
+              : status === 'streaming'
+                ? 'Agent responding…'
+                : awaitingBackground
+                  ? 'Agent finishing in the background…'
+                  : 'Thinking…'}
           </p>
         ) : null}
         {error ? (
@@ -373,28 +383,22 @@ function ListenerAgentChatSession({
         ) : null}
       </div>
 
-      {queueLen > 0 ? (
-        <p className="shrink-0 border-t border-[var(--border)] px-4 py-2 text-[11px] text-[var(--muted)] dark:border-[#222226]">
-          {queueLen} message{queueLen === 1 ? '' : 's'} queued — will send right after the current tool/turn.
-        </p>
-      ) : null}
-
       {files.length > 0 ? (
         <ul className="flex shrink-0 flex-wrap gap-2 border-t border-[var(--border)] px-4 py-2 dark:border-[#222226]">
           {files.map((file) => (
-            <li
-              key={file.id}
-              className="inline-flex items-center gap-1 rounded-full bg-[#fff3d6] px-2 py-1 text-[10px] font-bold dark:bg-[#242428]"
-            >
-              {file.name}
-              <button
-                type="button"
-                aria-label={`Remove ${file.name}`}
-                onClick={() => setFiles((current) => current.filter((row) => row.id !== file.id))}
-                className="opacity-70 hover:opacity-100"
-              >
-                <X size={10} />
-              </button>
+            <li key={file.id}>
+              <span className="inline-flex items-center gap-1">
+                <ChatArtifactChip id={file.id} name={file.name} tone="assistant" />
+                <button
+                  type="button"
+                  aria-label={`Remove ${file.name}`}
+                  disabled={composerLocked}
+                  onClick={() => setFiles((current) => current.filter((row) => row.id !== file.id))}
+                  className="rounded-full p-1 opacity-70 hover:opacity-100 disabled:opacity-30"
+                >
+                  <X size={10} />
+                </button>
+              </span>
             </li>
           ))}
         </ul>
@@ -407,15 +411,21 @@ function ListenerAgentChatSession({
           void submit()
         }}
       >
-        <div className="flex items-end gap-2 rounded-2xl border border-[var(--border)] bg-white px-2 py-2 dark:border-[#222226] dark:bg-[#161619]">
+        <div
+          className={classNames(
+            'flex items-end gap-2 rounded-2xl border border-[var(--border)] bg-white px-2 py-2 dark:border-[#222226] dark:bg-[#161619]',
+            composerLocked && 'opacity-70',
+          )}
+        >
           <input
             ref={fileRef}
             type="file"
             accept=".txt,.json,.md,text/plain,application/json"
             className="hidden"
+            disabled={composerLocked}
             onChange={(event) => {
               const list = event.target.files
-              if (!list) return
+              if (!list || composerLocked) return
               const next = Array.from(list).map((file) => ({
                 id: `${file.name}-${file.size}-${file.lastModified}`,
                 name: file.name,
@@ -427,8 +437,9 @@ function ListenerAgentChatSession({
           />
           <button
             type="button"
+            disabled={composerLocked}
             onClick={() => fileRef.current?.click()}
-            className="flex size-9 shrink-0 items-center justify-center rounded-xl text-[var(--muted)] hover:bg-black/5 dark:hover:bg-white/5"
+            className="flex size-9 shrink-0 items-center justify-center rounded-xl text-[var(--muted)] hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/5"
             title="Attach WhatsApp export or file"
             aria-label="Attach file"
           >
@@ -436,15 +447,26 @@ function ListenerAgentChatSession({
           </button>
           <textarea
             value={input}
-            onChange={(event) => setInput(event.target.value)}
+            onChange={(event) => {
+              if (composerLocked) return
+              setInput(event.target.value)
+            }}
             rows={2}
+            readOnly={composerLocked}
+            disabled={composerLocked}
             placeholder={
-              busy
-                ? 'Type to queue — sends after the current tool…'
-                : 'Message the agent · attach chat export with 📎'
+              uploading
+                ? 'Uploading file to storage…'
+                : busy
+                  ? 'Wait for the agent to finish…'
+                  : 'Message the agent · attach chat export with 📎'
             }
-            className="min-h-[44px] flex-1 resize-none bg-transparent py-2 text-sm outline-none"
+            className="min-h-[44px] flex-1 resize-none bg-transparent py-2 text-sm outline-none disabled:cursor-not-allowed"
             onKeyDown={(event) => {
+              if (composerLocked) {
+                event.preventDefault()
+                return
+              }
               if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault()
                 void submit()
@@ -453,17 +475,23 @@ function ListenerAgentChatSession({
           />
           <button
             type="submit"
-            disabled={uploading || (!input.trim() && files.length === 0)}
+            disabled={composerLocked || (!input.trim() && files.length === 0)}
             className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[var(--yellow)] text-[var(--ink)] disabled:opacity-40"
             aria-label="Send"
           >
-            {uploading ? <Loader2 className="size-4 animate-spin" /> : <SendHorizontal size={16} />}
+            {uploading || busy ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <SendHorizontal size={16} />
+            )}
           </button>
         </div>
         <p className="mt-1.5 px-1 text-[10px] text-[var(--muted)]">
-          {busy
-            ? 'Interrupt queued — current tool finishes, then your note lands (saves tokens).'
-            : 'Ctrl/⌘+Enter to send · attachments stored in blob for reuse.'}
+          {composerLocked
+            ? uploading
+              ? 'Uploading to blob storage first — composer locked until send finishes.'
+              : 'Composer locked while the agent works.'
+            : 'Ctrl/⌘+Enter to send · files upload to blob, then tools read them server-side.'}
         </p>
       </form>
     </section>

@@ -28,4 +28,12 @@ describe('outreach safety lint', () => {
       expect(result.flags.length).toBeGreaterThan(0)
     }
   })
+
+  it('blocks stiff email sign-offs on direct drafts', () => {
+    const result = lintOutreachDraft(
+      'Hi Ada, saw your note about late POD. Happy to share how we handle it.\n\nBest regards,\nDaniela',
+      'direct',
+    )
+    expect(result.ok).toBe(false)
+  })
 })

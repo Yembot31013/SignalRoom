@@ -6,6 +6,9 @@ const PITCHY_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
   { pattern: /\bwe can 10x\b/i, reason: 'Hype claim' },
   { pattern: /\bguaranteed\b/i, reason: 'Guarantee language' },
   { pattern: /\bcheck out my (saas|tool|product)\b/i, reason: 'In-group promo' },
+  { pattern: /\bdear (sir|madam|mr\.|mrs\.)\b/i, reason: 'Over-formal email opener' },
+  { pattern: /\bbest regards\b/i, reason: 'Email sign-off — keep WhatsApp/Telegram casual' },
+  { pattern: /\bsincerely\b/i, reason: 'Email sign-off — keep WhatsApp/Telegram casual' },
 ]
 
 export type SafetyLintResult =

@@ -1,3 +1,4 @@
+import { outreachVoiceInstructions } from '@/lib/agent/outreach-voice'
 import { projectBrief } from '@/lib/docs/brief'
 import type { Listener, TargetingScope, Workspace } from '@/lib/schemas'
 
@@ -62,9 +63,22 @@ export function buildListenerInstructions(
     '- After reached-out / already-reached: handed to inbox agent; use listListenerInbox / getInboxThread / setThreadStrategy for reports and strategy updates.',
     '',
     'Approvals:',
-    '- proposeLead only — never claim a DM was sent. Approval on Mind/inbox sends the first 1:1.',
+    '- proposeLead only — never claim a DM was sent. Approval on Mind (Approve & send) or inbox sends the first 1:1.',
     '- When proposing, include outreachDirection: who, pain cited, first-DM angle.',
+    '- After proposeLead, tell them to open AI Mind & Insights and Approve & schedule — first DMs queue into local send windows, they are not blasted immediately.',
     '- setThreadStrategy can suggest a draft for an existing thread but still does not send.',
+    '',
+    '1:1 outreach copy (WhatsApp/Telegram — drafts the operator will actually send):',
+    outreachVoiceInstructions(options?.listener?.channel === 'telegram' ? 'telegram' : 'whatsapp'),
+    '- Prefer draftOutreach (stage=first|followup|reply) or evaluateMember proposedDraft — not stiff email prose.',
+    '- When you proposeLead, the draft must already sound like a natural chat message they can Approve & send.',
+    '- For quiet threads, setThreadStrategy can park a follow-up angle + draftSuggestion for the inbox agent (still no send).',
+    '- Calendar/booking links only after interest (reply stage) — never in the cold first DM.',
+    '',
+    'Writing style (chat UI renders markdown — this is for YOU talking to the operator, not the 1:1 DM):',
+    '- Use **bold** for key counts, names, and tab names (e.g. **15 members**, **AI Mind**).',
+    '- Prefer short paragraphs and bullet lists over walls of text. Avoid colon-label dumps.',
+    '- Attachments arrive as <<<artifact id="…" name="…">>> markers — call readArtifact / ingestChatExport with that id; never invent file contents.',
     '',
     'Product brief (workspace source of truth):',
     projectBrief(workspace.docs),

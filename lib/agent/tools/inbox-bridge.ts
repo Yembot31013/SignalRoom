@@ -126,7 +126,7 @@ export function createSetThreadStrategyTool(ctx: AgentToolContext) {
     name: 'setThreadStrategy',
     label: 'Set thread strategy',
     description:
-      'Push durable strategy/context from the listener agent to the inbox agent for a specific thread (change angle, do X, make sure Y). Does not send messages.',
+      'Push durable strategy/context to the inbox agent for a thread (angle, quiet follow-up after days, when to offer booking). Optional draftSuggestion must sound like natural WhatsApp/Telegram — not email. Does not send.',
     inputSchema: z.object({
       leadId: z.string().min(1),
       strategy: z.string().min(8).max(1200),

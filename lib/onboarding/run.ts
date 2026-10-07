@@ -6,8 +6,9 @@ import { attachOpenedPages, docsFromParsedPages, docsInsights } from '@/lib/onbo
 import type { OnboardingEvent } from '@/lib/onboarding/events'
 import { researchProductDocs, synthesizeSalesEnablement } from '@/lib/onboarding/researcher'
 import { pathnameLabel, SiteResearchSession } from '@/lib/onboarding/site-session'
-import { createWorkspace, saveTargetingScope, saveWorkspace } from '@/lib/repos'
-import type { Workspace } from '@/lib/schemas'
+import { createWorkspace, saveTargetingScope, saveWorkspace, saveWorkspaceSchedule } from '@/lib/repos'
+import { buildWindowsFromGeographies } from '@/lib/schedule/geography-windows'
+import { nowIso, type Workspace } from '@/lib/schemas'
 
 function createEventPump() {
   const queue: OnboardingEvent[] = []
@@ -135,6 +136,19 @@ export async function* generateWorkspaceFromUrl(
           description: docs.positioning.whoItsNotFor.value,
           suggestions: docs.icp.exclusions,
         },
+      })
+      const geoLabels = [
+        ...docs.icp.geographies,
+        ...docs.company.markets,
+        docs.company.location.value,
+      ].filter(Boolean)
+      await saveWorkspaceSchedule({
+        workspaceId: workspace.id,
+        windows: buildWindowsFromGeographies(geoLabels),
+        staggerMinutes: 8,
+        quietFollowUpDays: 5,
+        maxFollowUps: 2,
+        updatedAt: nowIso(),
       })
       const ready: Workspace = { ...workspace, status: 'needs_review' }
       await saveWorkspace(ready)

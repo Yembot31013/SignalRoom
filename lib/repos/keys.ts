@@ -2,6 +2,7 @@ import type { Channel } from '@/lib/schemas'
 
 export const keys = {
   userWorkspaces: (userId: string) => `user:${userId}:workspaces`,
+  allWorkspaces: () => 'workspaces:all',
   userCurrentWorkspace: (userId: string) => `user:${userId}:current-workspace`,
   workspace: (workspaceId: string) => `workspace:${workspaceId}`,
   workspaceBySlug: (slug: string) => `workspace:slug:${slug}`,
@@ -11,6 +12,7 @@ export const keys = {
   workspaceTargeting: (workspaceId: string) => `workspace:${workspaceId}:targeting`,
   workspaceConnections: (workspaceId: string) => `workspace:${workspaceId}:connections`,
   workspaceSends: (workspaceId: string) => `workspace:${workspaceId}:sends`,
+  workspaceSchedule: (workspaceId: string) => `workspace:${workspaceId}:schedule`,
   listener: (listenerId: string) => `listener:${listenerId}`,
   listenerBySlug: (workspaceId: string, slug: string) =>
     `workspace:${workspaceId}:listener-slug:${slug}`,

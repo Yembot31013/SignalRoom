@@ -30,7 +30,7 @@ export function createAgentToolset(ctx: AgentToolContext) {
     createGetMemberProfileTool(ctx),
     createListArtifactsTool(ctx),
     createReadArtifactTool(ctx),
-    createDraftOutreachTool(),
+    createDraftOutreachTool(ctx),
     createSearchMembersTool(ctx),
     createGetMemberHistoryTool(ctx),
     createEvaluateMemberTool(ctx),

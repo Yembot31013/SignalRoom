@@ -1,13 +1,57 @@
 'use client'
 
 import { Fragment, type ReactNode } from 'react'
+import { ChatArtifactChip } from '@/components/agent/chat-artifact-chip'
+import { splitUserMessageContent } from '@/lib/agent/interrupt-queue'
 
-/** Lightweight markdown for chat bubbles — bold, lists, paragraphs. No extra deps. */
-export function ChatMarkdown({ text }: { text: string }) {
-  const blocks = text.replace(/\r\n/g, '\n').split(/\n{2,}/)
+/** Lightweight markdown for chat bubbles — bold, lists, headings. No extra deps. */
+export function ChatMarkdown({
+  text,
+  tone = 'assistant',
+}: {
+  text: string
+  tone?: 'user' | 'assistant'
+}) {
+  const { body, artifacts } = splitUserMessageContent(text)
+  const blocks = body.replace(/\r\n/g, '\n').split(/\n{2,}/).filter((block) => block.trim())
+
   return (
     <div className="space-y-2 text-[12px] leading-5">
+      {artifacts.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {artifacts.map((artifact) => (
+            <ChatArtifactChip
+              key={artifact.id}
+              id={artifact.id}
+              name={artifact.name}
+              tone={tone}
+            />
+          ))}
+        </div>
+      ) : null}
       {blocks.map((block, index) => {
+        const trimmed = block.trim()
+        if (/^###\s+/.test(trimmed)) {
+          return (
+            <h4 key={index} className="text-[12px] font-black tracking-tight">
+              {renderInline(trimmed.replace(/^###\s+/, ''))}
+            </h4>
+          )
+        }
+        if (/^##\s+/.test(trimmed)) {
+          return (
+            <h3 key={index} className="text-[13px] font-black tracking-tight">
+              {renderInline(trimmed.replace(/^##\s+/, ''))}
+            </h3>
+          )
+        }
+        if (/^#\s+/.test(trimmed)) {
+          return (
+            <h2 key={index} className="text-[13px] font-black tracking-tight">
+              {renderInline(trimmed.replace(/^#\s+/, ''))}
+            </h2>
+          )
+        }
         const lines = block.split('\n')
         const listLines = lines.filter((line) => /^[-*]\s+/.test(line) || /^\d+\.\s+/.test(line))
         if (listLines.length === lines.length && lines.length > 0) {
@@ -62,7 +106,7 @@ function renderInline(text: string): ReactNode[] {
       )
     } else if (token.startsWith('*')) {
       nodes.push(
-        <em key={key++} className="italic">
+        <em key={key++} className="italic opacity-95">
           {token.slice(1, -1)}
         </em>,
       )

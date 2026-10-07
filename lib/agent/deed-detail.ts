@@ -406,10 +406,12 @@ function draftOutreachDetail(
   const reasons = arrayField(output, 'reasons')
     .map((row) => (typeof row === 'string' ? row : ''))
     .filter(Boolean)
+  const stage = stringField(output, 'stage') || stringField(input, 'stage')
   return {
     facts: compactFacts([
       fact('user', 'For', stringField(input, 'memberName')),
       fact('spark', 'Pain cited', stringField(input, 'pain')),
+      fact('info', 'Stage', stage),
       fact('send', 'Status', blocked ? 'Blocked' : draft ? 'Ready' : 'Empty'),
     ]),
     note: reasons.length > 0 ? reasons.join(' · ') : undefined,

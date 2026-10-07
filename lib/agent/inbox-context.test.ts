@@ -44,4 +44,15 @@ describe('buildInboxThreadContext', () => {
     expect(text).toMatch(/Push booking link/i)
     expect(text).toMatch(/Outreach direction|Strategy notes/i)
   })
+
+  it('wires channel voice + cadence for follow-ups and booking timing', () => {
+    const text = buildInboxThreadContext(lead(), {
+      docs: {
+        commercial: { calendarLink: { value: 'https://cal.example/demo', source: 'user' } },
+      } as never,
+    })
+    expect(text).toMatch(/WhatsApp 1:1 voice/i)
+    expect(text).toMatch(/follow-up/i)
+    expect(text).toContain('https://cal.example/demo')
+  })
 })

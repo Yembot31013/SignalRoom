@@ -1,6 +1,10 @@
 import { generateText, Output } from 'ai'
 import { z } from 'zod'
 import { hasAnyAiKey, pickConfiguredModelId, resolveLanguageModel } from '@/lib/ai/provider'
+import {
+  composeHeuristicOutreachDraft,
+  outreachVoiceInstructions,
+} from '@/lib/agent/outreach-voice'
 import { projectBrief } from '@/lib/docs/brief'
 import { getListener, getTargetingScope, getWorkspace, saveMember } from '@/lib/repos'
 import { nowIso, type AiMindCategory, type GroupMember, type MemberStatus } from '@/lib/schemas'
@@ -82,7 +86,12 @@ export async function evaluateMemberMind(input: {
     .slice(-24)
     .map((row) => `[${row.time}] ${row.text}`)
     .join('\n')
-  const heuristic = heuristicEvaluate(member)
+  const offerLine =
+    targeting?.offer?.trim() ||
+    workspace?.docs.positioning.oneLiner.value?.trim() ||
+    workspace?.docs.positioning.solution.value?.trim() ||
+    undefined
+  const heuristic = heuristicEvaluate(member, offerLine)
   let judgment = heuristic
 
   if (hasAnyAiKey() && pickConfiguredModelId() && (history.trim() || member.lastSnippet.trim())) {
@@ -95,9 +104,11 @@ export async function evaluateMemberMind(input: {
           'Never invent quotes. Ground only on their message history + the listener purpose/brief.',
           'If history is thin or no pain signal: cant-reach-yet / passive — do not force outreach.',
           'should-reach + high-intent only when a clear pain or buying signal appears.',
-          'proposedDraft: optional short 1:1 first DM (never a group post). outreachDirection: who + pain + angle.',
+          'proposedDraft: natural WhatsApp/Telegram first DM (never a group post, never a formal email).',
+          'outreachDirection: who + pain cited + first-DM angle (operator-facing, not the message body).',
           'aiMindThought: one plain operator-facing paragraph on what you think right now and why reach or wait.',
-        ].join(' '),
+          outreachVoiceInstructions(listener.channel === 'telegram' ? 'telegram' : 'whatsapp'),
+        ].join('\n'),
         prompt: [
           `Listener: ${listener.name}`,
           listener.purposePrompt ? `Purpose: ${listener.purposePrompt}` : '',
@@ -105,6 +116,11 @@ export async function evaluateMemberMind(input: {
           targeting
             ? `Targeting: offer=${targeting.offer}; problem=${targeting.customerProblem}; pains=${targeting.painTriggers.selected.join(', ')}`
             : '',
+          targeting?.bookingLink
+            ? `Booking link (do NOT put in proposedDraft first DM): ${targeting.bookingLink}`
+            : workspace?.docs.commercial.calendarLink.value
+              ? `Booking link (do NOT put in proposedDraft first DM): ${workspace.docs.commercial.calendarLink.value}`
+              : '',
           `Member: ${member.name} (${member.channelUserId})`,
           `Messages count: ${member.messagesCount}`,
           `Last snippet: ${member.lastSnippet || '(none)'}`,
@@ -147,7 +163,10 @@ export async function evaluateMemberMind(input: {
   }
 }
 
-function heuristicEvaluate(member: GroupMember): z.infer<typeof evaluateOutputSchema> {
+function heuristicEvaluate(
+  member: GroupMember,
+  offerLine?: string,
+): z.infer<typeof evaluateOutputSchema> {
   const blob = `${member.lastSnippet}\n${member.messages.map((m) => m.text).join('\n')}`.toLowerCase()
   const painHints = ['price', 'cost', 'help', 'need', 'looking for', 'anyone', 'recommend', 'stuck', 'issue']
   const hit = painHints.some((word) => blob.includes(word))
@@ -161,14 +180,21 @@ function heuristicEvaluate(member: GroupMember): z.infer<typeof evaluateOutputSc
     }
   }
   if (hit) {
+    const pain = member.lastSnippet.slice(0, 90)
     return {
       aiMindCategory: 'should-reach',
       status: 'high-intent',
       aiMindThought: `Recent messages suggest a possible pain signal worth a careful 1:1. Latest: “${member.lastSnippet.slice(0, 120)}”`,
       reasoning: 'Keyword pain heuristics matched.',
       intentScore: 72,
-      outreachDirection: `Cite their recent group note and offer a light 1:1 relevant to the listener purpose.`,
-      proposedDraft: `Hi ${member.name.split(' ')[0] || 'there'} — saw your note in the group about ${member.lastSnippet.slice(0, 80)}. Happy to share how we handle that 1:1 if useful.`,
+      outreachDirection: `Cite their recent group note (“${pain}”) and open a light 1:1 — connect, one value line, soft question. No calendar yet.`,
+      proposedDraft: composeHeuristicOutreachDraft({
+        memberName: member.name,
+        pain,
+        signalQuote: member.lastSnippet.slice(0, 100),
+        stage: 'first',
+        offerLine,
+      }),
     }
   }
   return {

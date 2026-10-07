@@ -2,8 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Check,
   Clock,
   Flame,
+  Loader2,
   Maximize2,
   Minimize2,
   Search,
@@ -14,6 +16,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
+import { readApiEnvelope } from '@/lib/http/envelope'
 import { ListenerTargetingBrief } from '@/components/listen/listener-targeting-brief'
 import { WhatsAppIcon, TelegramIcon } from '@/components/signalroom/channel-icons'
 import { classNames } from '@/components/signalroom/ui'
@@ -44,6 +47,7 @@ export type RadarMember = {
   reasoning?: string
   intentScore?: number
   inboxLeadId?: string
+  outboundScheduledAt?: string
 }
 
 export type RadarTargeting = TargetingBriefSource | null
@@ -72,6 +76,8 @@ export function ListenerRadarPanel({
   onTargetingSaved,
   onProfilesUpdated,
   onFocusMember,
+  onMindChanged,
+  mindPulse = 0,
 }: {
   channel: 'whatsapp' | 'telegram'
   listenerId?: string
@@ -96,6 +102,10 @@ export function ListenerRadarPanel({
     }>,
   ) => void
   onFocusMember?: (member: RadarMember) => void
+  /** After Mind approve / skip so parent can revalidate members. */
+  onMindChanged?: () => void
+  /** Bumped when agent tools mutate Mind — switches to the Mind tab. */
+  mindPulse?: number
 }) {
   const [rightTab, setRightTab] = useState<RightTab>('targeting')
   const [radarSubTab, setRadarSubTab] = useState<RadarSubTab>('roster')
@@ -105,6 +115,9 @@ export function ListenerRadarPanel({
   const [query, setQuery] = useState('')
   const [rosterVisible, setRosterVisible] = useState(PROFILE_PAGE_SIZE)
   const [mindVisible, setMindVisible] = useState(PROFILE_PAGE_SIZE)
+  const [mindReadyOnly, setMindReadyOnly] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkError, setBulkError] = useState<string | null>(null)
   /** Member ids already sent to enrich this session — never re-hit Wasender for them. */
   const attemptedRef = useRef(new Set<string>())
   const enrichInFlightRef = useRef(false)
@@ -159,13 +172,32 @@ export function ListenerRadarPanel({
       .sort((a, b) => (b.messagesCount ?? 0) - (a.messagesCount ?? 0))
   }, [members, query, statusFilter, activityFilter])
 
-  const mindFeed = useMemo(
+  const mindFeedAll = useMemo(
     () =>
       [...members]
         .filter((member) => member.inMind === true)
-        .sort((a, b) => (b.messagesCount ?? 0) - (a.messagesCount ?? 0)),
+        .sort((a, b) => {
+          const aReady = isReadyToApprove(a) ? 1 : 0
+          const bReady = isReadyToApprove(b) ? 1 : 0
+          if (aReady !== bReady) return bReady - aReady
+          return (b.messagesCount ?? 0) - (a.messagesCount ?? 0)
+        }),
     [members],
   )
+  const mindFeed = useMemo(
+    () => (mindReadyOnly ? mindFeedAll.filter((member) => isReadyToApprove(member)) : mindFeedAll),
+    [mindFeedAll, mindReadyOnly],
+  )
+  const pendingApproveCount = useMemo(
+    () => mindFeedAll.filter((member) => isReadyToApprove(member)).length,
+    [mindFeedAll],
+  )
+
+  useEffect(() => {
+    if (mindPulse <= 0) return
+    setRightTab('radar')
+    setRadarSubTab('mind')
+  }, [mindPulse])
 
   const visibleRoster = useMemo(
     () => filtered.slice(0, rosterVisible),
@@ -350,7 +382,11 @@ export function ListenerRadarPanel({
                 onClick={() => setRadarSubTab('mind')}
                 icon={<Sparkles size={13} className="text-[#f48a5b]" />}
                 label="AI Mind & Insights"
-                badge={String(mindFeed.length)}
+                badge={
+                  pendingApproveCount > 0
+                    ? `${pendingApproveCount} ready`
+                    : String(mindFeed.length)
+                }
               />
             </div>
 
@@ -445,7 +481,77 @@ export function ListenerRadarPanel({
               </div>
             ) : (
               <>
-                <MindFeed channel={channel} members={visibleMind} onFocusMember={onFocusMember} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMindReadyOnly((value) => !value)
+                      setMindVisible(PROFILE_PAGE_SIZE)
+                    }}
+                    className={classNames(
+                      'rounded-full px-3 py-1.5 text-[10px] font-black',
+                      mindReadyOnly
+                        ? 'bg-[var(--ink)] text-white dark:bg-white dark:text-[#111114]'
+                        : 'border border-[var(--border)] bg-white text-[var(--muted)] dark:border-[#222226] dark:bg-[#161619]',
+                    )}
+                  >
+                    Needs approval only
+                    {pendingApproveCount > 0 ? ` (${pendingApproveCount})` : ''}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!listenerId || pendingApproveCount === 0 || bulkBusy}
+                    aria-busy={bulkBusy}
+                    onClick={() => {
+                      if (!listenerId || pendingApproveCount === 0) return
+                      setBulkBusy(true)
+                      setBulkError(null)
+                      const ids = mindFeedAll
+                        .filter((member) => isReadyToApprove(member))
+                        .map((member) => member.id)
+                        .slice(0, 40)
+                      void (async () => {
+                        try {
+                          const response = await fetch(
+                            `/api/listeners/${listenerId}/members/approve-bulk`,
+                            {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ memberIds: ids }),
+                            },
+                          )
+                          const envelope = readApiEnvelope(await response.json())
+                          if (!envelope?.success) {
+                            throw new Error(envelope?.error ?? 'Bulk schedule failed')
+                          }
+                          onMindChanged?.()
+                        } catch (caught) {
+                          setBulkError(
+                            caught instanceof Error ? caught.message : 'Bulk schedule failed',
+                          )
+                        } finally {
+                          setBulkBusy(false)
+                        }
+                      })()
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#f48a5b] px-3 py-1.5 text-[10px] font-black text-white disabled:opacity-50"
+                  >
+                    {bulkBusy ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />}
+                    Approve all & schedule
+                  </button>
+                </div>
+                {bulkError ? (
+                  <p className="rounded-xl bg-red-50 px-3 py-2 text-[11px] text-red-700 dark:bg-red-950/40 dark:text-red-200">
+                    {bulkError}
+                  </p>
+                ) : null}
+                <MindFeed
+                  channel={channel}
+                  listenerId={listenerId}
+                  members={visibleMind}
+                  onFocusMember={onFocusMember}
+                  onMindChanged={onMindChanged}
+                />
                 {mindFeed.length > mindVisible ? (
                   <button
                     type="button"
@@ -724,15 +830,67 @@ function RosterTable({
   )
 }
 
+function isReadyToApprove(member: RadarMember): boolean {
+  if (member.status === 'reached-out' || member.aiMindCategory === 'already-reached') {
+    return false
+  }
+  if (member.outboundScheduledAt) return false
+  if (member.aiMindCategory === 'excluded' || member.status === 'excluded') return false
+  const hasDraft = Boolean(member.proposedDraft?.trim())
+  const hasDirection = Boolean(member.outreachDirection?.trim())
+  if (member.inboxLeadId) return hasDraft && hasDirection
+  return (
+    hasDraft &&
+    hasDirection &&
+    (member.aiMindCategory === 'should-reach' || member.status === 'high-intent')
+  )
+}
+
 function MindFeed({
   channel,
+  listenerId,
   members,
   onFocusMember,
+  onMindChanged,
 }: {
   channel: 'whatsapp' | 'telegram'
+  listenerId?: string
   members: RadarMember[]
   onFocusMember?: (member: RadarMember) => void
+  onMindChanged?: () => void
 }) {
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  async function decide(member: RadarMember, decision: 'approved' | 'skipped') {
+    if (!listenerId || busyId) return
+    setBusyId(member.id)
+    setActionError(null)
+    try {
+      const response = await fetch(
+        `/api/listeners/${listenerId}/members/${member.id}/approve`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            decision,
+            draft: member.proposedDraft,
+            outreachDirection: member.outreachDirection,
+          }),
+        },
+      )
+      const envelope = readApiEnvelope(await response.json())
+      if (!envelope?.success) {
+        throw new Error(envelope?.error ?? 'Could not update approval')
+      }
+      onMindChanged?.()
+    } catch (caught) {
+      setActionError(caught instanceof Error ? caught.message : 'Could not update approval')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   if (members.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[#faf6ee]/55 dark:border-[#2a2a30] dark:bg-[#141418]/80">
@@ -748,72 +906,147 @@ function MindFeed({
   }
 
   return (
-    <ul className="space-y-3">
-      {members.map((member) => {
-        const phone = displayHandle(member.channelUserId || member.name)
-        const label = memberDisplayName(member.name, member.channelUserId || member.name)
-        return (
-          <li
-            key={member.id}
-            className="rounded-2xl border border-[var(--border)] bg-white p-3 dark:border-[#222226] dark:bg-[#161619]"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex min-w-0 items-start gap-2.5">
-                <ProfileAvatar name={label} avatarUrl={member.avatarUrl} size="md" />
-                <div className="min-w-0">
-                  <p className="font-mono text-xs font-black">{phone}</p>
-                  <p className="text-[11px] text-[var(--muted)]">
-                    {label}
-                    {channel === 'whatsapp' ? ' · WA' : ' · TG'}
-                  </p>
-                  {member.profileAbout ? (
-                    <p className="mt-0.5 line-clamp-1 text-[10px] text-[var(--muted)]">
-                      {member.profileAbout}
+    <div className="space-y-3">
+      <p className="rounded-xl border border-[#ffe0c8] bg-[#fff6ee] px-3 py-2 text-[11px] leading-relaxed text-[#9a3412] dark:border-[#3a2a20] dark:bg-[#1c1612] dark:text-[#fdba74]">
+        People with a draft are ready for your call.{' '}
+        <span className="font-black">Approve & schedule</span> queues the first 1:1 into their local
+        send window (see Schedule). Delivery happens in-window — then inbox owns the thread.
+      </p>
+      {actionError ? (
+        <p className="rounded-xl bg-red-50 px-3 py-2 text-[11px] text-red-700 dark:bg-red-950/40 dark:text-red-200">
+          {actionError}
+        </p>
+      ) : null}
+      <ul className="space-y-3">
+        {members.map((member) => {
+          const phone = displayHandle(member.channelUserId || member.name)
+          const label = memberDisplayName(member.name, member.channelUserId || member.name)
+          const ready = isReadyToApprove(member)
+          const scheduled = Boolean(member.outboundScheduledAt)
+          const reached =
+            member.status === 'reached-out' || member.aiMindCategory === 'already-reached'
+          return (
+            <li
+              key={member.id}
+              className={classNames(
+                'rounded-2xl border bg-white p-3 dark:bg-[#161619]',
+                ready
+                  ? 'border-[#f48a5b]/70 dark:border-[#f48a5b]/40'
+                  : 'border-[var(--border)] dark:border-[#222226]',
+              )}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-start gap-2.5">
+                  <ProfileAvatar name={label} avatarUrl={member.avatarUrl} size="md" />
+                  <div className="min-w-0">
+                    <p className="font-mono text-xs font-black">{phone}</p>
+                    <p className="text-[11px] text-[var(--muted)]">
+                      {label}
+                      {channel === 'whatsapp' ? ' · WA' : ' · TG'}
                     </p>
+                    {member.profileAbout ? (
+                      <p className="mt-0.5 line-clamp-1 text-[10px] text-[var(--muted)]">
+                        {member.profileAbout}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  {ready ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#fff3d6] px-2 py-0.5 text-[9px] font-black text-[#9a3412] dark:bg-[#3a2a10] dark:text-[#fdba74]">
+                      <Check size={9} /> Ready to approve
+                    </span>
                   ) : null}
+                  {scheduled && !reached ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#e1f5fe] px-2 py-0.5 text-[9px] font-black text-[#0277bd] dark:bg-sky-950/40 dark:text-sky-300">
+                      <Clock size={9} /> Scheduled
+                    </span>
+                  ) : null}
+                  <StatusPill status={member.status ?? 'passive'} />
                 </div>
               </div>
-              <StatusPill status={member.status ?? 'passive'} />
-            </div>
-            {member.lastSnippet ? (
-              <blockquote className="mt-2 rounded-xl bg-[#faf6ee] px-3 py-2 text-[12px] dark:bg-[#1a1a20]">
-                “{member.lastSnippet}”
-              </blockquote>
-            ) : null}
-            <div className="mt-2 rounded-xl border border-[var(--border)] px-3 py-2 dark:border-[#222226]">
-              <p className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wide text-[#f48a5b]">
-                <Sparkles size={11} /> AI Mind Analysis:
-              </p>
-              <p className="mt-1 text-[11px] leading-relaxed">
-                {member.status === 'reached-out' || member.aiMindCategory === 'already-reached'
-                  ? member.aiMindThought ||
-                    'First DM sent — inbox agent owns replies for this thread.'
-                  : member.aiMindThought || member.reasoning || 'No analysis yet.'}
-              </p>
-              {member.outreachDirection && member.status !== 'reached-out' ? (
-                <p className="mt-1.5 text-[10px] text-[var(--muted)]">
-                  Direction: {member.outreachDirection}
+              {member.lastSnippet ? (
+                <blockquote className="mt-2 rounded-xl bg-[#faf6ee] px-3 py-2 text-[12px] dark:bg-[#1a1a20]">
+                  “{member.lastSnippet}”
+                </blockquote>
+              ) : null}
+              <div className="mt-2 rounded-xl border border-[var(--border)] px-3 py-2 dark:border-[#222226]">
+                <p className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wide text-[#f48a5b]">
+                  <Sparkles size={11} /> AI Mind Analysis
                 </p>
-              ) : null}
-              {member.proposedDraft && member.status !== 'reached-out' ? (
-                <p className="mt-2 rounded-lg bg-[#faf6ee] px-2.5 py-2 text-[11px] leading-relaxed dark:bg-[#1a1a20]">
-                  Draft: {member.proposedDraft}
+                <p className="mt-1 text-[11px] leading-relaxed">
+                  {reached
+                    ? member.aiMindThought ||
+                      'First DM sent — inbox agent owns replies for this thread.'
+                    : member.aiMindThought || member.reasoning || 'No analysis yet.'}
                 </p>
-              ) : null}
-              {onFocusMember ? (
-                <button
-                  type="button"
-                  onClick={() => onFocusMember(member)}
-                  className="mt-2 text-[10px] font-bold text-[var(--muted)] underline-offset-2 hover:text-[var(--ink)] hover:underline dark:hover:text-white"
-                >
-                  Open in agent chat
-                </button>
-              ) : null}
-            </div>
-          </li>
-        )
-      })}
-    </ul>
+                {member.outreachDirection && !reached ? (
+                  <p className="mt-1.5 text-[10px] text-[var(--muted)]">
+                    <span className="font-bold text-[var(--ink)] dark:text-white">Direction:</span>{' '}
+                    {member.outreachDirection}
+                  </p>
+                ) : null}
+                {member.proposedDraft && !reached ? (
+                  <p className="mt-2 rounded-lg bg-[#faf6ee] px-2.5 py-2 text-[11px] leading-relaxed dark:bg-[#1a1a20]">
+                    <span className="font-bold">Draft:</span> {member.proposedDraft}
+                  </p>
+                ) : null}
+                {scheduled && member.outboundScheduledAt && !reached ? (
+                  <p className="mt-2 text-[10px] font-bold text-[#0277bd] dark:text-sky-300">
+                    Queued for {new Date(member.outboundScheduledAt).toLocaleString()}
+                  </p>
+                ) : null}
+                {ready && listenerId ? (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={busyId === member.id}
+                      aria-busy={busyId === member.id}
+                      onClick={() => void decide(member, 'approved')}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[var(--ink)] px-3 py-1.5 text-[10px] font-black text-white disabled:opacity-50 dark:bg-white dark:text-[#111114]"
+                    >
+                      {busyId === member.id ? (
+                        <Loader2 size={11} className="animate-spin" />
+                      ) : (
+                        <Check size={11} />
+                      )}
+                      Approve & schedule
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === member.id}
+                      aria-busy={busyId === member.id}
+                      onClick={() => void decide(member, 'skipped')}
+                      className="rounded-full border border-[var(--border)] px-3 py-1.5 text-[10px] font-bold text-[var(--muted)] disabled:opacity-50 dark:border-[#333]"
+                    >
+                      Skip for now
+                    </button>
+                  </div>
+                ) : null}
+                {!ready && !reached && !member.proposedDraft && onFocusMember ? (
+                  <button
+                    type="button"
+                    onClick={() => onFocusMember(member)}
+                    className="mt-2 text-[10px] font-bold text-[var(--muted)] underline-offset-2 hover:text-[var(--ink)] hover:underline dark:hover:text-white"
+                  >
+                    Ask agent to draft & propose
+                  </button>
+                ) : null}
+                {onFocusMember ? (
+                  <button
+                    type="button"
+                    onClick={() => onFocusMember(member)}
+                    className="mt-2 block text-[10px] font-bold text-[var(--muted)] underline-offset-2 hover:text-[var(--ink)] hover:underline dark:hover:text-white"
+                  >
+                    Open in agent chat
+                  </button>
+                ) : null}
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }
 
