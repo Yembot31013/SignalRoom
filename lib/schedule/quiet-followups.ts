@@ -19,20 +19,48 @@ export function leadHasInboundReply(lead: Lead): boolean {
   return lead.messages.some((row) => row.sender === 'lead')
 }
 
+export type QuietFollowUpSkipReason =
+  | 'not_approved'
+  | 'not_sent_status'
+  | 'has_inbound_reply'
+  | 'max_follow_ups'
+  | 'no_outbound'
+  | 'still_in_quiet_window'
+
+export function diagnoseQuietForFollowUp(
+  lead: Lead,
+  opts: { quietDays: number; maxFollowUps: number; now?: Date },
+): { ok: true } | { ok: false; reason: QuietFollowUpSkipReason } {
+  if ((lead.leadApproval ?? 'pending') !== 'approved') {
+    return { ok: false, reason: 'not_approved' }
+  }
+  if (lead.inboxStatus !== 'sent') {
+    return { ok: false, reason: 'not_sent_status' }
+  }
+  if (leadHasInboundReply(lead)) {
+    return { ok: false, reason: 'has_inbound_reply' }
+  }
+  const followUps = lead.followUpCount ?? 0
+  if (followUps >= opts.maxFollowUps) {
+    return { ok: false, reason: 'max_follow_ups' }
+  }
+  const lastOut = lastOutboundAt(lead)
+  if (lastOut == null) {
+    return { ok: false, reason: 'no_outbound' }
+  }
+  const quietMs = opts.quietDays * 24 * 60 * 60 * 1000
+  const now = (opts.now ?? new Date()).getTime()
+  if (now - lastOut < quietMs) {
+    return { ok: false, reason: 'still_in_quiet_window' }
+  }
+  return { ok: true }
+}
+
 export function isQuietForFollowUp(
   lead: Lead,
   opts: { quietDays: number; maxFollowUps: number; now?: Date },
 ): boolean {
-  if ((lead.leadApproval ?? 'pending') !== 'approved') return false
-  if (lead.inboxStatus !== 'sent') return false
-  if (leadHasInboundReply(lead)) return false
-  const followUps = lead.followUpCount ?? 0
-  if (followUps >= opts.maxFollowUps) return false
-  const lastOut = lastOutboundAt(lead)
-  if (lastOut == null) return false
-  const quietMs = opts.quietDays * 24 * 60 * 60 * 1000
-  const now = (opts.now ?? new Date()).getTime()
-  return now - lastOut >= quietMs
+  return diagnoseQuietForFollowUp(lead, opts).ok
 }
 
 export function buildFollowUpDraft(lead: Lead, offerLine?: string): string {

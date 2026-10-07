@@ -7,9 +7,19 @@ import { getScheduledSend, saveScheduledSend } from '@/lib/repos/send-repo'
 import { leadHasInboundReply } from '@/lib/schedule/quiet-followups'
 import { nowIso, type Lead } from '@/lib/schemas'
 
+export type DeliverSendReason =
+  | 'delivered'
+  | 'already_sent'
+  | 'already_blocked'
+  | 'lead_replied'
+  | 'needs_reply'
+  | 'send_not_found'
+  | 'channel_error'
+
 export type DeliverSendResult = {
   status: 'sent' | 'cancelled' | 'failed' | 'missing'
   sendId: string
+  reason: DeliverSendReason
   lead?: Lead
   error?: string
 }
@@ -17,22 +27,34 @@ export type DeliverSendResult = {
 /** Deliver one queued ScheduledSend (channel send + lead/member bookkeeping). */
 export async function deliverScheduledSend(sendId: string): Promise<DeliverSendResult> {
   const row = await getScheduledSend(sendId)
-  if (!row) return { status: 'missing', sendId, error: 'Send not found' }
-  if (row.status === 'sent') return { status: 'sent', sendId }
-  if (row.status === 'blocked') return { status: 'cancelled', sendId }
+  if (!row) {
+    return { status: 'missing', sendId, reason: 'send_not_found', error: 'Send not found' }
+  }
+  if (row.status === 'sent') {
+    return { status: 'sent', sendId, reason: 'already_sent' }
+  }
+  if (row.status === 'blocked') {
+    return { status: 'cancelled', sendId, reason: 'already_blocked' }
+  }
 
   if (row.leadId && row.purpose === 'follow-up') {
     const lead = await getLead(row.leadId)
     if (lead && (leadHasInboundReply(lead) || lead.inboxStatus === 'needs-reply')) {
+      const reason: DeliverSendReason = leadHasInboundReply(lead)
+        ? 'lead_replied'
+        : 'needs_reply'
       await saveScheduledSend({
         ...row,
         status: 'blocked',
-        reason: 'Cancelled — lead already replied',
+        reason:
+          reason === 'lead_replied'
+            ? 'Cancelled — lead already replied'
+            : 'Cancelled — thread needs reply (inbox owns it)',
       })
       if (lead.autoReply) {
         await saveLead({ ...lead, autoReply: undefined, threadLabel: 'Needs reply' })
       }
-      return { status: 'cancelled', sendId, lead }
+      return { status: 'cancelled', sendId, reason, lead }
     }
   }
 
@@ -103,7 +125,12 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
     }
 
     await saveScheduledSend({ ...row, status: 'sent' })
-    return { status: 'sent', sendId, ...(freshLead ? { lead: freshLead } : {}) }
+    return {
+      status: 'sent',
+      sendId,
+      reason: 'delivered',
+      ...(freshLead ? { lead: freshLead } : {}),
+    }
   } catch (error) {
     await saveScheduledSend({
       ...row,
@@ -113,6 +140,7 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
     return {
       status: 'failed',
       sendId,
+      reason: 'channel_error',
       error: error instanceof Error ? error.message : 'Send failed',
     }
   }
