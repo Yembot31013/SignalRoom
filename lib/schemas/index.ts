@@ -11,7 +11,12 @@ export type { Listener, ListenerWizardDraft, WizardStep, ListenerStatus } from '
 export { leadSchema, inboxFilterTabSchema } from './lead'
 export type { Lead, InboxFilterTab, ThreadMessage, ThreadLabel } from './lead'
 export { groupMemberSchema, memberStatusSchema, aiMindCategorySchema } from './member'
-export type { GroupMember, AiMindCategory, MemberStatus } from './member'
+export type {
+  GroupMember,
+  AiMindCategory,
+  MemberStatus,
+  GroupMessageHistoryItem,
+} from './member'
 export { channelConnectionSchema, channelGroupSchema } from './connection'
 export type { ChannelConnection, ChannelGroup, ConnectionStatus } from './connection'
 export { scheduledSendSchema, conversationSchema } from './send'

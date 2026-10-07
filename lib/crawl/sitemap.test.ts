@@ -30,6 +30,7 @@ describe('parseSitemapXml', () => {
 </urlset>`
     const parsed = parseSitemapXml(xml)
     expect(parsed.kind).toBe('urlset')
+    if (parsed.kind !== 'urlset') throw new Error('expected urlset')
     expect(parsed.urls).toEqual(['https://acme.test/pricing', 'https://acme.test/about'])
   })
 
@@ -41,6 +42,7 @@ describe('parseSitemapXml', () => {
 </sitemapindex>`
     const parsed = parseSitemapXml(xml)
     expect(parsed.kind).toBe('index')
+    if (parsed.kind !== 'index') throw new Error('expected index')
     expect(parsed.sitemaps).toEqual([
       'https://acme.test/sitemap-0.xml',
       'https://acme.test/sitemap-1.xml',

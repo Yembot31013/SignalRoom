@@ -63,3 +63,4 @@ export const groupMemberSchema = z.object({
 export type GroupMember = z.infer<typeof groupMemberSchema>
 export type AiMindCategory = z.infer<typeof aiMindCategorySchema>
 export type MemberStatus = z.infer<typeof memberStatusSchema>
+export type GroupMessageHistoryItem = z.infer<typeof groupMessageHistoryItemSchema>
