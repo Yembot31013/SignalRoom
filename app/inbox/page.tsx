@@ -32,6 +32,11 @@ type LeadRow = {
   preview?: string
   timestamp?: string
   currentDraft?: string
+  threadLabel?: string
+  autoReply?: {
+    scheduledAt: string
+    draft: string
+  }
   messages?: Array<{
     id: string
     sender: string
@@ -40,6 +45,15 @@ type LeadRow = {
     status?: string
     deletedAt?: string
   }>
+}
+
+function formatScheduledAt(iso: string): string {
+  const ms = Date.parse(iso)
+  if (Number.isNaN(ms)) return iso
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(ms))
 }
 
 type InboxPayload = {
@@ -329,15 +343,23 @@ function InboxContent() {
                   <div className="flex flex-1 items-center justify-center">
                     <EmptyState
                       icon={<MessageSquareText size={22} strokeWidth={1.75} />}
-                      title={pendingApproval ? 'Waiting on approval' : 'No messages yet'}
+                      title={
+                        pendingApproval
+                          ? 'Waiting on approval'
+                          : selected.autoReply?.scheduledAt
+                            ? 'Scheduled — not sent yet'
+                            : 'No messages yet'
+                      }
                       body={
                         pendingApproval
-                          ? 'Approve the lead to send the first 1:1 along that direction.'
-                          : 'Outreach and replies for this thread will show up here.'
+                          ? 'Approve the lead to queue the first 1:1 into the local send window.'
+                          : selected.autoReply?.scheduledAt
+                            ? `First DM is queued for ${formatScheduledAt(selected.autoReply.scheduledAt)}. It will show here after delivery in-window.`
+                            : 'Outreach and replies for this thread will show up here.'
                       }
                       hint={
-                        selected.currentDraft
-                          ? `Draft ready: “${selected.currentDraft.slice(0, 72)}${selected.currentDraft.length > 72 ? '…' : ''}”`
+                        (selected.autoReply?.draft || selected.currentDraft)
+                          ? `Draft: “${(selected.autoReply?.draft || selected.currentDraft || '').slice(0, 72)}${(selected.autoReply?.draft || selected.currentDraft || '').length > 72 ? '…' : ''}”`
                           : undefined
                       }
                       accent="warm"

@@ -1,15 +1,45 @@
 import { z } from 'zod'
 import { getLead, getListener, listLeads, saveLead } from '@/lib/repos'
+import { listWorkspaceSends } from '@/lib/repos/send-repo'
 import { nowIso } from '@/lib/schemas'
 import { defineTool } from './types'
 import type { AgentToolContext } from './context'
+
+function deliveryState(lead: {
+  messages: Array<{ sender: string }>
+  autoReply?: { scheduledAt: string; draft: string }
+  leadApproval?: string
+}): {
+  deliveryState: 'pending_approval' | 'scheduled' | 'delivered' | 'empty'
+  scheduledAt?: string
+  messageCount: number
+} {
+  const messageCount = lead.messages.length
+  const hasOutbound = lead.messages.some((row) =>
+    row.sender === 'agent' || row.sender === 'system' || row.sender === 'me',
+  )
+  if (hasOutbound) {
+    return { deliveryState: 'delivered', messageCount }
+  }
+  if (lead.autoReply?.scheduledAt) {
+    return {
+      deliveryState: 'scheduled',
+      scheduledAt: lead.autoReply.scheduledAt,
+      messageCount,
+    }
+  }
+  if ((lead.leadApproval ?? 'pending') === 'pending') {
+    return { deliveryState: 'pending_approval', messageCount }
+  }
+  return { deliveryState: 'empty', messageCount }
+}
 
 export function createListListenerInboxTool(ctx: AgentToolContext) {
   return defineTool({
     name: 'listListenerInbox',
     label: 'Listener inbox',
     description:
-      'List inbox threads created from this listener (sent / got-reply / needs-reply). Use for reports without leaving listen mode.',
+      'List inbox threads created from this listener (sent / got-reply / needs-reply). Inbox "sent" often means approved/queued for the send window — check deliveryState and scheduledAt before claiming a DM went out. For the outbound queue itself use listScheduledSends.',
     inputSchema: z.object({
       status: z.enum(['all', 'sent', 'got-reply', 'needs-reply']).optional(),
       limit: z.number().int().min(1).max(40).optional(),
@@ -22,6 +52,10 @@ export function createListListenerInboxTool(ctx: AgentToolContext) {
           name: z.string(),
           inboxStatus: z.string(),
           leadApproval: z.string(),
+          deliveryState: z.string(),
+          scheduledAt: z.string().optional(),
+          messageCount: z.number(),
+          pendingSendStatus: z.string().optional(),
           preview: z.string(),
           outreachDirection: z.string().optional(),
           strategyNotes: z.string().optional(),
@@ -35,9 +69,11 @@ export function createListListenerInboxTool(ctx: AgentToolContext) {
     execute: async ({ status, limit }) => {
       const listener = await getListener(ctx.listenerId)
       if (!listener) return { total: 0, threads: [] }
-      const all = (await listLeads(ctx.workspaceId)).filter(
-        (lead) => lead.listenerId === ctx.listenerId,
-      )
+      const [allLeads, sends] = await Promise.all([
+        listLeads(ctx.workspaceId),
+        listWorkspaceSends(ctx.workspaceId),
+      ])
+      const all = allLeads.filter((lead) => lead.listenerId === ctx.listenerId)
       const filtered =
         !status || status === 'all'
           ? all
@@ -45,15 +81,29 @@ export function createListListenerInboxTool(ctx: AgentToolContext) {
       const slice = filtered.slice(0, limit ?? 20)
       return {
         total: filtered.length,
-        threads: slice.map((lead) => ({
-          leadId: lead.id,
-          name: lead.name,
-          inboxStatus: lead.inboxStatus,
-          leadApproval: lead.leadApproval ?? 'pending',
-          preview: lead.preview,
-          ...(lead.outreachDirection ? { outreachDirection: lead.outreachDirection } : {}),
-          ...(lead.strategyNotes ? { strategyNotes: lead.strategyNotes } : {}),
-        })),
+        threads: slice.map((lead) => {
+          const delivery = deliveryState(lead)
+          const pendingSend = sends.find(
+            (row) =>
+              row.leadId === lead.id &&
+              (row.status === 'queued' ||
+                row.status === 'deferred' ||
+                row.status === 'sending'),
+          )
+          return {
+            leadId: lead.id,
+            name: lead.name,
+            inboxStatus: lead.inboxStatus,
+            leadApproval: lead.leadApproval ?? 'pending',
+            deliveryState: delivery.deliveryState,
+            ...(delivery.scheduledAt ? { scheduledAt: delivery.scheduledAt } : {}),
+            messageCount: delivery.messageCount,
+            ...(pendingSend ? { pendingSendStatus: pendingSend.status } : {}),
+            preview: lead.preview,
+            ...(lead.outreachDirection ? { outreachDirection: lead.outreachDirection } : {}),
+            ...(lead.strategyNotes ? { strategyNotes: lead.strategyNotes } : {}),
+          }
+        }),
       }
     },
   })
@@ -63,7 +113,8 @@ export function createGetInboxThreadTool(ctx: AgentToolContext) {
   return defineTool({
     name: 'getInboxThread',
     label: 'Inbox thread',
-    description: 'Load one inbox thread that belongs to this listener (messages + strategy).',
+    description:
+      'Load one inbox thread that belongs to this listener (messages + strategy + schedule). deliveryState scheduled means the first DM is queued for the window, not delivered yet.',
     inputSchema: z.object({
       leadId: z.string().min(1),
       reason: z.string().min(1),
@@ -77,6 +128,8 @@ export function createGetInboxThreadTool(ctx: AgentToolContext) {
           name: z.string(),
           inboxStatus: z.string(),
           leadApproval: z.string(),
+          deliveryState: z.string(),
+          scheduledAt: z.string().optional(),
           currentDraft: z.string(),
           outreachDirection: z.string().optional(),
           strategyNotes: z.string().optional(),
@@ -99,14 +152,20 @@ export function createGetInboxThreadTool(ctx: AgentToolContext) {
       if (!lead || lead.listenerId !== ctx.listenerId) {
         return { found: false, note: `Thread not on this listener (${reason}).` }
       }
+      const delivery = deliveryState(lead)
       return {
         found: true,
-        note: `Loaded for: ${reason}`,
+        note:
+          delivery.deliveryState === 'scheduled'
+            ? `Loaded for: ${reason}. First DM is scheduled for ${delivery.scheduledAt}, not delivered yet.`
+            : `Loaded for: ${reason}`,
         thread: {
           leadId: lead.id,
           name: lead.name,
           inboxStatus: lead.inboxStatus,
           leadApproval: lead.leadApproval ?? 'pending',
+          deliveryState: delivery.deliveryState,
+          ...(delivery.scheduledAt ? { scheduledAt: delivery.scheduledAt } : {}),
           currentDraft: lead.currentDraft,
           ...(lead.outreachDirection ? { outreachDirection: lead.outreachDirection } : {}),
           ...(lead.strategyNotes ? { strategyNotes: lead.strategyNotes } : {}),

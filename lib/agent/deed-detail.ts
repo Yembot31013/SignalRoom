@@ -107,6 +107,10 @@ const TOOL_TITLES: Record<string, { title: string; subtitle: string }> = {
     title: 'Chat export ingested',
     subtitle: 'Mapped onto roster members only',
   },
+  listScheduledSends: {
+    title: 'Outbound schedule',
+    subtitle: 'Queued / in-window 1:1 sends for this listener',
+  },
   listListenerInbox: {
     title: 'Listener inbox',
     subtitle: 'Threads created from this listener',

@@ -87,6 +87,11 @@ const DEED_COPY: Record<string, { running: string; done: string; error: string }
     done: 'Chat export ingested',
     error: 'Export ingest failed',
   },
+  listScheduledSends: {
+    running: 'Checking outbound schedule…',
+    done: 'Outbound schedule checked',
+    error: 'Schedule lookup failed',
+  },
   listListenerInbox: {
     running: 'Checking listener inbox…',
     done: 'Listener inbox checked',
