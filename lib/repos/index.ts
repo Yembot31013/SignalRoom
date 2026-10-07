@@ -17,6 +17,8 @@ export {
   listListeners,
   saveListener,
   createListener,
+  setListenerStatus,
+  deleteListener,
   getWizardDraft,
   saveWizardDraft,
   clearWizardDraft,

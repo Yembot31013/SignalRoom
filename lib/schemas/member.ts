@@ -36,6 +36,11 @@ export const groupMemberSchema = z.object({
   company: z.string(),
   role: z.string().optional(),
   isAdmin: z.boolean().optional(),
+  /** WhatsApp/Telegram profile photo URL when available. */
+  avatarUrl: z.string().optional(),
+  /** WhatsApp about / status text. */
+  profileAbout: z.string().optional(),
+  profileSyncedAt: isoDateSchema.optional(),
   messagesCount: z.number().int().nonnegative(),
   lastActiveAt: isoDateSchema.optional(),
   status: memberStatusSchema,

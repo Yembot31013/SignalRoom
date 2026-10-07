@@ -1,6 +1,7 @@
 import { getKv } from '@/lib/kv'
 import { conversationSchema, type Conversation } from '@/lib/schemas'
 import { keys } from './keys'
+import { getListener } from './listener-repo'
 import { parseStored } from './parse'
 
 export async function getConversation(listenerId: string): Promise<Conversation | null> {
@@ -11,6 +12,8 @@ export async function getConversation(listenerId: string): Promise<Conversation 
 
 export async function saveConversation(conversation: Conversation): Promise<Conversation> {
   const next = conversationSchema.parse(conversation)
+  // Avoid resurrecting chat after the listener was deleted mid-stream.
+  if (!(await getListener(next.listenerId))) return next
   await getKv().set(keys.listenerConversation(next.listenerId), next)
   return next
 }
@@ -20,6 +23,7 @@ export async function setActiveStreamId(
   workspaceId: string,
   activeStreamId: string | null,
 ): Promise<void> {
+  if (!(await getListener(listenerId))) return
   const existing = await getConversation(listenerId)
   const next: Conversation = {
     id: existing?.id ?? `conv_${listenerId}`,

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { buildListenerKickoffMessage } from '@/lib/agent/kickoff'
+import { buildListenerKickoffMessage, isKickoffUserMessage } from '@/lib/agent/kickoff'
 import type { Listener } from '@/lib/schemas'
 
 describe('listener kickoff', () => {
-  it('seeds an assistant message with purpose and approval rules', () => {
+  it('seeds a user message (operator brief), not an agent reply', () => {
     const listener = {
       id: 'lsn_1',
       workspaceId: 'ws_1',
@@ -19,11 +19,49 @@ describe('listener kickoff', () => {
       updatedAt: '2026-10-06T10:00:00.000Z',
     } satisfies Listener
     const message = buildListenerKickoffMessage({ listener })
-    expect(message.role).toBe('assistant')
+    expect(message.role).toBe('user')
+    expect(isKickoffUserMessage(message)).toBe(true)
     const text = message.parts[0]?.text ?? ''
     expect(text).toContain('Lagos Ops')
     expect(text).toContain('fleet operators')
-    expect(text).toMatch(/approve/i)
+    expect(text).toMatch(/listListenerPulse|live pulse/i)
+    expect(text).toMatch(/export/i)
     expect(text).toMatch(/never post/i)
+  })
+
+  it('keeps long purpose/offer out of an ICP dump', () => {
+    const listener = {
+      id: 'lsn_2',
+      workspaceId: 'ws_1',
+      slug: 'gofer',
+      name: 'Gofernets Lagos',
+      channel: 'whatsapp',
+      status: 'active',
+      groupName: 'Gofernets Lagos',
+      purposePrompt: 'x'.repeat(400),
+      avoidAdmins: true,
+      activeStreamId: null,
+      createdAt: '2026-10-06T10:00:00.000Z',
+      updatedAt: '2026-10-06T10:00:00.000Z',
+    } satisfies Listener
+    const message = buildListenerKickoffMessage({
+      listener,
+      targeting: {
+        id: 'tgt_1',
+        workspaceId: 'ws_1',
+        name: 'Custom',
+        isDefault: false,
+        offer: 'y'.repeat(300),
+        customerProblem: 'z'.repeat(300),
+        geography: { selected: [], description: '', suggestions: [] },
+        companySize: { selected: [], description: '', suggestions: [] },
+        decisionMakers: { selected: [], description: '', suggestions: [] },
+        painTriggers: { selected: [], description: '', suggestions: [] },
+        negativeExclusions: { selected: [], description: '', suggestions: [] },
+      },
+    })
+    const text = message.parts[0]?.text ?? ''
+    expect(text.length).toBeLessThan(900)
+    expect(text).toContain('…')
   })
 })

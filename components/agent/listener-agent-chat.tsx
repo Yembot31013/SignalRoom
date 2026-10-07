@@ -4,6 +4,7 @@ import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport, type UIMessage } from 'ai'
 import { Loader2, Paperclip, SendHorizontal, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ChatMarkdown } from '@/components/agent/chat-markdown'
 import { ToolDeed } from '@/components/agent/tool-deed'
 import { classNames } from '@/components/signalroom/ui'
 import {
@@ -12,6 +13,7 @@ import {
   takeNextInterrupt,
   type QueuedUserTurn,
 } from '@/lib/agent/interrupt-queue'
+import { isKickoffUserMessage } from '@/lib/agent/kickoff'
 import { readApiEnvelope } from '@/lib/http/envelope'
 
 type PendingFile = { id: string; name: string; file: File }
@@ -50,7 +52,7 @@ export function ListenerAgentChat({ listenerId }: { listenerId: string }) {
 
   if (seed === null) {
     return (
-      <div className="flex h-full items-center justify-center text-xs text-[var(--muted)]">
+      <div className="flex min-h-0 flex-1 items-center justify-center text-xs text-[var(--muted)]">
         <Loader2 className="mr-2 size-3.5 animate-spin" /> Loading agent…
       </div>
     )
@@ -88,6 +90,7 @@ function ListenerAgentChatSession({
   const [uploading, setUploading] = useState(false)
   const queueRef = useRef<QueuedUserTurn[]>([])
   const flushingRef = useRef(false)
+  const bootstrappedRef = useRef(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
   const busy = status === 'submitted' || status === 'streaming'
@@ -95,6 +98,22 @@ function ListenerAgentChatSession({
   useEffect(() => {
     scrollerRef.current?.scrollTo({ top: scrollerRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages, status, queueLen])
+
+  // Kickoff is a user brief — trigger the agent once so it checks pulse/tools without a second bubble.
+  useEffect(() => {
+    if (bootstrappedRef.current || busy || status !== 'ready') return
+    if (messages.length !== 1) return
+    const first = messages[0]
+    if (!first || !isKickoffUserMessage(first)) return
+    const text = first.parts
+      .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+      .map((part) => part.text)
+      .join('\n')
+      .trim()
+    if (!text) return
+    bootstrappedRef.current = true
+    void sendMessage({ text, messageId: first.id })
+  }, [busy, messages, sendMessage, status])
 
   useEffect(() => {
     if (busy || flushingRef.current) return
@@ -154,15 +173,18 @@ function ListenerAgentChatSession({
   }
 
   return (
-    <section className="flex h-full min-h-0 flex-col">
-      <header className="border-b border-[var(--border)] px-4 py-3 dark:border-[#222226]">
+    <section className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <header className="shrink-0 border-b border-[var(--border)] px-4 py-3 dark:border-[#222226]">
         <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--muted)]">Listener agent</p>
         <p className="mt-0.5 text-xs text-[var(--muted)]">
           Approves lead fit + outreach direction. First DM sends after lead approval — no per-message gate.
         </p>
       </header>
 
-      <div ref={scrollerRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
+      <div
+        ref={scrollerRef}
+        className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4 custom-scrollbar"
+      >
         {hydrateError ? <p className="text-[11px] text-amber-600">{hydrateError}</p> : null}
         {messages.length === 0 ? (
           <p className="text-xs text-[var(--muted)]">Kickoff will appear after launch.</p>
@@ -184,13 +206,13 @@ function ListenerAgentChatSession({
                   <div
                     key={`${message.id}-t-${index}`}
                     className={classNames(
-                      'rounded-2xl px-3 py-2 text-[12px] leading-5 whitespace-pre-wrap',
+                      'rounded-2xl px-3 py-2',
                       message.role === 'user'
-                        ? 'bg-[var(--ink)] text-white dark:bg-white dark:text-[#111114]'
+                        ? 'bg-[#111114] text-[#f5f5f5] dark:bg-[#f4f4f5] dark:text-[#111114]'
                         : 'border border-[var(--border)] bg-white dark:border-[#222226] dark:bg-[#1c1c20]',
                     )}
                   >
-                    {part.text}
+                    <ChatMarkdown text={part.text} />
                   </div>
                 )
               }
@@ -226,13 +248,13 @@ function ListenerAgentChatSession({
       </div>
 
       {queueLen > 0 ? (
-        <p className="border-t border-[var(--border)] px-4 py-2 text-[11px] text-[var(--muted)] dark:border-[#222226]">
+        <p className="shrink-0 border-t border-[var(--border)] px-4 py-2 text-[11px] text-[var(--muted)] dark:border-[#222226]">
           {queueLen} message{queueLen === 1 ? '' : 's'} queued — will send right after the current tool/turn.
         </p>
       ) : null}
 
       {files.length > 0 ? (
-        <ul className="flex flex-wrap gap-2 border-t border-[var(--border)] px-4 py-2 dark:border-[#222226]">
+        <ul className="flex shrink-0 flex-wrap gap-2 border-t border-[var(--border)] px-4 py-2 dark:border-[#222226]">
           {files.map((file) => (
             <li
               key={file.id}
@@ -253,7 +275,7 @@ function ListenerAgentChatSession({
       ) : null}
 
       <form
-        className="border-t border-[var(--border)] p-3 dark:border-[#222226]"
+        className="shrink-0 border-t border-[var(--border)] p-3 dark:border-[#222226]"
         onSubmit={(event) => {
           event.preventDefault()
           void submit()

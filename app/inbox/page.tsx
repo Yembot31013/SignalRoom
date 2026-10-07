@@ -8,6 +8,7 @@ import useSWR from 'swr'
 import { Shell } from '@/components/signalroom/shell'
 import { classNames, type InboxFilterTab } from '@/components/signalroom/ui'
 import { ThreadBubble } from '@/components/inbox/thread-bubble'
+import { ProfileAvatar } from '@/components/ui/profile-avatar'
 import { readApiEnvelope } from '@/lib/http/envelope'
 
 type LeadRow = {
@@ -16,6 +17,9 @@ type LeadRow = {
   company?: string
   status?: string
   channel?: string
+  avatarUrl?: string
+  profileAbout?: string
+  profileSyncedAt?: string
   inboxStatus?: InboxFilterTab
   leadApproval?: 'pending' | 'approved' | 'skipped'
   outreachDirection?: string
@@ -55,7 +59,13 @@ function InboxContent() {
   const tabParam = searchParams.get('tab')
   const tab: InboxFilterTab =
     tabParam === 'sent' ? 'sent' : tabParam === 'got-reply' ? 'got-reply' : 'needs-reply'
-  const { data, isLoading, mutate } = useSWR('/api/workspace', fetchInbox)
+  const { data, isLoading, mutate } = useSWR('/api/workspace', fetchInbox, {
+    refreshInterval: (latest) => {
+      const rows = latest?.leads ?? []
+      // Poll only while enrichment is still in flight (no sync stamp yet).
+      return rows.some((lead) => !lead.avatarUrl && !lead.profileSyncedAt) ? 15_000 : 0
+    },
+  })
   const leads = useMemo(() => {
     const rows = data?.leads ?? []
     return rows.filter((lead) => (lead.inboxStatus ?? 'needs-reply') === tab)
@@ -157,17 +167,25 @@ function InboxContent() {
                         active ? 'bg-[#fff8ec] dark:bg-[#1c1c20]' : 'bg-transparent',
                       )}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-black">{lead.name}</p>
-                        {(lead.leadApproval ?? 'pending') === 'pending' ? (
-                          <span className="rounded-full bg-[var(--yellow)]/30 px-1.5 py-0.5 text-[9px] font-bold">
-                            Approve
-                          </span>
-                        ) : null}
+                      <div className="flex items-start gap-2.5">
+                        <ProfileAvatar name={lead.name} avatarUrl={lead.avatarUrl} size="md" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="truncate text-xs font-black">{lead.name}</p>
+                            {(lead.leadApproval ?? 'pending') === 'pending' ? (
+                              <span className="shrink-0 rounded-full bg-[var(--yellow)]/30 px-1.5 py-0.5 text-[9px] font-bold">
+                                Approve
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--muted)]">
+                            {lead.outreachDirection ||
+                              lead.preview ||
+                              lead.lastMessage ||
+                              'No messages yet'}
+                          </p>
+                        </div>
                       </div>
-                      <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--muted)]">
-                        {lead.outreachDirection || lead.preview || lead.lastMessage || 'No messages yet'}
-                      </p>
                     </button>
                   </li>
                 )
@@ -179,12 +197,23 @@ function InboxContent() {
         <div className="flex min-h-0 flex-col">
           {selected ? (
             <>
-              <div className="border-b border-[var(--border)] px-5 py-3 dark:border-[#222226]">
-                <p className="text-sm font-black">{selected.name}</p>
-                <p className="text-[11px] text-[var(--muted)]">
-                  {[selected.company, selected.channel].filter(Boolean).join(' · ') || 'WhatsApp thread'}
-                  {typeof selected.intentScore === 'number' ? ` · score ${selected.intentScore}` : ''}
-                </p>
+              <div className="flex items-center gap-3 border-b border-[var(--border)] px-5 py-3 dark:border-[#222226]">
+                <ProfileAvatar name={selected.name} avatarUrl={selected.avatarUrl} size="lg" />
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-black">{selected.name}</p>
+                  <p className="text-[11px] text-[var(--muted)]">
+                    {[selected.company, selected.channel].filter(Boolean).join(' · ') ||
+                      'WhatsApp thread'}
+                    {typeof selected.intentScore === 'number'
+                      ? ` · score ${selected.intentScore}`
+                      : ''}
+                  </p>
+                  {selected.profileAbout ? (
+                    <p className="mt-0.5 line-clamp-1 text-[10px] text-[var(--muted)]">
+                      {selected.profileAbout}
+                    </p>
+                  ) : null}
+                </div>
               </div>
 
               {pendingApproval ? (

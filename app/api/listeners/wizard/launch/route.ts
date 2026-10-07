@@ -1,6 +1,8 @@
+import { after } from 'next/server'
 import { requireUserId } from '@/lib/auth/session'
 import { buildListenerKickoffMessage } from '@/lib/agent/kickoff'
 import { ensureChannelAdapters, getChannelAdapter } from '@/lib/channels'
+import { enrichListenerMemberProfiles } from '@/lib/channels/contact-profile'
 import { errorResponse, ok } from '@/lib/errors'
 import { createId } from '@/lib/ids'
 import { jidToHandle } from '@/lib/channels/wassender-parse'
@@ -130,12 +132,15 @@ export async function POST(): Promise<Response> {
         })
         continue
       }
+      const rawName = (participant.name || '').trim()
+      const displayName =
+        !rawName || rawName.includes('@') || rawName === participant.id ? handle : rawName
       await saveMember({
         id: createId('mem'),
         workspaceId: workspace.id,
         listenerId: listener.id,
         channelUserId: handle,
-        name: participant.name || handle,
+        name: displayName,
         company: '',
         isAdmin,
         messagesCount: 0,
@@ -168,6 +173,12 @@ export async function POST(): Promise<Response> {
     })
 
     await clearWizardDraft(userId)
+
+    after(async () => {
+      const roster = await listMembers(listener.id)
+      await enrichListenerMemberProfiles(listener.id, roster)
+    })
+
     return ok(listener)
   } catch (error) {
     return errorResponse(error)

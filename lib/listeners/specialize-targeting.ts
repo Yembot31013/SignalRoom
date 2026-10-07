@@ -16,7 +16,11 @@ const SPECIALIZE_INSTRUCTIONS = [
   'The listener purpose only narrows who this listener watches for (e.g. fleet operators vs riders).',
   'Never invent geographies, buyers, or exclusions that contradict the project.',
   'Prefer subsets of project lists. If unsure, keep the project value.',
-  'negativeExclusions should include project exclusions plus purpose-specific people to ignore.',
+  'negativeExclusions must keep project exclusions and may add purpose-specific people to ignore.',
+  'Every array item must be a short chip phrase (under 12 words). Never paste paragraphs into arrays.',
+  'offer and customerProblem: at most 2 short sentences each, or reuse the project wording.',
+  'exampleClients: real company names from the brief only; leave empty if none are known.',
+  'positiveCriteria: concrete qualification chips, not a restatement of the whole purpose essay.',
 ].join(' ')
 
 export async function specializeListenerTargeting(input: {

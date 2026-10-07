@@ -108,7 +108,7 @@ describe('webhook ingest', () => {
         isDirect: false,
       },
     })
-    expect(result).toEqual({ accepted: false, ignored: true })
+    expect(result).toMatchObject({ accepted: false, ignored: true })
     expect(await getKv().get(keys.webhookDedupe('whatsapp', 'wamid.orphan'))).toBeNull()
   })
 
@@ -125,7 +125,7 @@ describe('webhook ingest', () => {
         isDirect: true,
       },
     })
-    expect(result).toEqual({ accepted: false, ignored: true })
+    expect(result).toMatchObject({ accepted: false, ignored: true })
   })
 
   it('drops personal replies when only a phone "me" message exists', async () => {
@@ -154,7 +154,7 @@ describe('webhook ingest', () => {
         isDirect: true,
       },
     })
-    expect(result).toEqual({ accepted: false, ignored: true })
+    expect(result).toMatchObject({ accepted: false, ignored: true })
     expect(await getKv().get(keys.systemDmInitiated('whatsapp', '2348012345678'))).toBeNull()
   })
 
@@ -166,7 +166,7 @@ describe('webhook ingest', () => {
       to: '2348012345678',
       sentAt: '2026-10-06T10:00:00.000Z',
     })
-    expect(result).toEqual({ accepted: false, ignored: true })
+    expect(result).toMatchObject({ accepted: false, ignored: true })
     expect(await getKv().get(keys.systemDmInitiated('whatsapp', '2348012345678'))).toBeNull()
     const lead = await getLead('lead_1')
     expect(lead?.messages).toHaveLength(0)
@@ -195,7 +195,7 @@ describe('webhook ingest', () => {
         isDirect: true,
       },
     })
-    expect(result).toEqual({ accepted: true, duplicate: false })
+    expect(result).toMatchObject({ accepted: true, duplicate: false })
     const lead = await getLead('lead_1')
     expect(lead?.messages.some((item) => item.id === 'dm.reply' && item.sender === 'lead')).toBe(
       true,

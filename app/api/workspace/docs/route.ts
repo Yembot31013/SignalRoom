@@ -1,7 +1,16 @@
 import { projectDocsSchema } from '@/lib/schemas'
 import { requireUserId } from '@/lib/auth/session'
 import { errorResponse, ok } from '@/lib/errors'
-import { saveWorkspace } from '@/lib/repos'
+import {
+  hydrateTargetingScopes,
+  targetingNeedsPersist,
+} from '@/lib/listeners/hydrate-targeting'
+import {
+  getDefaultTargetingScope,
+  listTargetingScopes,
+  saveTargetingScope,
+  saveWorkspace,
+} from '@/lib/repos'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
 
 export async function PATCH(request: Request): Promise<Response> {
@@ -21,6 +30,17 @@ export async function PATCH(request: Request): Promise<Response> {
       docs: parsed.data,
       status: 'ready',
     })
+
+    const stored = await listTargetingScopes(saved.id)
+    const hydrated = hydrateTargetingScopes(saved.id, saved.docs, stored)
+    const project = hydrated.find((scope) => scope.isDefault) ?? hydrated[0]
+    if (project) {
+      const previous = (await getDefaultTargetingScope(saved.id)) ?? null
+      if (targetingNeedsPersist(previous, project)) {
+        await saveTargetingScope(project)
+      }
+    }
+
     return ok(saved)
   } catch (error) {
     return errorResponse(error)

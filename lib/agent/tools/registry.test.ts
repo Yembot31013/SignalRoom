@@ -60,10 +60,12 @@ describe('crawl js-shell detection', () => {
 })
 
 describe('registries', () => {
-  it('exposes search, group info, and artifact tools', () => {
+  it('exposes pulse, search, group info, member profile, and artifact tools', () => {
     const ctx = { workspaceId: 'ws_1', listenerId: 'lsn_1' }
+    expect(getAgentTool('listListenerPulse', ctx)?.name).toBe('listListenerPulse')
     expect(getAgentTool('searchProjectDocs', ctx)?.name).toBe('searchProjectDocs')
     expect(getAgentTool('getGroupInfo', ctx)?.name).toBe('getGroupInfo')
+    expect(getAgentTool('getMemberProfile', ctx)?.name).toBe('getMemberProfile')
     expect(getAgentTool('listArtifacts', ctx)?.name).toBe('listArtifacts')
     expect(getAgentTool('readArtifact', ctx)?.name).toBe('readArtifact')
   })

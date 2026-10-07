@@ -74,18 +74,27 @@ export function clampSpecializationToProject(
 
   return {
     ...specialized,
-    geography: geography.length > 0 ? geography : project.geography.selected,
-    decisionMakers: decisionMakers.length > 0 ? decisionMakers : project.decisionMakers.selected,
-    painTriggers: painTriggers.length > 0 ? painTriggers : project.painTriggers.selected,
-    companySize: companySize.length > 0 ? companySize : project.companySize.selected,
-    negativeExclusions: uniqueStrings([
-      ...exclusionBase,
-      ...specialized.negativeExclusions,
-    ]),
-    positiveCriteria: uniqueStrings([
-      ...project.positiveCriteria ?? [],
-      ...specialized.positiveCriteria,
-    ]),
+    offer: sanitizeSentence(specialized.offer) || project.offer || '',
+    customerProblem:
+      sanitizeSentence(specialized.customerProblem) || project.customerProblem || '',
+    geography: shortChips(
+      geography.length > 0 ? geography : project.geography.selected,
+    ),
+    decisionMakers: shortChips(
+      decisionMakers.length > 0 ? decisionMakers : project.decisionMakers.selected,
+    ),
+    painTriggers: shortChips(
+      painTriggers.length > 0 ? painTriggers : project.painTriggers.selected,
+    ),
+    companySize: shortChips(
+      companySize.length > 0 ? companySize : project.companySize.selected,
+    ),
+    negativeExclusions: shortChips(
+      uniqueStrings([...exclusionBase, ...specialized.negativeExclusions]),
+    ),
+    positiveCriteria: shortChips(
+      uniqueStrings([...(project.positiveCriteria ?? []), ...specialized.positiveCriteria]),
+    ),
   }
 }
 
@@ -131,18 +140,24 @@ export function purposeOnlySpecialization(
   purpose: string,
 ): SpecializedTargeting {
   const trimmed = purpose.trim()
+  // Only promote short purposes into chips — long essays belong in `purpose`, not ICP lists.
+  const purposeChip =
+    trimmed && trimmed.length <= 72 && !trimmed.includes('\n') ? trimmed : undefined
   return {
     name: trimmed ? `${trimmed.slice(0, 48)}` : `${project.name} listener`,
     offer: project.offer ?? '',
     customerProblem: project.customerProblem ?? '',
-    positiveCriteria: [...(project.positiveCriteria ?? []), ...(trimmed ? [trimmed] : [])],
+    positiveCriteria: [
+      ...(project.positiveCriteria ?? []),
+      ...(purposeChip ? [purposeChip] : []),
+    ],
     geography: [...project.geography.selected],
     companySize: [...project.companySize.selected],
     decisionMakers: [...project.decisionMakers.selected],
     painTriggers: [...project.painTriggers.selected],
     negativeExclusions: [...project.negativeExclusions.selected],
     notes: trimmed
-      ? `Listener purpose: ${trimmed}. Stay inside project ICP; do not contradict workspace docs.`
+      ? `Listener purpose: ${trimmed.slice(0, 240)}. Stay inside project ICP; do not contradict workspace docs.`
       : 'Using project defaults as-is.',
   }
 }
@@ -163,4 +178,18 @@ function uniqueStrings(values: string[]): string[] {
     out.push(trimmed)
   }
   return out
+}
+
+/** Drop paragraph-sized AI dumps from chip fields. */
+function shortChips(values: string[]): string[] {
+  return uniqueStrings(values)
+    .map((value) => (value.length > 90 ? `${value.slice(0, 87).trim()}…` : value))
+    .filter((value) => value.split(/\s+/).length <= 18)
+}
+
+function sanitizeSentence(value: string): string {
+  const trimmed = value.trim()
+  if (!trimmed) return ''
+  if (trimmed.length <= 280) return trimmed
+  return `${trimmed.slice(0, 277).trim()}…`
 }

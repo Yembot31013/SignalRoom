@@ -1,0 +1,711 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import {
+  Clock,
+  Flame,
+  Maximize2,
+  Minimize2,
+  Search,
+  Sparkles,
+  Table,
+  Target,
+  Users,
+  X,
+  Zap,
+} from 'lucide-react'
+import { ListenerTargetingBrief } from '@/components/listen/listener-targeting-brief'
+import { WhatsAppIcon, TelegramIcon } from '@/components/signalroom/channel-icons'
+import { classNames } from '@/components/signalroom/ui'
+import { ProfileAvatar } from '@/components/ui/profile-avatar'
+import { displayHandle, memberDisplayName } from '@/lib/channels/display-handle'
+import type { TargetingBriefSource } from '@/lib/listeners/targeting-brief'
+
+export type RadarMember = {
+  id: string
+  name: string
+  channelUserId?: string
+  role?: string
+  company: string
+  isAdmin?: boolean
+  avatarUrl?: string
+  profileAbout?: string
+  messagesCount: number
+  lastSnippet?: string
+  status?: string
+  aiMindCategory?: string
+  aiMindThought?: string
+  reasoning?: string
+  intentScore?: number
+  inboxLeadId?: string
+}
+
+export type RadarTargeting = TargetingBriefSource | null
+
+type RightTab = 'targeting' | 'radar'
+type RadarSubTab = 'roster' | 'mind'
+type StatusFilter = 'all' | 'high-intent' | 'evaluating' | 'reached-out' | 'excluded' | 'passive'
+type ChartMode = 'active-leads' | 'speaking' | 'silent'
+type ActivityFilter = 'all' | 'speaking' | 'silent'
+
+const DONUT_R = 44
+const DONUT_C = 2 * Math.PI * DONUT_R
+
+export function ListenerRadarPanel({
+  channel,
+  listenerName,
+  members,
+  targeting,
+  projectTargeting,
+  targetingScopeId,
+  workspaceId,
+  expanded = false,
+  onExpandedChange,
+  onTargetingSaved,
+}: {
+  channel: 'whatsapp' | 'telegram'
+  listenerName: string
+  members: RadarMember[]
+  /** Listener-scope targeting (project values fill any empty fields). */
+  targeting: RadarTargeting
+  projectTargeting: RadarTargeting
+  targetingScopeId?: string
+  workspaceId?: string
+  expanded?: boolean
+  onExpandedChange?: (expanded: boolean) => void
+  onTargetingSaved?: () => void
+}) {
+  const [rightTab, setRightTab] = useState<RightTab>('targeting')
+  const [radarSubTab, setRadarSubTab] = useState<RadarSubTab>('roster')
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+  const [activityFilter, setActivityFilter] = useState<ActivityFilter>('all')
+  const [chartMode, setChartMode] = useState<ChartMode>('active-leads')
+  const [query, setQuery] = useState('')
+
+  const stats = useMemo(() => {
+    const counts = {
+      total: members.length,
+      highIntent: 0,
+      evaluating: 0,
+      reached: 0,
+      excluded: 0,
+      passive: 0,
+      speaking: 0,
+      silent: 0,
+      messages: 0,
+    }
+    for (const member of members) {
+      counts.messages += member.messagesCount ?? 0
+      const msgs = member.messagesCount ?? 0
+      if (msgs > 0) counts.speaking += 1
+      else counts.silent += 1
+      if (member.status === 'high-intent') counts.highIntent += 1
+      else if (member.status === 'evaluating') counts.evaluating += 1
+      else if (member.status === 'reached-out') counts.reached += 1
+      else if (member.status === 'excluded') counts.excluded += 1
+      else counts.passive += 1
+    }
+    return counts
+  }, [members])
+
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    return members
+      .filter((member) => {
+        if (statusFilter !== 'all' && (member.status ?? 'passive') !== statusFilter) return false
+        if (activityFilter === 'speaking' && (member.messagesCount ?? 0) <= 0) return false
+        if (activityFilter === 'silent' && (member.messagesCount ?? 0) > 0) return false
+        if (!needle) return true
+        const hay = [
+          member.name,
+          member.channelUserId,
+          member.company,
+          member.role,
+          member.lastSnippet,
+          member.aiMindThought,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+        return hay.includes(needle)
+      })
+      .sort((a, b) => (b.messagesCount ?? 0) - (a.messagesCount ?? 0))
+  }, [members, query, statusFilter, activityFilter])
+
+  const mindFeed = useMemo(
+    () =>
+      [...members]
+        .filter((member) => (member.lastSnippet || member.aiMindThought || '').trim().length > 0)
+        .sort((a, b) => (b.messagesCount ?? 0) - (a.messagesCount ?? 0)),
+    [members],
+  )
+
+  const toggleExpanded = () => {
+    onExpandedChange?.(!expanded)
+  }
+
+  const onLegendStatus = (filter: StatusFilter) => {
+    setChartMode('active-leads')
+    setActivityFilter('all')
+    setStatusFilter(filter)
+  }
+
+  const onLegendActivity = (filter: ActivityFilter) => {
+    setChartMode(filter === 'all' ? 'speaking' : filter)
+    setStatusFilter('all')
+    setActivityFilter(filter)
+  }
+
+  return (
+    <aside className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#fffcf7] dark:bg-[#111114]">
+      <div className="shrink-0 px-4 pt-4 sm:px-5 sm:pt-5">
+        <div className="flex items-center gap-1 rounded-xl bg-[#ece5d8] p-1 dark:bg-[#1c1c22]">
+          <TabButton
+            active={rightTab === 'targeting'}
+            onClick={() => setRightTab('targeting')}
+            icon={<Target size={13} />}
+            label="Targeting Brief"
+          />
+          <TabButton
+            active={rightTab === 'radar'}
+            onClick={() => setRightTab('radar')}
+            icon={<Users size={13} />}
+            label="Member Radar & Mind"
+            badge={String(members.length)}
+          />
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5 custom-scrollbar">
+        {/* Kept mounted (hidden) so unsaved brief edits survive tab switches. */}
+        <div hidden={rightTab !== 'targeting'}>
+          <ListenerTargetingBrief
+            key={targetingScopeId ?? 'project'}
+            listenerName={listenerName}
+            project={projectTargeting}
+            listener={targeting}
+            targetingScopeId={targetingScopeId}
+            workspaceId={workspaceId}
+            onSaved={onTargetingSaved}
+          />
+        </div>
+        {rightTab === 'radar' ? (
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-black">Group Member Radar & Mind</h3>
+                  <span className="rounded-full bg-[#f48a5b]/15 px-2 py-0.5 text-[10px] font-black text-[#c2410c] dark:bg-[#f48a5b]/20 dark:text-[#f48a5b]">
+                    {members.length} profiles
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-[var(--muted)]">
+                  How the AI evaluates each number — signals, exclusions, and outreach readiness.
+                </p>
+              </div>
+              {onExpandedChange ? (
+                <button
+                  type="button"
+                  onClick={toggleExpanded}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-white px-2.5 py-1.5 text-[10px] font-extrabold dark:border-[#2a2a30] dark:bg-[#161619]"
+                >
+                  {expanded ? (
+                    <>
+                      <Minimize2 size={12} /> Split View
+                    </>
+                  ) : (
+                    <>
+                      <Maximize2 size={12} /> Full Screen
+                    </>
+                  )}
+                </button>
+              ) : null}
+            </div>
+
+            {channel === 'telegram' ? (
+              <div className="rounded-2xl border border-[#b3e5fc] bg-[#e1f5fe]/80 px-3 py-2.5 text-[11px] leading-relaxed text-[#01579b] dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-200">
+                <span className="font-black">Telegram privacy:</span> roster shows handles the bot can
+                see in this group — not full contact books. SignalRoom listens silently; outreach stays
+                1:1.
+              </div>
+            ) : null}
+
+            <div className="flex items-center gap-1 rounded-xl border border-transparent bg-[#ece5d8] p-1 dark:border-[#26262b] dark:bg-[#1a1a20]">
+              <TabButton
+                active={radarSubTab === 'roster'}
+                onClick={() => setRadarSubTab('roster')}
+                icon={<Table size={13} />}
+                label="Group Numbers Roster"
+                badge={String(members.length)}
+              />
+              <TabButton
+                active={radarSubTab === 'mind'}
+                onClick={() => setRadarSubTab('mind')}
+                icon={<Sparkles size={13} className="text-[#f48a5b]" />}
+                label="AI Mind & Insights"
+                badge={String(mindFeed.length)}
+              />
+            </div>
+
+            {radarSubTab === 'roster' ? (
+              <div className="space-y-3">
+                <RosterDonut
+                  chartMode={chartMode}
+                  onChartModeChange={(mode) => {
+                    setChartMode(mode)
+                    if (mode === 'active-leads') {
+                      setActivityFilter('all')
+                    } else {
+                      setStatusFilter('all')
+                      setActivityFilter(mode === 'speaking' ? 'speaking' : 'silent')
+                    }
+                  }}
+                  stats={stats}
+                  statusFilter={statusFilter}
+                  activityFilter={activityFilter}
+                  onLegendStatus={onLegendStatus}
+                  onLegendActivity={onLegendActivity}
+                />
+
+                <div className="relative">
+                  <Search
+                    size={13}
+                    className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--muted)]"
+                  />
+                  <input
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="Search phone, name, snippet…"
+                    className="w-full rounded-xl border border-[var(--border)] bg-white py-2 pr-3 pl-8 text-xs outline-none dark:border-[#222226] dark:bg-[#161619]"
+                  />
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      ['all', `All (${stats.total})`],
+                      ['high-intent', `High intent (${stats.highIntent})`],
+                      ['evaluating', `Evaluating (${stats.evaluating})`],
+                      ['reached-out', `Reached (${stats.reached})`],
+                      ['excluded', `Excluded (${stats.excluded})`],
+                      ['passive', `Passive (${stats.passive})`],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => {
+                        setActivityFilter('all')
+                        setStatusFilter(id)
+                      }}
+                      className={classNames(
+                        'rounded-full px-2.5 py-1 text-[10px] font-black transition',
+                        statusFilter === id && activityFilter === 'all'
+                          ? 'bg-[var(--ink)] text-white dark:bg-white dark:text-[#111114]'
+                          : 'border border-[var(--border)] bg-white text-[var(--muted)] dark:border-[#222226] dark:bg-[#161619]',
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <RosterTable channel={channel} members={filtered} />
+              </div>
+            ) : (
+              <MindFeed channel={channel} members={mindFeed} />
+            )}
+          </div>
+        ) : null}
+      </div>
+    </aside>
+  )
+}
+
+type DonutStats = {
+  total: number
+  highIntent: number
+  evaluating: number
+  reached: number
+  excluded: number
+  passive: number
+  speaking: number
+  silent: number
+}
+
+function RosterDonut({
+  chartMode,
+  onChartModeChange,
+  stats,
+  statusFilter,
+  activityFilter,
+  onLegendStatus,
+  onLegendActivity,
+}: {
+  chartMode: ChartMode
+  onChartModeChange: (mode: ChartMode) => void
+  stats: DonutStats
+  statusFilter: StatusFilter
+  activityFilter: ActivityFilter
+  onLegendStatus: (filter: StatusFilter) => void
+  onLegendActivity: (filter: ActivityFilter) => void
+}) {
+  const segments = useMemo(() => {
+    if (chartMode === 'speaking' || chartMode === 'silent') {
+      const total = Math.max(stats.speaking + stats.silent, 1)
+      return [
+        { key: 'speaking', value: stats.speaking, color: '#8bd450', label: 'Speaking', filter: 'speaking' as const },
+        { key: 'silent', value: stats.silent, color: '#c4b89a', label: 'Silent', filter: 'silent' as const },
+      ].filter((s) => s.value > 0 || total === 1)
+    }
+    return [
+      { key: 'high-intent', value: stats.highIntent, color: '#673ab7', label: 'High intent', filter: 'high-intent' as const },
+      { key: 'evaluating', value: stats.evaluating, color: '#0288d1', label: 'Evaluating', filter: 'evaluating' as const },
+      { key: 'reached-out', value: stats.reached, color: '#f48a5b', label: 'Reached', filter: 'reached-out' as const },
+      { key: 'passive', value: stats.passive, color: '#c4b89a', label: 'Passive', filter: 'passive' as const },
+      { key: 'excluded', value: stats.excluded, color: '#9e9e9e', label: 'Excluded', filter: 'excluded' as const },
+    ].filter((s) => s.value > 0)
+  }, [chartMode, stats])
+
+  const totalForChart =
+    chartMode === 'speaking' || chartMode === 'silent'
+      ? Math.max(stats.speaking + stats.silent, 1)
+      : Math.max(stats.total, 1)
+
+  const arcs = useMemo(() => {
+    let offset = 0
+    return segments.map((segment) => {
+      const fraction = segment.value / totalForChart
+      const arc = fraction * DONUT_C
+      const item = { ...segment, arc, offset }
+      offset += arc
+      return item
+    })
+  }, [segments, totalForChart])
+
+  return (
+    <div className="rounded-2xl border border-[var(--border)] bg-white p-3 dark:border-[#222226] dark:bg-[#161619]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[10px] font-black uppercase tracking-wide text-[var(--muted)]">Roster breakdown</p>
+        <div className="flex gap-1 rounded-lg bg-[#ece5d8] p-0.5 dark:bg-[#222226]">
+          {(
+            [
+              ['active-leads', 'Active Leads'],
+              ['speaking', 'Speaking'],
+              ['silent', 'Silent'],
+            ] as const
+          ).map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => onChartModeChange(mode)}
+              className={classNames(
+                'rounded-md px-2 py-1 text-[9px] font-black transition',
+                chartMode === mode
+                  ? 'bg-white text-[var(--ink)] shadow-xs dark:bg-[#282832] dark:text-white'
+                  : 'text-[var(--muted)]',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-col items-center gap-4 sm:flex-row sm:items-start">
+        <div className="relative shrink-0">
+          <svg width="120" height="120" viewBox="0 0 100 100" className="block">
+            <circle
+              cx="50"
+              cy="50"
+              r={DONUT_R}
+              fill="none"
+              stroke="#ece5d8"
+              strokeWidth="10"
+              className="dark:stroke-[#222226]"
+            />
+            <g transform="rotate(-90 50 50)">
+              {arcs.map((segment) => {
+                const gap = DONUT_C - segment.arc
+                return (
+                  <circle
+                    key={segment.key}
+                    cx="50"
+                    cy="50"
+                    r={DONUT_R}
+                    fill="none"
+                    stroke={segment.color}
+                    strokeWidth="10"
+                    strokeLinecap="butt"
+                    strokeDasharray={`${segment.arc} ${gap}`}
+                    strokeDashoffset={-segment.offset}
+                  />
+                )
+              })}
+            </g>
+          </svg>
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+            <span className="text-lg font-black tabular-nums">{stats.total}</span>
+            <span className="text-[8px] font-bold uppercase tracking-wide text-[var(--muted)]">Profiles</span>
+          </div>
+        </div>
+
+        <ul className="flex flex-1 flex-wrap gap-x-3 gap-y-1.5 text-[10px]">
+          {chartMode === 'active-leads'
+            ? segments.map((segment) => (
+                <li key={segment.key}>
+                  <button
+                    type="button"
+                    onClick={() => onLegendStatus(segment.filter as StatusFilter)}
+                    className={classNames(
+                      'inline-flex items-center gap-1.5 font-bold transition',
+                      statusFilter === segment.filter
+                        ? 'text-[var(--ink)] underline dark:text-white'
+                        : 'text-[var(--muted)] hover:text-[var(--ink)] dark:hover:text-white',
+                    )}
+                  >
+                    <span
+                      className="size-2 rounded-full"
+                      style={{ backgroundColor: segment.color }}
+                    />
+                    {segment.label} ({segment.value})
+                  </button>
+                </li>
+              ))
+            : segments.map((segment) => (
+                <li key={segment.key}>
+                  <button
+                    type="button"
+                    onClick={() => onLegendActivity(segment.filter as ActivityFilter)}
+                    className={classNames(
+                      'inline-flex items-center gap-1.5 font-bold transition',
+                      activityFilter === segment.filter
+                        ? 'text-[var(--ink)] underline dark:text-white'
+                        : 'text-[var(--muted)] hover:text-[var(--ink)] dark:hover:text-white',
+                    )}
+                  >
+                    <span
+                      className="size-2 rounded-full"
+                      style={{ backgroundColor: segment.color }}
+                    />
+                    {segment.label} ({segment.value})
+                  </button>
+                </li>
+              ))}
+        </ul>
+      </div>
+    </div>
+  )
+}
+
+function RosterTable({
+  channel,
+  members,
+}: {
+  channel: 'whatsapp' | 'telegram'
+  members: RadarMember[]
+}) {
+  if (members.length === 0) {
+    return (
+      <div className="rounded-2xl border border-dashed border-[var(--border)] px-4 py-8 text-center text-xs text-[var(--muted)] dark:border-[#222226]">
+        No members match this filter.
+      </div>
+    )
+  }
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-white dark:border-[#222226] dark:bg-[#161619]">
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-left text-xs">
+          <thead>
+            <tr className="border-b border-[var(--border)] bg-[#faf6ee] text-[10px] font-black uppercase tracking-wider text-[var(--muted)] dark:border-[#222226] dark:bg-[#1a1a20]">
+              <th className="px-3 py-2.5">Phone & member</th>
+              <th className="px-3 py-2.5">Role</th>
+              <th className="px-3 py-2.5 text-center">Msgs</th>
+              <th className="px-3 py-2.5">AI status</th>
+              <th className="px-3 py-2.5 text-center">Score</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#f0ece3] dark:divide-[#222226]">
+            {members.map((member) => {
+              const phone = displayHandle(member.channelUserId || member.name)
+              const label = memberDisplayName(member.name, member.channelUserId || member.name)
+              return (
+                <tr key={member.id} className="hover:bg-[#fffef8] dark:hover:bg-[#1c1c22]">
+                  <td className="px-3 py-2.5 align-middle whitespace-nowrap">
+                    <div className="flex items-center gap-2.5">
+                      <ProfileAvatar name={label} avatarUrl={member.avatarUrl} size="sm" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          {channel === 'whatsapp' ? (
+                            <WhatsAppIcon className="size-3 shrink-0 text-[#25D366]" />
+                          ) : (
+                            <TelegramIcon className="size-3 shrink-0 text-[#229ED9]" />
+                          )}
+                          <span className="font-mono text-xs font-black">{phone}</span>
+                        </div>
+                        <p className="text-[11px] font-bold text-[var(--muted)]">
+                          {label === phone ? 'Member' : label}
+                          {member.isAdmin ? ' · Admin' : ''}
+                        </p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-3 py-2.5 align-middle whitespace-nowrap">
+                    <p className="font-bold">{member.company || '—'}</p>
+                    <p className="text-[10px] text-[var(--muted)]">{member.role || 'Member'}</p>
+                  </td>
+                  <td className="px-3 py-2.5 text-center align-middle">
+                    <span className="inline-flex min-w-[28px] justify-center rounded-full bg-[#f3efe4] px-2 py-0.5 text-[10px] font-black dark:bg-[#25252d]">
+                      {member.messagesCount}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5 align-middle whitespace-nowrap">
+                    <StatusPill status={member.status ?? 'passive'} />
+                  </td>
+                  <td className="px-3 py-2.5 text-center align-middle tabular-nums font-black">
+                    {typeof member.intentScore === 'number' ? member.intentScore : '—'}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+function MindFeed({
+  channel,
+  members,
+}: {
+  channel: 'whatsapp' | 'telegram'
+  members: RadarMember[]
+}) {
+  if (members.length === 0) {
+    return (
+      <div className="rounded-2xl border border-dashed border-[var(--border)] px-4 py-8 text-center text-xs text-[var(--muted)] dark:border-[#222226]">
+        No AI mind notes yet. Live group messages fill this feed.
+      </div>
+    )
+  }
+
+  return (
+    <ul className="space-y-3">
+      {members.map((member) => {
+        const phone = displayHandle(member.channelUserId || member.name)
+        const label = memberDisplayName(member.name, member.channelUserId || member.name)
+        return (
+          <li
+            key={member.id}
+            className="rounded-2xl border border-[var(--border)] bg-white p-3 dark:border-[#222226] dark:bg-[#161619]"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex min-w-0 items-start gap-2.5">
+                <ProfileAvatar name={label} avatarUrl={member.avatarUrl} size="md" />
+                <div className="min-w-0">
+                  <p className="font-mono text-xs font-black">{phone}</p>
+                  <p className="text-[11px] text-[var(--muted)]">
+                    {label}
+                    {channel === 'whatsapp' ? ' · WA' : ' · TG'}
+                  </p>
+                  {member.profileAbout ? (
+                    <p className="mt-0.5 line-clamp-1 text-[10px] text-[var(--muted)]">
+                      {member.profileAbout}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+              <StatusPill status={member.status ?? 'passive'} />
+            </div>
+            {member.lastSnippet ? (
+              <blockquote className="mt-2 rounded-xl bg-[#faf6ee] px-3 py-2 text-[12px] dark:bg-[#1a1a20]">
+                “{member.lastSnippet}”
+              </blockquote>
+            ) : null}
+            <div className="mt-2 rounded-xl border border-[var(--border)] px-3 py-2 dark:border-[#222226]">
+              <p className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wide text-[#f48a5b]">
+                <Sparkles size={11} /> AI Mind Analysis:
+              </p>
+              <p className="mt-1 text-[11px] leading-relaxed">
+                {member.aiMindThought || member.reasoning || 'Waiting for a pain signal.'}
+              </p>
+            </div>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function StatusPill({ status }: { status: string }) {
+  if (status === 'high-intent') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#f1ebff] px-2 py-0.5 text-[9px] font-black text-[#673ab7] dark:bg-[#673ab7]/20 dark:text-purple-300">
+        <Zap size={9} /> High intent
+      </span>
+    )
+  }
+  if (status === 'reached-out') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#ffe8d9] px-2 py-0.5 text-[9px] font-black text-[#c2410c] dark:bg-[#c2410c]/20 dark:text-[#f48a5b]">
+        <Flame size={9} /> Reached
+      </span>
+    )
+  }
+  if (status === 'evaluating') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#e1f5fe] px-2 py-0.5 text-[9px] font-black text-[#0277bd] dark:bg-sky-950/40 dark:text-sky-300">
+        <Clock size={9} /> Evaluating
+      </span>
+    )
+  }
+  if (status === 'excluded') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#eeeeee] px-2 py-0.5 text-[9px] font-black text-[#616161] dark:bg-zinc-800/50 dark:text-zinc-400">
+        <X size={9} /> Excluded
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-[#f3efe4] px-2 py-0.5 text-[9px] font-black text-[var(--muted)] dark:bg-[#25252d]">
+      Passive
+    </span>
+  )
+}
+
+function TabButton({
+  active,
+  onClick,
+  icon,
+  label,
+  badge,
+}: {
+  active: boolean
+  onClick: () => void
+  icon: React.ReactNode
+  label: string
+  badge?: string
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={classNames(
+        'flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-extrabold transition',
+        active
+          ? 'bg-white text-[var(--ink)] shadow-xs dark:bg-[#282832] dark:text-white'
+          : 'text-[var(--muted)] hover:text-[var(--ink)] dark:text-[#8c8c9a] dark:hover:text-white',
+      )}
+    >
+      {icon}
+      <span className="truncate">{label}</span>
+      {badge ? (
+        <span className="rounded-full bg-[#f48a5b] px-1.5 py-0.5 text-[9px] font-black text-white">
+          {badge}
+        </span>
+      ) : null}
+    </button>
+  )
+}

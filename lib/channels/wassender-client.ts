@@ -184,6 +184,84 @@ export async function getWassenderGroupMetadata(groupJid: string): Promise<Wasse
   }
 }
 
+export type WassenderContactInfo = {
+  id: string
+  name: string
+  notify?: string
+  verifiedName?: string
+  imgUrl?: string
+  /** WhatsApp about / status text when available. */
+  status?: string
+}
+
+/** Lookup a contact by E.164 phone or JID — includes about/status when Wasender has it. */
+export async function getWassenderContactInfo(
+  contactPhoneOrJid: string,
+): Promise<WassenderContactInfo | null> {
+  const handle = contactPhoneOrJid
+    .replace(/@s\.whatsapp\.net$/i, '')
+    .replace(/@c\.us$/i, '')
+    .replace(/@lid$/i, '')
+    .trim()
+  if (!handle) return null
+  try {
+    const body = await wassenderFetch(`/contacts/${encodeURIComponent(handle)}`)
+    const data = unwrapData(body)
+    if (!isRecord(data)) return null
+    const id =
+      (typeof data.id === 'string' && data.id) ||
+      (typeof data.jid === 'string' && data.jid) ||
+      handle
+    const name =
+      (typeof data.name === 'string' && data.name) ||
+      (typeof data.notify === 'string' && data.notify) ||
+      (typeof data.verifiedName === 'string' && data.verifiedName) ||
+      handle
+    return {
+      id,
+      name,
+      ...(typeof data.notify === 'string' && data.notify ? { notify: data.notify } : {}),
+      ...(typeof data.verifiedName === 'string' && data.verifiedName
+        ? { verifiedName: data.verifiedName }
+        : {}),
+      ...(typeof data.imgUrl === 'string' && data.imgUrl ? { imgUrl: data.imgUrl } : {}),
+      ...(typeof data.status === 'string' && data.status ? { status: data.status } : {}),
+    }
+  } catch (error) {
+    logger.warn('wassender.contact', 'contact lookup failed', {
+      handle,
+      error: error instanceof Error ? error.message : 'unknown',
+    })
+    return null
+  }
+}
+
+/** Profile picture URL for a contact (Wasender CDN). */
+export async function getWassenderContactPicture(
+  contactPhoneOrJid: string,
+): Promise<string | null> {
+  const handle = contactPhoneOrJid
+    .replace(/@s\.whatsapp\.net$/i, '')
+    .replace(/@c\.us$/i, '')
+    .replace(/@lid$/i, '')
+    .trim()
+  if (!handle) return null
+  try {
+    const body = await wassenderFetch(`/contacts/${encodeURIComponent(handle)}/picture`)
+    const data = unwrapData(body)
+    if (!isRecord(data)) return null
+    if (typeof data.imgUrl === 'string' && data.imgUrl.startsWith('http')) return data.imgUrl
+    if (typeof data.url === 'string' && data.url.startsWith('http')) return data.url
+    return null
+  } catch (error) {
+    logger.debug('wassender.contact', 'picture lookup failed', {
+      handle,
+      error: error instanceof Error ? error.message : 'unknown',
+    })
+    return null
+  }
+}
+
 export async function getWassenderGroupParticipants(
   groupJid: string,
 ): Promise<Array<{ id: string; jid?: string; admin?: string; isAdmin: boolean }>> {

@@ -1,10 +1,12 @@
 'use client'
 
-import { use } from 'react'
+import { use, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Radio, Users } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import useSWR from 'swr'
 import { ListenerAgentChat } from '@/components/agent/listener-agent-chat'
+import { ListenerHeaderActions } from '@/components/listen/listener-header-actions'
+import { ListenerRadarPanel, type RadarTargeting } from '@/components/listen/listener-radar-panel'
 import { Shell } from '@/components/signalroom/shell'
 import { WhatsAppIcon, TelegramIcon } from '@/components/signalroom/channel-icons'
 import { readApiEnvelope } from '@/lib/http/envelope'
@@ -17,23 +19,30 @@ type ListenerPayload = {
     channel: 'whatsapp' | 'telegram'
     groupName?: string
     status: string
+    targetingScopeId?: string
   }
+  workspace: { id: string }
   members: Array<{
     id: string
     name: string
+    channelUserId?: string
     role?: string
     company: string
     isAdmin?: boolean
+    avatarUrl?: string
+    profileAbout?: string
+    profileSyncedAt?: string
     messagesCount: number
     lastSnippet?: string
     status?: string
+    aiMindCategory?: string
+    aiMindThought?: string
+    reasoning?: string
+    intentScore?: number
+    inboxLeadId?: string
   }>
-  targeting: {
-    offer?: string
-    customerProblem?: string
-    geography: { selected: string[] }
-    decisionMakers: { selected: string[] }
-  } | null
+  targeting: RadarTargeting
+  projectTargeting: RadarTargeting
 }
 
 function messageCountLabel(count: number): string {
@@ -52,11 +61,27 @@ async function fetchListener(url: string): Promise<ListenerPayload | null> {
 
 export default function ListenerPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params)
-  const { data, isLoading, error } = useSWR(`/api/listeners/by-slug/${slug}`, fetchListener)
+  const [radarExpanded, setRadarExpanded] = useState(false)
+  const { data, isLoading, error, mutate } = useSWR(`/api/listeners/by-slug/${slug}`, fetchListener, {
+    refreshInterval: (latest) => {
+      const members = latest?.members ?? []
+      // Poll only while enrichment is still in flight (no sync stamp yet).
+      const waiting = members.some((member) => !member.avatarUrl && !member.profileSyncedAt)
+      return waiting ? 12_000 : 0
+    },
+  })
+
+  // Only a listener-owned scope may be saved from the brief; never the project default.
+  const targetingScopeId =
+    data?.listener.targetingScopeId ??
+    (data?.targeting && !data.targeting.isDefault ? data.targeting.id : undefined)
+
+  const totalMessages =
+    data?.members.reduce((sum, member) => sum + (member.messagesCount ?? 0), 0) ?? 0
 
   return (
     <Shell>
-      <div className="flex h-full min-h-0 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <header className="shrink-0 border-b border-[var(--border)] px-6 py-4 dark:border-[#222226]">
           <Link
             href="/dashboard"
@@ -80,118 +105,82 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
               </Link>
             </div>
           ) : (
-            <div className="mt-2 flex items-start gap-3">
-              {data.listener.channel === 'telegram' ? (
-                <TelegramIcon className="mt-1 size-5" />
-              ) : (
-                <WhatsAppIcon className="mt-1 size-5" />
-              )}
-              <div>
-                <h1 className="text-xl font-black tracking-tight">{data.listener.name}</h1>
-                <p className="mt-1 text-xs text-[var(--muted)]">
-                  {data.listener.groupName ?? data.listener.channel} · {data.listener.status}
-                  {data.members.length > 0
-                    ? ` · ${data.members.length} members · ${messageCountLabel(
-                        data.members.reduce((sum, member) => sum + (member.messagesCount ?? 0), 0),
-                      )}`
-                    : ''}
-                </p>
+            <div className="mt-2 flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-start gap-3">
+                {data.listener.channel === 'telegram' ? (
+                  <TelegramIcon className="mt-1 size-5 shrink-0" />
+                ) : (
+                  <WhatsAppIcon className="mt-1 size-5 shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <h1 className="text-xl font-black tracking-tight">{data.listener.name}</h1>
+                  <p className="mt-1 text-xs text-[var(--muted)]">
+                    {data.listener.groupName ?? data.listener.channel} · {data.listener.status}
+                    {data.members.length > 0
+                      ? ` · ${data.members.length} members · ${messageCountLabel(totalMessages)}`
+                      : ''}
+                  </p>
+                </div>
               </div>
+              <ListenerHeaderActions
+                listenerId={data.listener.id}
+                listenerName={data.listener.name}
+                status={data.listener.status}
+                onStatusChange={(status) => {
+                  void mutate(
+                    (current) =>
+                      current
+                        ? {
+                            ...current,
+                            listener: { ...current.listener, status },
+                          }
+                        : current,
+                    { revalidate: true },
+                  )
+                }}
+              />
             </div>
           )}
         </header>
 
         {data ? (
-          <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(300px,1.1fr)_minmax(280px,0.9fr)]">
-            <div className="min-h-0 border-b border-[var(--border)] lg:border-b-0 lg:border-r dark:border-[#222226]">
-              <ListenerAgentChat listenerId={data.listener.id} />
-            </div>
-
-            <div className="min-h-0 space-y-5 overflow-y-auto px-5 py-5">
-              <section className="space-y-2">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <Users size={14} />
-                    <h2 className="text-sm font-black">Group members</h2>
-                  </div>
-                  {data.members.length > 0 ? (
-                    <p className="text-[11px] text-[var(--muted)]">
-                      {data.members.length} members ·{' '}
-                      {messageCountLabel(
-                        data.members.reduce((sum, member) => sum + (member.messagesCount ?? 0), 0),
-                      )}
-                    </p>
-                  ) : null}
-                </div>
-                {data.members.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[var(--border)] px-4 py-8 text-center">
-                    <Radio size={16} className="mx-auto text-[var(--muted)]" />
-                    <p className="mt-2 text-xs font-black">No members synced yet</p>
-                    <p className="mt-1 text-[11px] text-[var(--muted)]">
-                      Roster fills from the channel connection and live group traffic.
-                    </p>
-                  </div>
-                ) : (
-                  <ul className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-white dark:divide-[#222226] dark:border-[#222226] dark:bg-[#161619]">
-                    {[...data.members]
-                      .sort((a, b) => (b.messagesCount ?? 0) - (a.messagesCount ?? 0))
-                      .map((member) => (
-                        <li key={member.id} className="flex items-start justify-between gap-3 px-4 py-3">
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-black">{member.name}</p>
-                            <p className="text-[11px] text-[var(--muted)]">
-                              {[
-                                member.isAdmin ? 'Admin' : null,
-                                member.role,
-                                member.company,
-                              ]
-                                .filter(Boolean)
-                                .join(' · ') || 'Member'}
-                            </p>
-                            {member.lastSnippet ? (
-                              <p className="mt-1 truncate text-[11px] text-[var(--muted)]">
-                                {member.lastSnippet}
-                              </p>
-                            ) : null}
-                          </div>
-                          <p className="shrink-0 text-[11px] font-semibold tabular-nums text-[var(--muted)]">
-                            {messageCountLabel(member.messagesCount ?? 0)}
-                          </p>
-                        </li>
-                      ))}
-                  </ul>
-                )}
-              </section>
-
-              {data.targeting ? (
-                <section className="rounded-2xl border border-[var(--border)] bg-white p-4 dark:border-[#222226] dark:bg-[#161619]">
-                  <h2 className="text-sm font-black">Targeting snapshot</h2>
-                  {data.targeting.offer ? (
-                    <p className="mt-2 text-xs">
-                      <span className="font-bold">Offer: </span>
-                      {data.targeting.offer}
-                    </p>
-                  ) : null}
-                  {data.targeting.customerProblem ? (
-                    <p className="mt-1 text-xs">
-                      <span className="font-bold">Problem: </span>
-                      {data.targeting.customerProblem}
-                    </p>
-                  ) : null}
-                  <p className="mt-2 text-[11px] text-[var(--muted)]">
-                    Geo: {data.targeting.geography.selected.join(', ') || '—'} · Roles:{' '}
-                    {data.targeting.decisionMakers.selected.join(', ') || '—'}
-                  </p>
-                  <Link
-                    href="/targeting"
-                    className="mt-3 inline-block text-[11px] font-bold underline-offset-2 hover:underline"
-                  >
-                    Edit targeting
-                  </Link>
-                </section>
+          <div
+            className={
+              radarExpanded
+                ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
+                : 'flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain lg:grid lg:grid-cols-[minmax(320px,1.15fr)_minmax(340px,0.95fr)] lg:overflow-hidden'
+            }
+          >
+            {!radarExpanded ? (
+              <div className="flex min-h-[55vh] min-w-0 flex-col overflow-hidden border-b border-[var(--border)] lg:min-h-0 lg:border-r lg:border-b-0 dark:border-[#222226]">
+                <ListenerAgentChat listenerId={data.listener.id} />
+              </div>
+            ) : null}
+            <div
+              className={
+                radarExpanded
+                  ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
+                  : 'flex min-h-[55vh] min-w-0 flex-col overflow-hidden lg:min-h-0'
+              }
+            >
+              <ListenerRadarPanel
+                channel={data.listener.channel}
+                listenerName={data.listener.name}
+                members={data.members.map((member) => ({
+                  ...member,
+                  channelUserId: member.channelUserId ?? member.name,
+                }))}
+                targeting={data.targeting}
+                projectTargeting={data.projectTargeting ?? data.targeting}
+                targetingScopeId={targetingScopeId}
+                workspaceId={data.workspace.id}
+                expanded={radarExpanded}
+                onExpandedChange={setRadarExpanded}
+                onTargetingSaved={() => void mutate()}
+              />
+              {error ? (
+                <p className="shrink-0 px-5 pb-3 text-xs text-red-600">Could not refresh listener.</p>
               ) : null}
-
-              {error ? <p className="text-xs text-red-600">Could not refresh listener.</p> : null}
             </div>
           </div>
         ) : null}

@@ -1,5 +1,9 @@
 import { requireUserId } from '@/lib/auth/session'
 import { AppError, errorResponse, ok } from '@/lib/errors'
+import {
+  hydrateTargetingScopes,
+  targetingNeedsPersist,
+} from '@/lib/listeners/hydrate-targeting'
 import { listTargetingScopes, saveTargetingScope } from '@/lib/repos'
 import { targetingScopeSchema } from '@/lib/schemas'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
@@ -8,8 +12,20 @@ export async function GET(): Promise<Response> {
   try {
     const userId = await requireUserId()
     const workspace = await requireCurrentWorkspace(userId)
-    const scopes = await listTargetingScopes(workspace.id)
-    return ok({ workspace, scopes })
+    const stored = await listTargetingScopes(workspace.id)
+    const scopes = hydrateTargetingScopes(workspace.id, workspace.docs, stored)
+
+    // Persist fills from docs so Hub + listeners stay in sync without a manual Save.
+    await Promise.all(
+      scopes.map(async (scope) => {
+        const previous = stored.find((item) => item.id === scope.id) ?? null
+        if (targetingNeedsPersist(previous, scope)) {
+          await saveTargetingScope(scope)
+        }
+      }),
+    )
+
+    return ok({ workspace: { id: workspace.id, name: workspace.name }, scopes })
   } catch (error) {
     return errorResponse(error)
   }

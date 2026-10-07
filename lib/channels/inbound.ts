@@ -1,3 +1,8 @@
+import {
+  enrichLeadProfile,
+  enrichMemberProfile,
+  needsProfileRefresh,
+} from '@/lib/channels/contact-profile'
 import { createId } from '@/lib/ids'
 import { getKv } from '@/lib/kv'
 import { logger } from '@/lib/logger'
@@ -22,27 +27,61 @@ type IngestResult = {
   accepted: boolean
   duplicate?: boolean
   ignored?: boolean
+  reason?: string
 }
 
 export async function ingestWebhookEvent(
   channel: 'whatsapp' | 'telegram',
   event: ParsedWebhookEvent,
 ): Promise<IngestResult> {
+  logger.info('webhook.ingest', 'event received', {
+    channel,
+    kind: event.kind,
+    externalId:
+      event.kind === 'inbound'
+        ? event.message.externalId
+        : event.kind === 'deleted' || event.kind === 'sent' || event.kind === 'receipt'
+          ? event.externalId
+          : undefined,
+    groupId: event.kind === 'inbound' ? event.message.groupId : undefined,
+    isDirect: event.kind === 'inbound' ? event.message.isDirect : undefined,
+  })
+
   if (event.kind === 'inbound') {
     return ingestInboundMessage(channel, event.message)
   }
   if (event.kind === 'deleted') {
     const marked = await markDeleted(channel, event.externalId)
-    return { accepted: marked, ignored: !marked }
+    logger.info('webhook.ingest', marked ? 'deleted message marked' : 'drop — delete with no anchor', {
+      channel,
+      externalId: event.externalId,
+      accepted: marked,
+    })
+    return { accepted: marked, ignored: !marked, reason: marked ? 'deleted_marked' : 'delete_no_anchor' }
   }
   if (event.kind === 'receipt' || event.kind === 'sent') {
     // Phone-sent WhatsApp messages arrive here too — only update if we already
     // anchored the id when SignalRoom sent it. Never open a DM thread from this.
     const status: DeliveryStatus = event.kind === 'sent' ? 'sent' : event.status
     const updated = await markDelivery(channel, event.externalId, status)
-    return { accepted: updated, ignored: !updated }
+    logger.info(
+      'webhook.ingest',
+      updated ? `${event.kind} status applied` : `drop — ${event.kind} with no system anchor`,
+      {
+        channel,
+        externalId: event.externalId,
+        status,
+        accepted: updated,
+      },
+    )
+    return {
+      accepted: updated,
+      ignored: !updated,
+      reason: updated ? `${event.kind}_applied` : `${event.kind}_no_anchor`,
+    }
   }
-  return { accepted: false, ignored: true }
+  logger.info('webhook.ingest', 'drop — unknown event kind', { channel })
+  return { accepted: false, ignored: true, reason: 'unknown_kind' }
 }
 
 /**
@@ -63,27 +102,45 @@ export async function ingestInboundMessage(
     logger.info('webhook.inbound', 'drop — no active listener for group', {
       channel,
       groupId: message.groupId,
+      externalId: message.externalId,
+      senderId: jidToHandle(message.senderId),
+      reason: 'no_active_listener',
     })
-    return { accepted: false, ignored: true }
+    return { accepted: false, ignored: true, reason: 'no_active_listener' }
   }
 
   if (!(await claimMessage(channel, message.externalId))) {
-    return { accepted: false, duplicate: true }
+    logger.info('webhook.inbound', 'drop — duplicate external id', {
+      channel,
+      groupId: message.groupId,
+      externalId: message.externalId,
+      listenerIds: listeners.map((listener) => listener.id),
+      reason: 'duplicate',
+    })
+    return { accepted: false, duplicate: true, reason: 'duplicate' }
   }
 
+  const storedUnder: Array<{ listenerId: string; slug: string; memberId: string }> = []
   let anchored = false
   for (const listener of listeners) {
     const memberId = await upsertGroupMember(listener, message)
+    storedUnder.push({ listenerId: listener.id, slug: listener.slug, memberId })
     if (!anchored) {
       await rememberAnchor(channel, message.externalId, { kind: 'member', id: memberId })
       anchored = true
     }
   }
   logger.info('webhook.inbound', 'stored group message', {
-    listenerIds: listeners.map((listener) => listener.id),
+    channel,
     groupId: message.groupId,
+    externalId: message.externalId,
+    senderId: jidToHandle(message.senderId),
+    textPreview: message.text.slice(0, 80),
+    listenerCount: listeners.length,
+    storedUnder,
+    reason: 'stored_group',
   })
-  return { accepted: true, duplicate: false }
+  return { accepted: true, duplicate: false, reason: 'stored_group' }
 }
 
 async function upsertGroupMember(listener: Listener, message: ParsedInboundMessage): Promise<string> {
@@ -113,6 +170,13 @@ async function upsertGroupMember(listener: Listener, message: ParsedInboundMessa
         : {}),
     }
     await saveMember(next)
+    logger.debug('webhook.inbound', 'updated existing member', {
+      listenerId: listener.id,
+      slug: listener.slug,
+      memberId: existing.id,
+      messagesCount: next.messagesCount,
+      blockedAdmin,
+    })
     if (existing.inboxLeadId && !blockedAdmin) {
       await appendLeadMessage(existing.inboxLeadId, {
         id: message.externalId,
@@ -120,6 +184,9 @@ async function upsertGroupMember(listener: Listener, message: ParsedInboundMessa
         text: message.text,
         time: message.sentAt,
       })
+    }
+    if (needsProfileRefresh(next)) {
+      void enrichMemberProfile(next, listener.channel).catch(() => undefined)
     }
     return existing.id
   }
@@ -140,6 +207,13 @@ async function upsertGroupMember(listener: Listener, message: ParsedInboundMessa
     messages: [inbound],
   }
   await saveMember(created)
+  void enrichMemberProfile(created, listener.channel).catch(() => undefined)
+  logger.debug('webhook.inbound', 'created member from first message', {
+    listenerId: listener.id,
+    slug: listener.slug,
+    memberId: created.id,
+    senderId: jidToHandle(message.senderId),
+  })
   return created.id
 }
 
@@ -154,12 +228,22 @@ async function ingestDirectReply(
     logger.info('webhook.inbound', 'drop — personal message not initiated by SignalRoom', {
       channel,
       senderId: handle,
+      externalId: message.externalId,
+      reason: 'dm_not_system_initiated',
     })
-    return { accepted: false, ignored: true }
+    return { accepted: false, ignored: true, reason: 'dm_not_system_initiated' }
   }
 
   if (!(await claimMessage(channel, message.externalId))) {
-    return { accepted: false, duplicate: true }
+    logger.info('webhook.inbound', 'drop — duplicate DM external id', {
+      channel,
+      senderId: handle,
+      externalId: message.externalId,
+      leadId: lead.id,
+      listenerId: lead.listenerId,
+      reason: 'duplicate',
+    })
+    return { accepted: false, duplicate: true, reason: 'duplicate' }
   }
 
   await appendLeadMessage(lead.id, {
@@ -169,7 +253,19 @@ async function ingestDirectReply(
     time: message.sentAt,
   })
   await rememberAnchor(channel, message.externalId, { kind: 'lead', id: lead.id })
-  return { accepted: true, duplicate: false }
+  if (needsProfileRefresh(lead)) {
+    void enrichLeadProfile(lead).catch(() => undefined)
+  }
+  logger.info('webhook.inbound', 'stored personal reply under system-initiated lead', {
+    channel,
+    senderId: handle,
+    externalId: message.externalId,
+    leadId: lead.id,
+    listenerId: lead.listenerId,
+    textPreview: message.text.slice(0, 80),
+    reason: 'stored_dm',
+  })
+  return { accepted: true, duplicate: false, reason: 'stored_dm' }
 }
 
 async function claimMessage(channel: 'whatsapp' | 'telegram', externalId: string): Promise<boolean> {

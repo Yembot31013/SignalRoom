@@ -7,6 +7,11 @@ export type ToolDeed = {
 }
 
 const DEED_COPY: Record<string, { running: string; done: string; error: string }> = {
+  listListenerPulse: {
+    running: 'Checking roster & messages…',
+    done: 'Checked roster pulse',
+    error: 'Pulse check failed',
+  },
   searchProjectDocs: {
     running: 'Checking project docs…',
     done: 'Checked project docs',
@@ -16,6 +21,11 @@ const DEED_COPY: Record<string, { running: string; done: string; error: string }
     running: 'Reading group info…',
     done: 'Loaded group info',
     error: 'Group info unavailable',
+  },
+  getMemberProfile: {
+    running: 'Loading member profile…',
+    done: 'Loaded member profile',
+    error: 'Profile unavailable',
   },
   draftOutreach: {
     running: 'Drafting 1:1 outreach…',

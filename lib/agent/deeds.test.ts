@@ -13,4 +13,14 @@ describe('tool deeds', () => {
     expect(deed.phase).toBe('running')
     expect(deed.label).toMatch(/group/i)
   })
+
+  it('maps getMemberProfile deed copy', () => {
+    const deed = toolDeedFor({
+      toolName: 'getMemberProfile',
+      state: 'output-available',
+      input: { reason: 'who is Ada?', handle: '234801' },
+    })
+    expect(deed.phase).toBe('done')
+    expect(deed.label).toMatch(/profile/i)
+  })
 })

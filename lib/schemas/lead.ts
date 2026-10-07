@@ -46,6 +46,10 @@ export const leadSchema = z.object({
   phone: z.string(),
   handle: z.string(),
   email: z.string().optional(),
+  /** Profile photo URL mirrored from channel contact lookup. */
+  avatarUrl: z.string().optional(),
+  profileAbout: z.string().optional(),
+  profileSyncedAt: isoDateSchema.optional(),
   inboxStatus: inboxFilterTabSchema,
   threadLabel: threadLabelSchema,
   flaggedAsHot: z.boolean(),

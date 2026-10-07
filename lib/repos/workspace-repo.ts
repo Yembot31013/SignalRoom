@@ -4,7 +4,7 @@ import { getKv } from '@/lib/kv'
 import { nowIso, slugify, workspaceSchema, type Workspace } from '@/lib/schemas'
 import { keys } from './keys'
 import { parseStored } from './parse'
-import { getListener } from './listener-repo'
+import { deleteListener } from './listener-repo'
 import { listConnections } from './connection-repo'
 
 export async function getWorkspace(id: string): Promise<Workspace | null> {
@@ -70,17 +70,7 @@ export async function deleteWorkspace(userId: string, workspaceId: string): Prom
   const kv = getKv()
   const listenerIds = await kv.smembers(keys.workspaceListeners(workspaceId))
   for (const listenerId of listenerIds) {
-    const listener = await getListener(listenerId)
-    if (listener) {
-      await kv.del(keys.listenerBySlug(workspaceId, listener.slug))
-    }
-    const memberIds = await kv.smembers(keys.listenerMembers(listenerId))
-    for (const memberId of memberIds) {
-      await kv.del(keys.member(memberId))
-    }
-    await kv.del(keys.listenerMembers(listenerId))
-    await kv.del(keys.listenerConversation(listenerId))
-    await kv.del(keys.listener(listenerId))
+    await deleteListener(listenerId)
   }
   const leadIds = await kv.smembers(keys.workspaceLeads(workspaceId))
   for (const leadId of leadIds) {

@@ -10,6 +10,7 @@ import {
 import { after } from 'next/server'
 import { requireUserId } from '@/lib/auth/session'
 import { hasAnyAiKey, resolveLanguageModel } from '@/lib/ai/provider'
+import { buildListenerKickoffMessage } from '@/lib/agent/kickoff'
 import { buildListenerInstructions } from '@/lib/agent/prompt'
 import { createSdkTools } from '@/lib/agent/sdk-tools'
 import { errorResponse } from '@/lib/errors'
@@ -35,12 +36,44 @@ export async function GET(
   try {
     await requireUserId()
     const { id } = await context.params
-    await requireListener(id)
+    const listener = await requireListener(id)
     const conversation = await getConversation(id)
+    const rawMessages = Array.isArray(conversation?.messages) ? conversation.messages : []
+    const targeting = listener.targetingScopeId
+      ? await getTargetingScope(listener.targetingScopeId)
+      : null
+    // Legacy seeds stored kickoff as assistant — rebuild as a short operator (user) brief.
+    const messages = rawMessages.map((message) => {
+      if (
+        message &&
+        typeof message === 'object' &&
+        'id' in message &&
+        'role' in message &&
+        typeof message.id === 'string' &&
+        message.id.startsWith('kickoff_') &&
+        message.role === 'assistant'
+      ) {
+        return buildListenerKickoffMessage({ listener, targeting })
+      }
+      return message
+    })
+    if (
+      conversation &&
+      messages.length > 0 &&
+      JSON.stringify(messages) !== JSON.stringify(rawMessages)
+    ) {
+      await saveConversation({
+        ...conversation,
+        workspaceId: listener.workspaceId,
+        listenerId: listener.id,
+        messages,
+        updatedAt: nowIso(),
+      })
+    }
     return Response.json({
       success: true,
       data: {
-        messages: Array.isArray(conversation?.messages) ? conversation.messages : [],
+        messages,
         activeStreamId: conversation?.activeStreamId ?? null,
       },
       error: null,

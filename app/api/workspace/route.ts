@@ -1,5 +1,7 @@
+import { after } from 'next/server'
 import { z } from 'zod'
 import { requireUserId } from '@/lib/auth/session'
+import { enrichLeadsMissingAvatars } from '@/lib/channels/contact-profile'
 import { AppError, errorResponse, ok } from '@/lib/errors'
 import {
   deleteWorkspace,
@@ -31,6 +33,9 @@ export async function GET(): Promise<Response> {
       listLeads(workspace.id),
       listTargetingScopes(workspace.id),
     ])
+    after(() => {
+      void enrichLeadsMissingAvatars(leads)
+    })
     return ok({ workspace, workspaces, listeners, leads, targeting })
   } catch (error) {
     return errorResponse(error)
