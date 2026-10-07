@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { requireUserId } from '@/lib/auth/session'
 import { enrichLeadsMissingAvatars } from '@/lib/channels/contact-profile'
 import { AppError, errorResponse, ok } from '@/lib/errors'
+import { countInboxAttention, countQueuedOutbound } from '@/lib/inbox/nav-counts'
 import {
   deleteWorkspace,
   listLeads,
@@ -10,6 +11,7 @@ import {
   listTargetingScopes,
   listWorkspacesForUser,
 } from '@/lib/repos'
+import { listWorkspaceSends } from '@/lib/repos/send-repo'
 import { getCurrentWorkspace, setCurrentWorkspace } from '@/lib/workspace/current'
 
 const switchSchema = z.object({
@@ -26,17 +28,35 @@ export async function GET(): Promise<Response> {
     const workspaces = await listWorkspacesForUser(userId)
     const workspace = await getCurrentWorkspace(userId)
     if (!workspace) {
-      return ok({ workspace: null, workspaces, listeners: [], leads: [], targeting: [] })
+      return ok({
+        workspace: null,
+        workspaces,
+        listeners: [],
+        leads: [],
+        targeting: [],
+        nav: { inboxUnread: 0, queuedOutbound: 0 },
+      })
     }
-    const [listeners, leads, targeting] = await Promise.all([
+    const [listeners, leads, targeting, sends] = await Promise.all([
       listListeners(workspace.id),
       listLeads(workspace.id),
       listTargetingScopes(workspace.id),
+      listWorkspaceSends(workspace.id),
     ])
     after(() => {
       void enrichLeadsMissingAvatars(leads)
     })
-    return ok({ workspace, workspaces, listeners, leads, targeting })
+    return ok({
+      workspace,
+      workspaces,
+      listeners,
+      leads,
+      targeting,
+      nav: {
+        inboxUnread: countInboxAttention(leads),
+        queuedOutbound: countQueuedOutbound(sends),
+      },
+    })
   } catch (error) {
     return errorResponse(error)
   }

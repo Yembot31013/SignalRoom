@@ -1,10 +1,11 @@
 'use client'
 
-import useSWR from 'swr'
+import useSWR, { useSWRConfig } from 'swr'
 import { CalendarClock, Clock3, Loader2, MapPin, RefreshCw } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Shell } from '@/components/signalroom/shell'
 import { classNames } from '@/components/signalroom/ui'
+import { SendEtaChip, SendEtaLine } from '@/components/schedule/send-eta-chip'
 import { EmptyState } from '@/components/ui/empty-state'
 import { readApiEnvelope } from '@/lib/http/envelope'
 import type { ScheduledSend, SendWindow, WorkspaceSchedule } from '@/lib/schemas'
@@ -25,10 +26,26 @@ async function fetchSchedule(): Promise<SchedulePayload | null> {
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 export default function SchedulePage() {
-  const { data, isLoading, error, mutate } = useSWR('workspace-schedule', fetchSchedule)
+  const { mutate: globalMutate } = useSWRConfig()
+  const { data, isLoading, error, mutate } = useSWR('workspace-schedule', fetchSchedule, {
+    refreshInterval: (latest) => {
+      const queued = latest?.queued ?? []
+      // Poll while something is due so the queue can drain after workflow/cron deliver.
+      return queued.some((row) => Date.parse(row.notBefore) <= Date.now()) ? 20_000 : 0
+    },
+    onSuccess: () => {
+      void globalMutate('/api/workspace')
+    },
+  })
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [draftWindows, setDraftWindows] = useState<SendWindow[] | null>(null)
+  const [now, setNow] = useState(() => new Date())
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 30_000)
+    return () => window.clearInterval(id)
+  }, [])
 
   const windows = draftWindows ?? data?.schedule.windows ?? []
   const dirty = Boolean(draftWindows)
@@ -245,16 +262,18 @@ export default function SchedulePage() {
                         className="rounded-xl border border-[var(--border)] bg-white px-3 py-2.5 dark:border-[#222226] dark:bg-[#161619]"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex min-w-0 items-center gap-2">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
                             <p className="font-mono text-[11px] font-bold">{send.to}</p>
                             <span className="rounded-full bg-[#ece5d8] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-[var(--muted)] dark:bg-[#25252d]">
                               {send.purpose === 'follow-up' ? 'Follow-up' : 'First DM'}
                             </span>
+                            <span className="rounded-full bg-[#ece5d8] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-[var(--muted)] dark:bg-[#25252d]">
+                              {send.status}
+                            </span>
                           </div>
-                          <p className="text-[10px] text-[var(--muted)]">
-                            {new Date(send.notBefore).toLocaleString()}
-                          </p>
+                          <SendEtaChip scheduledAt={send.notBefore} now={now} className="shrink-0" />
                         </div>
+                        <SendEtaLine scheduledAt={send.notBefore} now={now} className="mt-1" />
                         <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--muted)]">
                           {send.body}
                         </p>

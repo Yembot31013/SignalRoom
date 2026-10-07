@@ -43,13 +43,23 @@ type WorkspacePayload = {
     status?: string
   }>
   leads: Array<{ id: string }>
+  nav?: {
+    inboxUnread: number
+    queuedOutbound: number
+  }
 }
 
 async function fetchWorkspace(url: string): Promise<WorkspacePayload> {
   const response = await fetch(url)
   const payload: unknown = await response.json()
   if (typeof payload !== 'object' || payload === null || !('data' in payload)) {
-    return { workspace: null, workspaces: [], listeners: [], leads: [] }
+    return {
+      workspace: null,
+      workspaces: [],
+      listeners: [],
+      leads: [],
+      nav: { inboxUnread: 0, queuedOutbound: 0 },
+    }
   }
   const data = payload.data as WorkspacePayload | null
   return {
@@ -57,6 +67,10 @@ async function fetchWorkspace(url: string): Promise<WorkspacePayload> {
     workspaces: data?.workspaces ?? [],
     listeners: data?.listeners ?? [],
     leads: data?.leads ?? [],
+    nav: {
+      inboxUnread: data?.nav?.inboxUnread ?? 0,
+      queuedOutbound: data?.nav?.queuedOutbound ?? 0,
+    },
   }
 }
 
@@ -102,7 +116,8 @@ function ShellNav() {
     source: listener.groupName ?? listener.channel,
     dot: listener.channel === 'telegram' ? 'bg-[#5bc0eb]' : 'bg-[#8bd450]',
   }))
-  const inboxCount = data?.leads?.length ?? 0
+  const inboxUnread = data?.nav?.inboxUnread ?? 0
+  const queuedOutbound = data?.nav?.queuedOutbound ?? 0
 
   const [menuOpen, setMenuOpen] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -391,9 +406,9 @@ function ShellNav() {
                   <Inbox size={15} />
                   <span>Inbox</span>
                 </div>
-                {inboxCount > 0 ? (
+                {inboxUnread > 0 ? (
                   <span className="rounded-full bg-[#f48a5b] px-1.5 py-0.2 text-[9px] font-black text-white">
-                    {inboxCount}
+                    {inboxUnread}
                   </span>
                 ) : null}
               </Link>
@@ -446,14 +461,21 @@ function ShellNav() {
               <Link
                 href="/schedule"
                 className={classNames(
-                  'flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold transition duration-150',
+                  'flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition duration-150',
                   pathname === '/schedule'
                     ? 'bg-[var(--yellow)] text-[var(--ink)] shadow-xs font-black'
                     : 'text-[var(--muted)] dark:text-[#8c8c9a] hover:bg-white dark:hover:bg-[#1a1a20] hover:text-[var(--ink)] dark:hover:text-white',
                 )}
               >
-                <CalendarClock size={15} />
-                <span>Sending schedule</span>
+                <div className="flex items-center gap-2.5">
+                  <CalendarClock size={15} />
+                  <span>Sending schedule</span>
+                </div>
+                {queuedOutbound > 0 ? (
+                  <span className="rounded-full bg-[#0277bd] px-1.5 py-0.2 text-[9px] font-black text-white dark:bg-sky-600">
+                    {queuedOutbound}
+                  </span>
+                ) : null}
               </Link>
             </nav>
           </div>

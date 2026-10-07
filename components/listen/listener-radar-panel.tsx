@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSWRConfig } from 'swr'
 import {
   Check,
   Clock,
@@ -22,6 +23,7 @@ import { WhatsAppIcon, TelegramIcon } from '@/components/signalroom/channel-icon
 import { classNames } from '@/components/signalroom/ui'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ProfileAvatar } from '@/components/ui/profile-avatar'
+import { SendEtaChip, SendEtaLine } from '@/components/schedule/send-eta-chip'
 import { PROFILE_PAGE_SIZE, needsProfileRefresh } from '@/lib/channels/profile-freshness'
 import { displayHandle, memberDisplayName } from '@/lib/channels/display-handle'
 import type { TargetingBriefSource } from '@/lib/listeners/targeting-brief'
@@ -121,6 +123,7 @@ export function ListenerRadarPanel({
   /** Member ids already sent to enrich this session — never re-hit Wasender for them. */
   const attemptedRef = useRef(new Set<string>())
   const enrichInFlightRef = useRef(false)
+  const { mutate: globalMutate } = useSWRConfig()
 
   const stats = useMemo(() => {
     const counts = {
@@ -525,6 +528,7 @@ export function ListenerRadarPanel({
                             throw new Error(envelope?.error ?? 'Bulk schedule failed')
                           }
                           onMindChanged?.()
+                          void globalMutate('/api/workspace')
                         } catch (caught) {
                           setBulkError(
                             caught instanceof Error ? caught.message : 'Bulk schedule failed',
@@ -861,6 +865,13 @@ function MindFeed({
 }) {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [now, setNow] = useState(() => new Date())
+  const { mutate: globalMutate } = useSWRConfig()
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 30_000)
+    return () => window.clearInterval(id)
+  }, [])
 
   async function decide(member: RadarMember, decision: 'approved' | 'skipped') {
     if (!listenerId || busyId) return
@@ -884,6 +895,7 @@ function MindFeed({
         throw new Error(envelope?.error ?? 'Could not update approval')
       }
       onMindChanged?.()
+      void globalMutate('/api/workspace')
     } catch (caught) {
       setActionError(caught instanceof Error ? caught.message : 'Could not update approval')
     } finally {
@@ -957,10 +969,8 @@ function MindFeed({
                       <Check size={9} /> Ready to approve
                     </span>
                   ) : null}
-                  {scheduled && !reached ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#e1f5fe] px-2 py-0.5 text-[9px] font-black text-[#0277bd] dark:bg-sky-950/40 dark:text-sky-300">
-                      <Clock size={9} /> Scheduled
-                    </span>
+                  {scheduled && member.outboundScheduledAt && !reached ? (
+                    <SendEtaChip scheduledAt={member.outboundScheduledAt} now={now} />
                   ) : null}
                   <StatusPill status={member.status ?? 'passive'} />
                 </div>
@@ -992,9 +1002,11 @@ function MindFeed({
                   </p>
                 ) : null}
                 {scheduled && member.outboundScheduledAt && !reached ? (
-                  <p className="mt-2 text-[10px] font-bold text-[#0277bd] dark:text-sky-300">
-                    Queued for {new Date(member.outboundScheduledAt).toLocaleString()}
-                  </p>
+                  <SendEtaLine
+                    scheduledAt={member.outboundScheduledAt}
+                    now={now}
+                    className="mt-2"
+                  />
                 ) : null}
                 {ready && listenerId ? (
                   <div className="mt-3 flex flex-wrap gap-2">

@@ -77,7 +77,7 @@ export async function proposeFromMember(
     flaggedAsHot: member.status === 'high-intent',
     preview: draft.slice(0, 180),
     timestamp: nowIso(),
-    unread: true,
+    unread: false,
     starred: false,
     intentScore: member.intentScore ?? 50,
     dealEstimate: '',

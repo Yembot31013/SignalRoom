@@ -1,16 +1,18 @@
 'use client'
 
-import { Suspense, useMemo, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { Inbox, MessageSquareText, MessagesSquare, SendHorizontal } from 'lucide-react'
-import useSWR from 'swr'
+import useSWR, { useSWRConfig } from 'swr'
 import { Shell } from '@/components/signalroom/shell'
 import { classNames, type InboxFilterTab } from '@/components/signalroom/ui'
 import { ThreadBubble } from '@/components/inbox/thread-bubble'
+import { SendEtaChip } from '@/components/schedule/send-eta-chip'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ProfileAvatar } from '@/components/ui/profile-avatar'
 import { readApiEnvelope } from '@/lib/http/envelope'
+import { formatSendEta } from '@/lib/schedule/format-send-eta'
 
 type LeadRow = {
   id: string
@@ -33,6 +35,7 @@ type LeadRow = {
   timestamp?: string
   currentDraft?: string
   threadLabel?: string
+  unread?: boolean
   autoReply?: {
     scheduledAt: string
     draft: string
@@ -47,27 +50,39 @@ type LeadRow = {
   }>
 }
 
-function formatScheduledAt(iso: string): string {
-  const ms = Date.parse(iso)
-  if (Number.isNaN(ms)) return iso
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(ms))
-}
-
 type InboxPayload = {
   leads: LeadRow[]
+  nav?: {
+    inboxUnread: number
+    queuedOutbound: number
+  }
+}
+
+function useNowTick(intervalMs = 30_000): Date {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), intervalMs)
+    return () => window.clearInterval(id)
+  }, [intervalMs])
+  return now
 }
 
 async function fetchInbox(url: string): Promise<InboxPayload> {
   const response = await fetch(url)
   const envelope = readApiEnvelope(await response.json())
   if (!envelope?.success || !envelope.data || typeof envelope.data !== 'object') {
-    return { leads: [] }
+    return { leads: [], nav: { inboxUnread: 0, queuedOutbound: 0 } }
   }
-  const data = envelope.data as { leads?: LeadRow[] }
-  return { leads: data.leads ?? [] }
+  const data = envelope.data as InboxPayload
+  return {
+    // Keep sibling fields (workspace, listeners, nav) so Shell's shared SWR cache stays intact.
+    ...data,
+    leads: data.leads ?? [],
+    nav: {
+      inboxUnread: data.nav?.inboxUnread ?? 0,
+      queuedOutbound: data.nav?.queuedOutbound ?? 0,
+    },
+  }
 }
 
 function tabEmptyCopy(tab: InboxFilterTab): {
@@ -105,10 +120,26 @@ function InboxContent() {
   const tabParam = searchParams.get('tab')
   const tab: InboxFilterTab =
     tabParam === 'sent' ? 'sent' : tabParam === 'got-reply' ? 'got-reply' : 'needs-reply'
+  const { mutate: globalMutate } = useSWRConfig()
   const { data, isLoading, mutate } = useSWR('/api/workspace', fetchInbox, {
     refreshInterval: (latest) => {
       const rows = latest?.leads ?? []
-      return rows.some((lead) => !lead.avatarUrl && !lead.profileSyncedAt) ? 15_000 : 0
+      if (rows.some((lead) => !lead.avatarUrl && !lead.profileSyncedAt)) return 15_000
+      // Poll while a windowed send is due so the thread flips from queued → delivered.
+      if (
+        rows.some((lead) => {
+          const at = lead.autoReply?.scheduledAt
+          return Boolean(
+            at &&
+              Date.parse(at) <= Date.now() &&
+              (lead.messages ?? []).length === 0 &&
+              (lead.leadApproval ?? 'pending') === 'approved',
+          )
+        })
+      ) {
+        return 20_000
+      }
+      return 0
     },
   })
   const leads = useMemo(() => {
@@ -120,8 +151,43 @@ function InboxContent() {
   const [directionDraft, setDirectionDraft] = useState('')
   const [approveBusy, setApproveBusy] = useState(false)
   const [approveError, setApproveError] = useState<string | null>(null)
+  const now = useNowTick()
+
+  async function selectThread(lead: LeadRow) {
+    setSelectedId(lead.id)
+    setDirectionDraft(lead.outreachDirection ?? '')
+    setApproveError(null)
+    if (!lead.unread || (lead.inboxStatus ?? 'needs-reply') !== 'needs-reply') return
+    const bumpNav = (current: InboxPayload | undefined): InboxPayload | undefined => {
+      if (!current) return current
+      return {
+        ...current,
+        leads: current.leads.map((row) =>
+          row.id === lead.id ? { ...row, unread: false } : row,
+        ),
+        nav: {
+          inboxUnread: Math.max(0, (current.nav?.inboxUnread ?? 1) - 1),
+          queuedOutbound: current.nav?.queuedOutbound ?? 0,
+        },
+      }
+    }
+    await mutate(bumpNav, { revalidate: false })
+    await globalMutate('/api/workspace', bumpNav as never, { revalidate: false })
+    try {
+      await fetch(`/api/leads/${lead.id}/read`, { method: 'POST' })
+      await globalMutate('/api/workspace')
+    } catch {
+      await mutate()
+      await globalMutate('/api/workspace')
+    }
+  }
 
   const pendingApproval = selected && (selected.leadApproval ?? 'pending') === 'pending'
+  const selectedScheduledAt =
+    !pendingApproval && (selected?.messages ?? []).length === 0
+      ? selected?.autoReply?.scheduledAt
+      : undefined
+  const selectedEta = selectedScheduledAt ? formatSendEta(selectedScheduledAt, now) : null
   const listEmpty = tabEmptyCopy(tab)
   const ListEmptyIcon = listEmpty.icon
 
@@ -212,15 +278,18 @@ function InboxContent() {
             <ul>
               {leads.map((lead) => {
                 const active = selected?.id === lead.id
+                const pending = (lead.leadApproval ?? 'pending') === 'pending'
+                const needsAttention =
+                  Boolean(lead.unread) && (lead.inboxStatus ?? 'needs-reply') === 'needs-reply'
+                const scheduledAt =
+                  !pending && (lead.messages ?? []).length === 0
+                    ? lead.autoReply?.scheduledAt
+                    : undefined
                 return (
                   <li key={lead.id}>
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelectedId(lead.id)
-                        setDirectionDraft(lead.outreachDirection ?? '')
-                        setApproveError(null)
-                      }}
+                      onClick={() => void selectThread(lead)}
                       className={classNames(
                         'w-full border-b border-[var(--border)] px-4 py-3 text-left dark:border-[#222226]',
                         active ? 'bg-[#fff8ec] dark:bg-[#1c1c20]' : 'bg-transparent',
@@ -230,18 +299,35 @@ function InboxContent() {
                         <ProfileAvatar name={lead.name} avatarUrl={lead.avatarUrl} size="md" />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
-                            <p className="truncate text-xs font-black">{lead.name}</p>
-                            {(lead.leadApproval ?? 'pending') === 'pending' ? (
+                            <p
+                              className={classNames(
+                                'truncate text-xs',
+                                needsAttention ? 'font-black' : 'font-bold',
+                              )}
+                            >
+                              {needsAttention ? (
+                                <span
+                                  className="mr-1.5 inline-block size-1.5 rounded-full bg-[#f48a5b]"
+                                  aria-label="Unread"
+                                />
+                              ) : null}
+                              {lead.name}
+                            </p>
+                            {pending ? (
                               <span className="shrink-0 rounded-full bg-[var(--yellow)]/30 px-1.5 py-0.5 text-[9px] font-bold">
                                 Approve
                               </span>
+                            ) : scheduledAt ? (
+                              <SendEtaChip scheduledAt={scheduledAt} now={now} className="shrink-0" />
                             ) : null}
                           </div>
                           <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--muted)]">
-                            {lead.outreachDirection ||
-                              lead.preview ||
-                              lead.lastMessage ||
-                              'No messages yet'}
+                            {scheduledAt
+                              ? formatSendEta(scheduledAt, now).label
+                              : lead.outreachDirection ||
+                                lead.preview ||
+                                lead.lastMessage ||
+                                'No messages yet'}
                           </p>
                         </div>
                       </div>
@@ -340,21 +426,26 @@ function InboxContent() {
 
               <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-5">
                 {(selected.messages ?? []).length === 0 ? (
-                  <div className="flex flex-1 items-center justify-center">
+                  <div className="flex flex-1 flex-col items-center justify-center gap-3">
+                    {selectedEta && selectedScheduledAt ? (
+                      <SendEtaChip scheduledAt={selectedScheduledAt} now={now} />
+                    ) : null}
                     <EmptyState
                       icon={<MessageSquareText size={22} strokeWidth={1.75} />}
                       title={
                         pendingApproval
                           ? 'Waiting on approval'
-                          : selected.autoReply?.scheduledAt
-                            ? 'Scheduled — not sent yet'
+                          : selectedEta
+                            ? selectedEta.kind === 'due'
+                              ? 'Sending soon'
+                              : 'Queued for send window'
                             : 'No messages yet'
                       }
                       body={
                         pendingApproval
                           ? 'Approve the lead to queue the first 1:1 into the local send window.'
-                          : selected.autoReply?.scheduledAt
-                            ? `First DM is queued for ${formatScheduledAt(selected.autoReply.scheduledAt)}. It will show here after delivery in-window.`
+                          : selectedEta
+                            ? `${selectedEta.label}. The message appears here after delivery.`
                             : 'Outreach and replies for this thread will show up here.'
                       }
                       hint={
