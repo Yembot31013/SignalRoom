@@ -14,13 +14,13 @@ import {
   Moon,
   Plus,
   SendHorizontal,
-  Sparkles,
   Sun,
   Target,
   Trash2,
 } from 'lucide-react'
 import { UserButton } from '@clerk/nextjs'
 import useSWR from 'swr'
+import { SignalroomMark, SignalroomWordmark } from '@/components/brand/signalroom-mark'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { IconAction } from '@/components/ui/busy-control'
 import { classNames, INBOX_TAB_EVENT, emitInboxTab, hostnameLabel } from './ui'
@@ -257,12 +257,8 @@ function ShellNav() {
     <>
       <aside className="hidden w-[220px] shrink-0 flex-col border-r border-[var(--border)] dark:border-[#222226] bg-[#fff7e8] dark:bg-[#111114] p-3 lg:flex">
         <Link href="/dashboard" className="flex items-center gap-2.5 px-2 pb-3 pt-1">
-          <span className="flex size-8 items-center justify-center rounded-xl bg-[var(--ink)] dark:bg-[#ffc93c] text-[var(--yellow)] dark:text-[#111114] shadow-xs">
-            <Sparkles size={16} />
-          </span>
-          <span className="text-[16px] font-black tracking-tight text-[var(--ink)] dark:text-white">
-            signal<span className="text-[var(--orange)]">room</span>
-          </span>
+          <SignalroomMark className="size-8 shadow-xs" />
+          <SignalroomWordmark />
         </Link>
 
         <div className="relative mb-4" ref={menuRef}>

@@ -1,4 +1,6 @@
+import Link from 'next/link'
 import { SignUp } from '@clerk/nextjs'
+import { SignalroomMark, SignalroomWordmark } from '@/components/brand/signalroom-mark'
 
 export default function SignUpPage() {
   return (
@@ -12,9 +14,10 @@ export default function SignUpPage() {
         className="pointer-events-none absolute -bottom-28 -right-16 h-80 w-80 rounded-full bg-[#5bc0eb] opacity-30 blur-3xl"
       />
       <div className="relative z-10 w-full max-w-md">
-        <p className="mb-6 text-center text-[11px] uppercase tracking-[0.22em] text-[var(--muted)]">
-          Create workspace
-        </p>
+        <Link href="/" className="mb-6 flex flex-col items-center gap-2.5">
+          <SignalroomMark className="size-11 shadow-xs" />
+          <SignalroomWordmark className="text-lg" />
+        </Link>
         <SignUp routing="path" path="/sign-up" signInUrl="/sign-in" forceRedirectUrl="/onboarding" />
       </div>
     </main>

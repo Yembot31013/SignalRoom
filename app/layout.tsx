@@ -5,25 +5,49 @@ import { SwrProvider } from '@/components/providers/swr-provider'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'Signalroom — Lead intelligence workspace',
-  description: 'Monitor conversations, discover hot leads, and turn intent into action.',
-  generator: 'v0.app',
+  title: {
+    default: 'Signalroom — Lead intelligence workspace',
+    template: '%s · Signalroom',
+  },
+  description:
+    'Listen in group chats, approve outreach into local send windows, and turn intent into booked conversations.',
+  applicationName: 'Signalroom',
+  authors: [{ name: 'Signalroom' }],
   icons: {
     icon: [
       {
         url: '/icon-light-32x32.png',
         media: '(prefers-color-scheme: light)',
+        sizes: '32x32',
+        type: 'image/png',
       },
       {
         url: '/icon-dark-32x32.png',
         media: '(prefers-color-scheme: dark)',
+        sizes: '32x32',
+        type: 'image/png',
       },
       {
         url: '/icon.svg',
         type: 'image/svg+xml',
       },
     ],
-    apple: '/apple-icon.png',
+    apple: [{ url: '/apple-icon.png', sizes: '180x180', type: 'image/png' }],
+  },
+  openGraph: {
+    title: 'Signalroom',
+    description:
+      'Lead intelligence workspace — listen, approve, and send outreach in-window.',
+    siteName: 'Signalroom',
+    type: 'website',
+    images: [{ url: '/apple-icon.png', width: 180, height: 180, alt: 'Signalroom' }],
+  },
+  twitter: {
+    card: 'summary',
+    title: 'Signalroom',
+    description:
+      'Lead intelligence workspace — listen, approve, and send outreach in-window.',
+    images: ['/apple-icon.png'],
   },
 }
 
