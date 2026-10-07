@@ -1,5 +1,14 @@
 import { ensureChannelAdapters, getChannelAdapter } from '@/lib/channels'
 import { ingestWebhookEvent } from '@/lib/channels/inbound'
+import {
+  buildWebhookRequestTrace,
+  explainIngestDecision,
+  explainJsonParseDecision,
+  explainParseDecision,
+  explainSignatureDecision,
+  logWassenderRawBody,
+  logWebhookRequestHit,
+} from '@/lib/channels/webhook-trace'
 import { errorResponse, ok } from '@/lib/errors'
 import { logger } from '@/lib/logger'
 import { whatsappWebhookPath } from '@/lib/http/public-origin'
@@ -14,57 +23,85 @@ export async function GET(): Promise<Response> {
 
 export async function POST(request: Request): Promise<Response> {
   const started = Date.now()
+  const requestTrace = buildWebhookRequestTrace(request)
+  logWebhookRequestHit('webhook.whatsapp', requestTrace)
+
   try {
     const raw = await request.text()
+    logWassenderRawBody('webhook.whatsapp', raw)
+
     ensureChannelAdapters()
     const adapter = getChannelAdapter('whatsapp')
+    const hasSignature = Boolean(request.headers.get('x-webhook-signature'))
     const trusted = await adapter.verifyWebhook(request.headers, raw)
+    logger.info('webhook.whatsapp', explainSignatureDecision(trusted, hasSignature), {
+      trusted,
+      hasSignature,
+    })
     if (!trusted) {
-      logger.warn('webhook.whatsapp', 'reject — invalid signature', {
-        bytes: raw.length,
-        hasSignature: Boolean(request.headers.get('x-webhook-signature')),
-      })
       return Response.json(
         { success: false, data: null, error: 'Invalid webhook signature.', code: 'unauthorized' },
         { status: 401 },
       )
     }
+
     let payload: unknown = null
     try {
       payload = raw ? JSON.parse(raw) : null
+      logger.info('webhook.whatsapp', explainJsonParseDecision(true))
     } catch {
-      logger.warn('webhook.whatsapp', 'reject — invalid JSON', { bytes: raw.length })
+      logger.warn('webhook.whatsapp', explainJsonParseDecision(false), { bytes: raw.length })
       return Response.json(
         { success: false, data: null, error: 'Invalid JSON.', code: 'validation' },
         { status: 400 },
       )
     }
+
     const eventHint =
       payload && typeof payload === 'object' && 'event' in payload
         ? String((payload as { event?: unknown }).event ?? '')
-        : undefined
+        : 'unknown'
+    logger.info(
+      'webhook.whatsapp',
+      `Wasender event field = "${eventHint || 'unknown'}". Classifying payload…`,
+    )
+
     const parsed = await adapter.parseWebhook(payload)
+    const parseDecision = explainParseDecision(payload, parsed)
+    logger.info('webhook.whatsapp', parseDecision.statement, {
+      event: eventHint || 'unknown',
+      reason: parseDecision.reason,
+      parsed: Boolean(parsed),
+    })
+
     if (!parsed) {
-      logger.info('webhook.whatsapp', 'ignored — unhandled or empty event', {
-        event: eventHint || 'unknown',
-        bytes: raw.length,
+      logger.info('webhook.whatsapp', `Finished ignored in ${Date.now() - started}ms.`, {
+        path: requestTrace.path,
+        reason: parseDecision.reason,
         ms: Date.now() - started,
       })
-      return ok({ received: true, ignored: true, reason: 'unhandled_event' })
+      return ok({ received: true, ignored: true, reason: parseDecision.reason })
     }
+
     const result = await ingestWebhookEvent('whatsapp', parsed)
-    logger.info('webhook.whatsapp', 'handled', {
+    logger.info('webhook.whatsapp', explainIngestDecision(result), {
       event: eventHint || parsed.kind,
       kind: parsed.kind,
       accepted: result.accepted,
       duplicate: Boolean(result.duplicate),
       ignored: Boolean(result.ignored),
       reason: result.reason,
+      path: requestTrace.path,
       ms: Date.now() - started,
     })
+    logger.info(
+      'webhook.whatsapp',
+      `Finished ${result.accepted ? 'accepted' : 'not accepted'} in ${Date.now() - started}ms.`,
+    )
     return ok({ received: true, ...result })
   } catch (error) {
-    logger.error('webhook.whatsapp', 'handler failed', {
+    logger.error('webhook.whatsapp', 'Handler FAILED — unexpected error before done.', {
+      path: requestTrace.path,
       error: error instanceof Error ? error.message : 'unknown',
       ms: Date.now() - started,
     })

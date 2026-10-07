@@ -114,14 +114,74 @@ function receiptStatus(
 }
 
 function extractText(data: Record<string, unknown>, message: Record<string, unknown>): string {
-  const direct = stringField(data, 'messageBody', 'body', 'text')
+  const direct = stringField(data, 'messageBody', 'body', 'text', 'caption')
   if (direct) return direct
   const conversation = stringField(message, 'conversation')
   if (conversation) return conversation
   const extended = isRecord(message.extendedTextMessage)
     ? stringField(message.extendedTextMessage, 'text')
     : ''
-  return extended
+  if (extended) return extended
+  for (const nestKey of [
+    'imageMessage',
+    'videoMessage',
+    'documentMessage',
+    'buttonsResponseMessage',
+    'templateButtonReplyMessage',
+    'listResponseMessage',
+  ] as const) {
+    const nested = isRecord(message[nestKey]) ? message[nestKey] : null
+    if (!nested) continue
+    const caption =
+      stringField(nested, 'caption', 'text', 'selectedDisplayText', 'title', 'description') ||
+      (isRecord(nested.singleSelectReply)
+        ? stringField(nested.singleSelectReply, 'selectedRowId')
+        : '')
+    if (caption) return caption
+  }
+  return ''
+}
+
+/** Why parseWassenderWebhook returned null — for webhook logs. */
+export function diagnoseWassenderIgnore(payload: unknown): string {
+  if (!isRecord(payload)) return 'invalid_payload'
+  const event = typeof payload.event === 'string' ? payload.event : ''
+  const data = isRecord(payload.data) ? payload.data : payload
+  const key = isRecord(data.key) ? data.key : {}
+
+  if (
+    event &&
+    !INBOUND_EVENTS.has(event) &&
+    !DELETE_EVENTS.has(event) &&
+    !SENT_EVENTS.has(event) &&
+    !RECEIPT_EVENTS.has(event) &&
+    !event.startsWith('messages')
+  ) {
+    return `unhandled_event:${event || 'unknown'}`
+  }
+
+  if (DELETE_EVENTS.has(event) || data.deleted === true) {
+    return 'delete_missing_id'
+  }
+  if (SENT_EVENTS.has(event)) {
+    return 'sent_missing_id'
+  }
+  if (RECEIPT_EVENTS.has(event)) {
+    return 'receipt_missing_id_or_status'
+  }
+
+  if (data.fromMe === true || key.fromMe === true) return 'from_me'
+  const message = isRecord(data.message) ? data.message : {}
+  if (!extractText(data, message)) {
+    if (isRecord(message.reactionMessage) || isRecord(data.reactionMessage)) return 'reaction_no_text'
+    if (isRecord(message.stickerMessage)) return 'sticker_no_text'
+    if (isRecord(message.audioMessage)) return 'audio_no_text'
+    if (isRecord(message.imageMessage) || isRecord(message.videoMessage)) {
+      return 'media_without_caption'
+    }
+    return 'empty_text'
+  }
+  return 'unparsed'
 }
 
 function timestampToIso(value: unknown): string {

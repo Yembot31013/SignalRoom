@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { parseWassenderWebhook, secretsMatch } from '@/lib/channels/wassender-parse'
+import {
+  diagnoseWassenderIgnore,
+  parseWassenderWebhook,
+  secretsMatch,
+} from '@/lib/channels/wassender-parse'
 
 describe('wassender webhook parse', () => {
   it('reads a group message from flattened payloads', () => {
@@ -85,6 +89,39 @@ describe('wassender webhook parse', () => {
 
   it('ignores status-only events', () => {
     expect(parseWassenderWebhook({ event: 'session.status', data: { status: 'connected' } })).toBeNull()
+  })
+
+  it('reads media captions on group events', () => {
+    const parsed = parseWassenderWebhook({
+      event: 'messages-group.received',
+      data: {
+        id: 'wamid.img',
+        from: '2348012345678',
+        remoteJid: '120363@g.us',
+        message: { imageMessage: { caption: 'Fleet delay again' } },
+      },
+    })
+    expect(parsed?.kind).toBe('inbound')
+    if (parsed?.kind !== 'inbound') return
+    expect(parsed.message.text).toBe('Fleet delay again')
+  })
+
+  it('explains ignore reasons for empty or from-me payloads', () => {
+    expect(
+      diagnoseWassenderIgnore({
+        event: 'messages-group.received',
+        data: { id: '1', fromMe: true, messageBody: 'hi', remoteJid: '120363@g.us' },
+      }),
+    ).toBe('from_me')
+    expect(
+      diagnoseWassenderIgnore({
+        event: 'messages-group.received',
+        data: { id: '2', from: '2348', remoteJid: '120363@g.us', message: { stickerMessage: {} } },
+      }),
+    ).toBe('sticker_no_text')
+    expect(diagnoseWassenderIgnore({ event: 'session.status', data: {} })).toBe(
+      'unhandled_event:session.status',
+    )
   })
 
   it('compares webhook secrets in constant time', () => {
