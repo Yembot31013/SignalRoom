@@ -1,11 +1,20 @@
+import { after } from 'next/server'
 import { requireUserId } from '@/lib/auth/session'
+import { getArchiveActivityStats } from '@/lib/channels/archive-activity'
+import { getMessageArchive } from '@/lib/channels/message-archive'
 import { AppError, errorResponse, ok } from '@/lib/errors'
+import { enqueueArchiveBackfill } from '@/lib/listeners/archive-backfill-queue'
+import { syncListenerChannelRoster } from '@/lib/listeners/sync-channel-roster'
+import { resolveTelegramSyncStatus } from '@/lib/listeners/telegram-sync-status'
 import { listMembers, requireListener } from '@/lib/repos'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
 
 type Params = { params: Promise<{ id: string }> }
 
-/** Roster + mind feed — fetched separately from the listener shell. */
+/** Soft-refresh polls every few seconds — do not re-kick Telegram that often. */
+const AUTO_SYNC_MIN_GAP_MS = 90_000
+
+/** Roster + mind feed — never blocks on Telegram sync/archive backfill. */
 export async function GET(_request: Request, { params }: Params): Promise<Response> {
   try {
     const userId = await requireUserId()
@@ -17,7 +26,86 @@ export async function GET(_request: Request, { params }: Params): Promise<Respon
     }
     const members = await listMembers(listener.id)
     members.sort((a, b) => (b.messagesCount ?? 0) - (a.messagesCount ?? 0))
-    return ok({ members, total: members.length })
+    const sync =
+      listener.channel === 'telegram' ? await resolveTelegramSyncStatus(listener.id) : null
+    // Archive exists for Telegram backfill and WhatsApp live capture alike.
+    const archive = await getMessageArchive(listener.id)
+    const activity = await getArchiveActivityStats(listener.id, {
+      rosterFallback: members.flatMap((member) =>
+        (member.messages ?? [])
+          .filter((row) => row.direction === 'received')
+          .map((row) => ({
+            senderId: member.channelUserId,
+            sentAt: row.time,
+            direction: row.direction,
+          })),
+      ),
+    })
+
+    if (listener.channel === 'telegram' && archive && !archive.backfill.done) {
+      await enqueueArchiveBackfill(listener.id)
+    }
+
+    const syncAgeMs = sync?.updatedAt
+      ? Date.now() - new Date(sync.updatedAt).getTime()
+      : Number.POSITIVE_INFINITY
+    const mayAutoSync =
+      listener.channel === 'telegram' &&
+      !sync?.activelyRunning &&
+      sync?.state !== 'throttled' &&
+      syncAgeMs >= AUTO_SYNC_MIN_GAP_MS &&
+      (members.length === 0 || !archive || !archive.backfill.done)
+
+    // One background pass when due — cron + Sync button own the rest. Soft-refresh alone must not spam.
+    if (mayAutoSync) {
+      after(() => {
+        void syncListenerChannelRoster(listener, {
+          participantLimit: 80,
+        })
+      })
+    }
+
+    // Slim list payload — full message arrays blow the response at 1k+ speakers.
+    const leanMembers = members.map((member) => ({
+      ...member,
+      messages: [] as typeof member.messages,
+    }))
+
+    return ok({
+      members: leanMembers,
+      total: leanMembers.length,
+      groupMemberTotal: archive?.groupMemberTotal ?? null,
+      archive: archive
+        ? {
+            messageCount: archive.messageCount,
+            senderCount: archive.senderCount,
+            backfillDone: archive.backfill.done,
+            chunkCount: archive.chunkCount,
+          }
+        : null,
+      activity: activity
+        ? {
+            timeZone: activity.timeZone,
+            today: activity.today,
+            messagesToday: activity.messagesToday,
+            speakersToday: activity.speakersToday,
+            messagesThisWeek: activity.messagesThisWeek,
+            speakersThisWeek: activity.speakersThisWeek,
+          }
+        : null,
+      sync: sync
+        ? {
+            state: sync.state,
+            updatedAt: sync.updatedAt,
+            /** True only while the Redis lock is held — not “backfill still incomplete”. */
+            activelyRunning: sync.activelyRunning,
+            warning: sync.warning ?? null,
+            redFlag: sync.redFlag === true,
+            participantsUpserted: sync.participantsUpserted ?? 0,
+            messagesIngested: sync.messagesIngested ?? 0,
+          }
+        : null,
+    })
   } catch (error) {
     return errorResponse(error)
   }

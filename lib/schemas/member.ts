@@ -36,6 +36,8 @@ export const groupMemberSchema = z.object({
   company: z.string(),
   role: z.string().optional(),
   isAdmin: z.boolean().optional(),
+  /** Telegram bot / helper account — never a human lead. */
+  isBot: z.boolean().optional(),
   /** WhatsApp/Telegram profile photo URL when available. */
   avatarUrl: z.string().optional(),
   /** WhatsApp about / status text. */

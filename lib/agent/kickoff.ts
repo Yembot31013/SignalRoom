@@ -24,9 +24,10 @@ export function buildListenerKickoffMessage(input: {
     offer ? `Offer focus: ${offer}` : '',
     problem ? `Problem focus: ${problem}` : '',
     '',
-    'Say a short hello as their listener pal, then check live pulse (+ group info if useful) and tell them what’s actually in the room.',
-    'If there are no messages yet, say you’re waiting on webhooks and that a chat export in the composer will help.',
-    'Do not invent activity. Do not paste the full ICP — the Targeting Brief sidebar already has it.',
+    'Say a short hello as their listener pal, then CALL listListenerPulse (+ getGroupInfo if useful) before stating any counts.',
+    'Report only numbers from that tool result (roster vs group size vs archiveMessageCount / today / week). Never invent or reuse guessed counts.',
+    'If archiveMessageCount is 0, say backfill/webhooks may still be catching up and a chat export can help. If it is > 0, never say the archive is empty.',
+    'Do not paste the full ICP — the Targeting Brief sidebar already has it.',
     'Never post in the group. Outreach is 1:1 after lead approval.',
   ].filter((line) => line.length > 0)
 

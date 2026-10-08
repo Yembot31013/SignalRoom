@@ -1,0 +1,125 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import { Calendar, ChevronDown, Clock, Flame, Tag } from 'lucide-react'
+import { classNames } from '@/components/signalroom/ui'
+import { readApiEnvelope } from '@/lib/http/envelope'
+import type { ThreadLabel } from '@/lib/schemas'
+
+const LABELS: ThreadLabel[] = [
+  'Hot',
+  'Reply scheduled',
+  'Demo Booked',
+  'Needs reply',
+  'Got reply',
+  'Out of office',
+  'Not interested',
+  'Sent',
+]
+
+export function ThreadLabelPill({ label }: { label?: string | null }) {
+  if (!label) return null
+  if (label === 'Hot') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#ffe8d9] px-2 py-0.5 text-[9px] font-black text-[#c2410c] dark:bg-[#331c10] dark:text-[#fb923c]">
+        <Flame size={10} /> Hot
+      </span>
+    )
+  }
+  if (label === 'Reply scheduled') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#f1ebff] px-2 py-0.5 text-[9px] font-black text-[#673ab7] dark:bg-[#281a42] dark:text-[#c4b5fd]">
+        <Clock size={10} /> Reply scheduled
+      </span>
+    )
+  }
+  if (label === 'Demo Booked') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#e8f8e8] px-2 py-0.5 text-[9px] font-black text-[#2e7d32] dark:bg-[#122e18] dark:text-[#4ade80]">
+        <Calendar size={10} /> Demo Booked
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-[#f4eee3] px-2 py-0.5 text-[9px] font-black text-[var(--ink)] dark:bg-[#242429] dark:text-zinc-300">
+      <Tag size={10} /> {label}
+    </span>
+  )
+}
+
+export function ThreadLabelMenu({
+  leadId,
+  value,
+  onChanged,
+}: {
+  leadId: string
+  value?: string | null
+  onChanged?: (label: ThreadLabel) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    function onDoc(event: MouseEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => document.removeEventListener('mousedown', onDoc)
+  }, [open])
+
+  async function pick(label: ThreadLabel) {
+    if (busy) return
+    setBusy(true)
+    try {
+      const response = await fetch(`/api/leads/${leadId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ threadLabel: label, ...(label === 'Hot' ? { flaggedAsHot: true } : {}) }),
+      })
+      const envelope = readApiEnvelope(await response.json())
+      if (!response.ok || !envelope?.success) {
+        throw new Error(envelope?.error ?? 'Could not update label.')
+      }
+      onChanged?.(label)
+      setOpen(false)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="relative" ref={rootRef}>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => setOpen((current) => !current)}
+        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-white px-3 py-1.5 text-[11px] font-bold dark:border-[#2a2a30] dark:bg-[#161619]"
+      >
+        <ThreadLabelPill label={value || 'Sent'} />
+        <ChevronDown size={12} className="text-[var(--muted)]" />
+      </button>
+      {open ? (
+        <div className="absolute right-0 z-30 mt-1 w-44 overflow-hidden rounded-xl border border-[var(--border)] bg-white p-1.5 shadow-xl dark:border-[#2a2a30] dark:bg-[#161619]">
+          {LABELS.map((label) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => void pick(label)}
+              className={classNames(
+                'flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold',
+                value === label
+                  ? 'bg-[#fff4c9] text-[var(--ink)] dark:bg-[#282010] dark:text-[#ffc93c]'
+                  : 'hover:bg-[#fffaf0] dark:hover:bg-[#202026]',
+              )}
+            >
+              <span>{label}</span>
+              {value === label ? <span className="text-[10px]">✓</span> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}

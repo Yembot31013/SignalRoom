@@ -44,4 +44,21 @@ export const keys = {
     `listener-group-set:${channel}:${groupId}`,
   rateWindow: (scope: string, bucket: string) => `ratelimit:${scope}:${bucket}`,
   crawlJob: (jobId: string) => `crawl:${jobId}`,
+  /** NX lock while Telegram roster/history sync is running. */
+  listenerTelegramSyncLock: (listenerId: string) => `listener:${listenerId}:tg-sync-lock`,
+  /** Last Telegram sync status for UI / agent (idle|running|ok|throttled|error). */
+  listenerTelegramSyncStatus: (listenerId: string) => `listener:${listenerId}:tg-sync-status`,
+  /** JSONL message archive index (blob chunks + backfill cursor). */
+  listenerMessageArchive: (listenerId: string) => `listener:${listenerId}:msg-archive`,
+  archiveChunkBody: (pathname: string) => `archive-chunk:${pathname}`,
+  listenerArchiveSenders: (listenerId: string) => `listener:${listenerId}:archive-senders`,
+  listenerArchiveRecentIds: (listenerId: string) => `listener:${listenerId}:archive-recent-ids`,
+  /** Set of listener ids with unfinished Telegram archive backfill (cron drains). */
+  telegramArchiveBackfillQueue: () => 'queue:telegram:archive-backfill',
+  /** Incoming archive message count for a calendar day (YYYY-MM-DD). */
+  listenerArchiveDayMessages: (listenerId: string, day: string) =>
+    `listener:${listenerId}:archive-day:${day}:messages`,
+  /** Unique senders who posted on a calendar day. */
+  listenerArchiveDaySenders: (listenerId: string, day: string) =>
+    `listener:${listenerId}:archive-day:${day}:senders`,
 } as const

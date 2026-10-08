@@ -16,6 +16,10 @@ function withPersistedConnect(base: ChannelAdapter): ChannelAdapter {
       if (!existing) {
         throw new AppError('not_found', 'No pending channel session')
       }
+      // Let the base adapter gate incomplete Telegram logins (needs code / password).
+      const gated = await base.continueConnect(input)
+      if (gated.needsCode || gated.needsPassword) return gated
+      if (gated.status === 'connected') return gated
       await saveConnection({
         ...existing,
         status: 'connected',

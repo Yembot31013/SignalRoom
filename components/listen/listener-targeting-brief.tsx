@@ -106,6 +106,7 @@ export function ListenerTargetingBrief({
   const [sectionModes, setSectionModes] = useState<SectionModes>(() =>
     deriveSectionModes(toBriefValues(project), toBriefValues(listener)),
   )
+  const [purpose, setPurpose] = useState(() => listener?.purpose?.trim() ?? '')
   const [copied, flashCopied] = useTransientFlag(2000)
   const [saved, flashSaved] = useTransientFlag(2500)
   const [saving, setSaving] = useState(false)
@@ -143,6 +144,7 @@ export function ListenerTargetingBrief({
           project,
           listener,
           custom,
+          purpose,
         })
         const response = await fetch('/api/targeting', {
           method: 'PUT',
@@ -340,14 +342,27 @@ export function ListenerTargetingBrief({
           <span className="font-bold text-[var(--ink)] dark:text-white">🎯 Custom</span> on each input section to
           manage group targeting.
         </p>
-        {listener?.purpose?.trim() ? (
-          <p className="rounded-xl border border-[var(--border)] bg-white px-3 py-2 text-[11px] leading-relaxed dark:border-[#26262b] dark:bg-[#161619]">
-            <span className="font-black text-[var(--muted)]">Purpose · </span>
-            {listener.purpose.trim().length > 220
-              ? `${listener.purpose.trim().slice(0, 220).trim()}…`
-              : listener.purpose.trim()}
+        <div className="rounded-xl border border-[var(--border)] bg-white px-3 py-2.5 dark:border-[#26262b] dark:bg-[#161619]">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="text-[10px] font-black uppercase tracking-wide text-[var(--muted)]">
+              Listener purpose · Custom
+            </span>
+            <span className="rounded-full bg-[#ffebd9] px-2 py-0.5 text-[9px] font-black text-[#c2410c] dark:bg-[#331c10] dark:text-[#fb923c]">
+              Agent uses this
+            </span>
+          </div>
+          <textarea
+            value={purpose}
+            onChange={(event) => setPurpose(event.target.value)}
+            rows={6}
+            placeholder="Who this listener should qualify — and who to ignore — in this group."
+            className="w-full resize-y rounded-lg border border-[var(--border)] bg-[#fbf9f4] px-2.5 py-2 text-[11px] leading-relaxed text-[var(--ink)] outline-none focus:border-[var(--ink)] dark:border-[#2a2a30] dark:bg-[#121215] dark:text-zinc-200 dark:focus:border-zinc-400"
+          />
+          <p className="mt-1.5 text-[10px] leading-relaxed text-[var(--muted)] dark:text-[#8c8c9a]">
+            Project defaults below stay the product story. This purpose narrows qualification for{' '}
+            {listenerName}. Save &amp; Attune to apply.
           </p>
-        ) : null}
+        </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-white p-2.5 shadow-2xs dark:border-[#26262b] dark:bg-[#161619]">
           <div className="flex items-center gap-1.5 text-[10px] font-black">

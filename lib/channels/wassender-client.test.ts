@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { isWassenderConnected, listWassenderGroups } from '@/lib/channels/wassender-client'
+import {
+  isWassenderConnected,
+  listWassenderGroups,
+  toWhatsAppChatJids,
+} from '@/lib/channels/wassender-client'
+
+describe('toWhatsAppChatJids', () => {
+  it('builds both Baileys-style suffixes from a phone handle', () => {
+    expect(toWhatsAppChatJids('+2348012345678')).toEqual([
+      '2348012345678@s.whatsapp.net',
+      '2348012345678@c.us',
+    ])
+  })
+
+  it('returns empty when there are no digits', () => {
+    expect(toWhatsAppChatJids('not-a-number')).toEqual([])
+  })
+})
 
 describe('wassender client helpers', () => {
   it('treats connected as the only live status', () => {

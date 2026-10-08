@@ -23,9 +23,16 @@ function emit(
   }
 }
 
+function debugEnabled(): boolean {
+  return process.env.LOG_DEBUG === '1' || process.env.LOG_LEVEL === 'debug'
+}
+
 export const logger = {
-  debug: (scope: string, message: string, meta?: Record<string, unknown>) =>
-    emit('debug', scope, message, meta),
+  /** High-volume paths (webhook backfill, upserts) — off unless LOG_DEBUG=1. */
+  debug: (scope: string, message: string, meta?: Record<string, unknown>) => {
+    if (!debugEnabled()) return
+    emit('debug', scope, message, meta)
+  },
   info: (scope: string, message: string, meta?: Record<string, unknown>) =>
     emit('info', scope, message, meta),
   warn: (scope: string, message: string, meta?: Record<string, unknown>) =>

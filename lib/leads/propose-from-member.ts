@@ -1,5 +1,5 @@
 import { createId } from '@/lib/ids'
-import { getListener, getMember, saveLead, saveMember } from '@/lib/repos'
+import { getLead, getListener, getMember, saveLead, saveMember } from '@/lib/repos'
 import { nowIso } from '@/lib/schemas'
 
 export type ProposeFromMemberInput = {
@@ -38,6 +38,30 @@ export async function proposeFromMember(
   const reason = input.reason.trim() || 'Operator approved from Mind'
 
   if (member.inboxLeadId) {
+    const existingLead = await getLead(member.inboxLeadId)
+    if (existingLead && existingLead.workspaceId === input.workspaceId) {
+      await saveLead({
+        ...existingLead,
+        name: member.name || existingLead.name,
+        role: member.role ?? existingLead.role,
+        company: member.company || existingLead.company || listener.groupName || listener.name,
+        bio: member.profileAbout ?? existingLead.bio,
+        source: listener.groupName || listener.name,
+        listenerName: listener.name,
+        ...(member.avatarUrl ? { avatarUrl: member.avatarUrl } : {}),
+        ...(member.profileAbout ? { profileAbout: member.profileAbout } : {}),
+        preview: draft.slice(0, 180),
+        timestamp: nowIso(),
+        intentScore: member.intentScore ?? existingLead.intentScore,
+        signalQuote: member.lastSnippet.slice(0, 180) || existingLead.signalQuote,
+        signalContext: reason,
+        reasons: Array.from(new Set([reason, ...existingLead.reasons])).slice(0, 8),
+        currentDraft: draft,
+        outreachDirection,
+        leadApproval:
+          existingLead.leadApproval === 'approved' ? 'approved' : 'pending',
+      })
+    }
     await saveMember({
       ...member,
       proposedDraft: draft,
@@ -56,6 +80,7 @@ export async function proposeFromMember(
 
   const leadId = createId('lead')
   const handle = member.channelUserId
+  const stamped = nowIso()
   await saveLead({
     id: leadId,
     workspaceId: input.workspaceId,
@@ -73,10 +98,10 @@ export async function proposeFromMember(
     ...(member.avatarUrl ? { avatarUrl: member.avatarUrl } : {}),
     ...(member.profileAbout ? { profileAbout: member.profileAbout } : {}),
     inboxStatus: 'needs-reply',
-    threadLabel: 'Needs reply',
+    threadLabel: member.status === 'high-intent' ? 'Hot' : 'Needs reply',
     flaggedAsHot: member.status === 'high-intent',
     preview: draft.slice(0, 180),
-    timestamp: nowIso(),
+    timestamp: stamped,
     unread: false,
     starred: false,
     intentScore: member.intentScore ?? 50,
@@ -88,7 +113,20 @@ export async function proposeFromMember(
     outreachDirection,
     leadApproval: 'pending',
     messages: [],
-    notes: [],
+    notes: [
+      {
+        id: `note_${leadId}_seed`,
+        author: 'Listener',
+        text: [
+          outreachDirection ? `Angle: ${outreachDirection}` : null,
+          reason ? `Why: ${reason}` : null,
+          member.lastSnippet ? `Signal: “${member.lastSnippet.slice(0, 140)}”` : null,
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        time: stamped,
+      },
+    ].filter((note) => note.text.trim().length > 0),
   })
   await saveMember({
     ...member,

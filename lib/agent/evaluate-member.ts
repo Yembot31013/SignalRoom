@@ -41,13 +41,16 @@ export async function evaluateMemberMind(input: {
   if (!listener) {
     return skipped(member.id, 'Listener missing')
   }
-  if (listener.avoidAdmins !== false && member.isAdmin) {
+  if (member.isBot || (listener.avoidAdmins !== false && member.isAdmin)) {
+    const reasoning = member.isBot
+      ? 'Bot / helper account — not a human lead.'
+      : 'Skipped for outreach because avoidAdmins is enabled.'
     const next = await saveMember({
       ...member,
       status: 'excluded',
       aiMindCategory: 'excluded',
       aiMindThought: '',
-      reasoning: 'Skipped for outreach because avoidAdmins is enabled.',
+      reasoning,
       inMind: false,
       needsMindReview: false,
     })
@@ -59,7 +62,7 @@ export async function evaluateMemberMind(input: {
       reasoning: next.reasoning,
       intentScore: 0,
       skipped: true,
-      skipReason: 'admin_excluded',
+      skipReason: member.isBot ? 'bot_excluded' : 'admin_excluded',
     }
   }
   if (!input.force && (member.status === 'reached-out' || member.aiMindCategory === 'already-reached')) {
@@ -111,10 +114,12 @@ export async function evaluateMemberMind(input: {
         ].join('\n'),
         prompt: [
           `Listener: ${listener.name}`,
-          listener.purposePrompt ? `Purpose: ${listener.purposePrompt}` : '',
+          (listener.purposePrompt || targeting?.purpose)
+            ? `Purpose:\n${(listener.purposePrompt || targeting?.purpose || '').trim()}`
+            : '',
           workspace ? `Brief:\n${projectBrief(workspace.docs)}` : '',
           targeting
-            ? `Targeting: offer=${targeting.offer}; problem=${targeting.customerProblem}; pains=${targeting.painTriggers.selected.join(', ')}`
+            ? `Targeting: offer=${targeting.offer}; problem=${targeting.customerProblem}; pains=${targeting.painTriggers.selected.join(', ')}; positive=${(targeting.positiveCriteria ?? []).slice(0, 10).join('; ')}; exclude=${targeting.negativeExclusions.selected.join(', ')}`
             : '',
           targeting?.bookingLink
             ? `Booking link (do NOT put in proposedDraft first DM): ${targeting.bookingLink}`

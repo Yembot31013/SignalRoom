@@ -7,19 +7,26 @@ import { Inbox, MessageSquareText, MessagesSquare, SendHorizontal } from 'lucide
 import useSWR, { useSWRConfig } from 'swr'
 import { Shell } from '@/components/signalroom/shell'
 import { classNames, type InboxFilterTab } from '@/components/signalroom/ui'
+import { LeadInfoPanel } from '@/components/inbox/lead-info-panel'
 import { ThreadBubble } from '@/components/inbox/thread-bubble'
+import { ThreadLabelMenu, ThreadLabelPill } from '@/components/inbox/thread-label-menu'
 import { SendEtaChip } from '@/components/schedule/send-eta-chip'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ProfileAvatar } from '@/components/ui/profile-avatar'
 import { readApiEnvelope } from '@/lib/http/envelope'
 import { formatSendEta } from '@/lib/schedule/format-send-eta'
+import type { ThreadLabel } from '@/lib/schemas'
 
 type LeadRow = {
   id: string
   name: string
+  role?: string
   company?: string
+  bio?: string
   status?: string
   channel?: string
+  phone?: string
+  handle?: string
   avatarUrl?: string
   profileAbout?: string
   profileSyncedAt?: string
@@ -35,7 +42,11 @@ type LeadRow = {
   timestamp?: string
   currentDraft?: string
   threadLabel?: string
+  listenerName?: string
+  source?: string
+  starred?: boolean
   unread?: boolean
+  notes?: Array<{ id: string; author: string; text: string; time: string }>
   autoReply?: {
     scheduledAt: string
     draft: string
@@ -142,10 +153,16 @@ function InboxContent() {
       return 0
     },
   })
+  const [labelFilter, setLabelFilter] = useState<'all' | ThreadLabel>('all')
+  const [detailsOpen, setDetailsOpen] = useState(true)
   const leads = useMemo(() => {
     const rows = data?.leads ?? []
-    return rows.filter((lead) => (lead.inboxStatus ?? 'needs-reply') === tab)
-  }, [data?.leads, tab])
+    return rows.filter((lead) => {
+      if ((lead.inboxStatus ?? 'needs-reply') !== tab) return false
+      if (labelFilter !== 'all' && (lead.threadLabel ?? '') !== labelFilter) return false
+      return true
+    })
+  }, [data?.leads, tab, labelFilter])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const selected = leads.find((lead) => lead.id === selectedId) ?? null
   const [directionDraft, setDirectionDraft] = useState('')
@@ -225,7 +242,7 @@ function InboxContent() {
         <h1 className="mt-1 text-xl font-black tracking-tight">
           {tab === 'sent' ? 'Sent' : tab === 'got-reply' ? 'Got reply' : 'Inbox'}
         </h1>
-        <div className="mt-3 flex gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           {(
             [
               ['needs-reply', 'Needs reply', '/inbox'],
@@ -246,10 +263,45 @@ function InboxContent() {
               {label}
             </Link>
           ))}
+          <label className="ml-auto inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--muted)]">
+            Label
+            <select
+              value={labelFilter}
+              onChange={(event) =>
+                setLabelFilter(event.target.value as 'all' | ThreadLabel)
+              }
+              className="rounded-full border border-[var(--border)] bg-white px-2 py-1 text-[11px] font-bold text-[var(--ink)] dark:border-[#222226] dark:bg-[#161619] dark:text-white"
+            >
+              <option value="all">All</option>
+              {(
+                [
+                  'Hot',
+                  'Reply scheduled',
+                  'Demo Booked',
+                  'Needs reply',
+                  'Got reply',
+                  'Out of office',
+                  'Not interested',
+                  'Sent',
+                ] as ThreadLabel[]
+              ).map((label) => (
+                <option key={label} value={label}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(240px,320px)_1fr]">
+      <div
+        className={classNames(
+          'grid min-h-0 flex-1',
+          detailsOpen && selected
+            ? 'lg:grid-cols-[minmax(240px,300px)_minmax(0,1fr)_minmax(280px,320px)]'
+            : 'lg:grid-cols-[minmax(240px,320px)_1fr]',
+        )}
+      >
         <div className="overflow-y-auto border-b border-[var(--border)] lg:border-b-0 lg:border-r dark:border-[#222226]">
           {isLoading ? (
             <div className="space-y-2 p-4" aria-busy="true" aria-label="Loading conversations">
@@ -329,6 +381,9 @@ function InboxContent() {
                                 lead.lastMessage ||
                                 'No messages yet'}
                           </p>
+                          <div className="mt-1.5">
+                            <ThreadLabelPill label={lead.threadLabel} />
+                          </div>
                         </div>
                       </div>
                     </button>
@@ -344,11 +399,12 @@ function InboxContent() {
             <>
               <div className="flex items-center gap-3 border-b border-[var(--border)] px-5 py-3 dark:border-[#222226]">
                 <ProfileAvatar name={selected.name} avatarUrl={selected.avatarUrl} size="lg" />
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-black">{selected.name}</p>
                   <p className="text-[11px] text-[var(--muted)]">
-                    {[selected.company, selected.channel].filter(Boolean).join(' · ') ||
-                      'WhatsApp thread'}
+                    {[selected.company, selected.channel, selected.listenerName]
+                      .filter(Boolean)
+                      .join(' · ') || 'WhatsApp thread'}
                     {typeof selected.intentScore === 'number'
                       ? ` · score ${selected.intentScore}`
                       : ''}
@@ -359,6 +415,23 @@ function InboxContent() {
                     </p>
                   ) : null}
                 </div>
+                <ThreadLabelMenu
+                  leadId={selected.id}
+                  value={selected.threadLabel}
+                  onChanged={() => void mutate()}
+                />
+                <button
+                  type="button"
+                  onClick={() => setDetailsOpen((open) => !open)}
+                  className={classNames(
+                    'hidden shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-extrabold lg:inline-flex',
+                    detailsOpen
+                      ? 'border-[#e2b72f] bg-[#fff4c9] text-[#7d5600] dark:bg-[#332608] dark:text-[#fcd34d]'
+                      : 'border-[var(--border)] bg-white dark:border-[#2a2a30] dark:bg-[#161619]',
+                  )}
+                >
+                  Lead Info
+                </button>
               </div>
 
               {pendingApproval ? (
@@ -424,9 +497,9 @@ function InboxContent() {
                 </div>
               ) : null}
 
-              <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-5">
+              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 custom-scrollbar sm:px-6">
                 {(selected.messages ?? []).length === 0 ? (
-                  <div className="flex flex-1 flex-col items-center justify-center gap-3">
+                  <div className="flex flex-1 flex-col items-center justify-center gap-3 py-8">
                     {selectedEta && selectedScheduledAt ? (
                       <SendEtaChip scheduledAt={selectedScheduledAt} now={now} />
                     ) : null}
@@ -445,7 +518,7 @@ function InboxContent() {
                         pendingApproval
                           ? 'Approve the lead to queue the first 1:1 into the local send window.'
                           : selectedEta
-                            ? `${selectedEta.label}. The message appears here after delivery.`
+                            ? `${selectedEta.label}. The message appears here after the channel accepts the send.`
                             : 'Outreach and replies for this thread will show up here.'
                       }
                       hint={
@@ -457,7 +530,15 @@ function InboxContent() {
                     />
                   </div>
                 ) : (
-                  <div className="space-y-3">
+                  <div className="mx-auto max-w-[840px] space-y-3.5">
+                    <div className="relative my-2 flex items-center justify-center">
+                      <div className="absolute inset-0 flex items-center">
+                        <div className="w-full border-t border-[var(--border)] dark:border-[#242429]" />
+                      </div>
+                      <span className="relative rounded-full bg-[#f4eee3] px-3 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[var(--muted)] dark:bg-[#1a1a20] dark:text-[#8c8c9a]">
+                        {selected.channel === 'telegram' ? 'Telegram' : 'WhatsApp'} conversation
+                      </span>
+                    </div>
                     {(selected.messages ?? []).map((message) => (
                       <ThreadBubble key={message.id} message={message} />
                     ))}
@@ -480,6 +561,14 @@ function InboxContent() {
             </div>
           )}
         </div>
+
+        {detailsOpen && selected ? (
+          <LeadInfoPanel
+            lead={selected}
+            onClose={() => setDetailsOpen(false)}
+            onUpdated={() => void mutate()}
+          />
+        ) : null}
       </div>
     </div>
   )

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { extractPurposeOverlay } from '@/lib/listeners/purpose-overlay'
 import type { ProjectDocs, TargetingScope } from '@/lib/schemas'
 
 export const specializedTargetingSchema = z.object({
@@ -140,7 +141,8 @@ export function purposeOnlySpecialization(
   purpose: string,
 ): SpecializedTargeting {
   const trimmed = purpose.trim()
-  // Only promote short purposes into chips — long essays belong in `purpose`, not ICP lists.
+  const overlay = extractPurposeOverlay(trimmed)
+  // Short one-liners still become a single chip; long essays contribute extracted bullets.
   const purposeChip =
     trimmed && trimmed.length <= 72 && !trimmed.includes('\n') ? trimmed : undefined
   return {
@@ -150,14 +152,18 @@ export function purposeOnlySpecialization(
     positiveCriteria: [
       ...(project.positiveCriteria ?? []),
       ...(purposeChip ? [purposeChip] : []),
+      ...overlay.positiveCriteria,
     ],
     geography: [...project.geography.selected],
     companySize: [...project.companySize.selected],
     decisionMakers: [...project.decisionMakers.selected],
     painTriggers: [...project.painTriggers.selected],
-    negativeExclusions: [...project.negativeExclusions.selected],
+    negativeExclusions: [
+      ...project.negativeExclusions.selected,
+      ...overlay.negativeExclusions,
+    ],
     notes: trimmed
-      ? `Listener purpose: ${trimmed.slice(0, 240)}. Stay inside project ICP; do not contradict workspace docs.`
+      ? `Listener purpose overlay applied (${overlay.positiveCriteria.length} criteria, ${overlay.negativeExclusions.length} exclusions). Full purpose text is stored on the listener for the agent.`
       : 'Using project defaults as-is.',
   }
 }

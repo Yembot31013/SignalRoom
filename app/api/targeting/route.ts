@@ -4,7 +4,12 @@ import {
   hydrateTargetingScopes,
   targetingNeedsPersist,
 } from '@/lib/listeners/hydrate-targeting'
-import { listTargetingScopes, saveTargetingScope } from '@/lib/repos'
+import {
+  getListener,
+  listTargetingScopes,
+  saveListener,
+  saveTargetingScope,
+} from '@/lib/repos'
 import { targetingScopeSchema } from '@/lib/schemas'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
 
@@ -44,6 +49,17 @@ export async function PUT(request: Request): Promise<Response> {
       throw new AppError('forbidden', 'Scope does not belong to the current workspace')
     }
     const scope = await saveTargetingScope(parsed.data)
+    // Keep listener.purposePrompt in sync — agent instructions read that field.
+    if (scope.listenerId && scope.purpose?.trim()) {
+      const listener = await getListener(scope.listenerId)
+      if (listener && listener.workspaceId === workspace.id) {
+        await saveListener({
+          ...listener,
+          purposePrompt: scope.purpose.trim(),
+          targetingScopeId: scope.id,
+        })
+      }
+    }
     return ok({ scope })
   } catch (error) {
     return errorResponse(error)

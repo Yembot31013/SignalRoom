@@ -55,14 +55,22 @@ export function createDemoAwareAdapter(channel: Channel): ChannelAdapter {
       return {
         connectionId: connection.id,
         status: 'pending' as ConnectionStatus,
+        needsCode: channel === 'telegram',
         hint:
           channel === 'whatsapp'
             ? 'Scan the Wassender QR with the WhatsApp account that should sit in the group.'
-            : 'Enter the login code Telegram sent to your other devices (type: app), then 2FA if asked.',
+            : 'Demo mode: enter any 5+ digit code to continue (no real Telegram SMS).',
       }
     },
-    async continueConnect(_input: ConnectContinueInput) {
-      return { status: 'pending', hint: 'Waiting for confirmation…' }
+    async continueConnect(input: ConnectContinueInput) {
+      if (channel === 'telegram' && !input.code?.trim() && !input.password?.trim()) {
+        return {
+          status: 'pending' as ConnectionStatus,
+          needsCode: true,
+          hint: 'Enter the login code to finish connecting.',
+        }
+      }
+      return { status: 'pending' as ConnectionStatus, hint: 'Waiting for confirmation…' }
     },
     async listGroups() {
       return DEMO_GROUPS[channel]

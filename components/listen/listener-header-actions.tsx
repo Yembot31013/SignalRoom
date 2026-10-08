@@ -2,29 +2,49 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Pause, Play, Trash2 } from 'lucide-react'
+import { Pause, Play, RefreshCw, Trash2 } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { classNames } from '@/components/signalroom/ui'
 import { readApiEnvelope } from '@/lib/http/envelope'
+import { describeSyncButtonLabel } from '@/lib/listeners/start-listener-sync'
 
 export function ListenerHeaderActions({
   listenerId,
   listenerName,
   status,
+  channel,
+  syncState,
+  syncActivelyRunning = false,
+  archiveBackfillDone = null,
   onStatusChange,
+  onSyncStarted,
 }: {
   listenerId: string
   listenerName: string
   status: string
+  channel?: 'whatsapp' | 'telegram'
+  syncState?: string | null
+  /** True only while the server holds the sync lock. */
+  syncActivelyRunning?: boolean
+  archiveBackfillDone?: boolean | null
   onStatusChange?: (status: 'active' | 'paused') => void
+  onSyncStarted?: () => void
 }) {
   const router = useRouter()
-  const [busy, setBusy] = useState<'pause' | 'resume' | 'delete' | null>(null)
+  const [busy, setBusy] = useState<'pause' | 'resume' | 'delete' | 'sync' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   const canToggle = status === 'active' || status === 'paused'
   const isPaused = status === 'paused'
+  const showSync = channel === 'telegram'
+  const syncBusy = busy === 'sync' || syncActivelyRunning
+  const syncLabel = describeSyncButtonLabel({
+    syncState,
+    activelyRunning: syncActivelyRunning,
+    backfillDone: archiveBackfillDone,
+    localBusy: busy === 'sync',
+  })
 
   async function toggleStatus() {
     if (!canToggle || busy) return
@@ -44,6 +64,24 @@ export function ListenerHeaderActions({
       onStatusChange?.(next)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not update listener.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function startSync() {
+    if (!showSync || busy || syncBusy) return
+    setBusy('sync')
+    setError(null)
+    try {
+      const response = await fetch(`/api/listeners/${listenerId}/sync`, { method: 'POST' })
+      const envelope = readApiEnvelope(await response.json())
+      if (!response.ok || !envelope?.success) {
+        throw new Error(envelope?.error ?? 'Could not start sync.')
+      }
+      onSyncStarted?.()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not start sync.')
     } finally {
       setBusy(null)
     }
@@ -72,6 +110,18 @@ export function ListenerHeaderActions({
     <>
       <div className="flex shrink-0 flex-col items-end gap-1.5">
         <div className="flex items-center gap-2">
+          {showSync ? (
+            <button
+              type="button"
+              disabled={busy !== null || syncActivelyRunning}
+              onClick={() => void startSync()}
+              title="Resume archive backfill from the last cursor (never restarts). Spinner = a pass is in-flight right now; cron continues when idle."
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-white px-3 py-1.5 text-[11px] font-bold text-[var(--ink)] transition hover:bg-[#fff8ec] disabled:opacity-50 dark:border-[#222226] dark:bg-[#161619] dark:text-white dark:hover:bg-[#1c1c20]"
+            >
+              <RefreshCw size={12} className={syncBusy ? 'animate-spin' : undefined} />
+              {syncLabel}
+            </button>
+          ) : null}
           {canToggle ? (
             <button
               type="button"

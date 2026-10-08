@@ -75,7 +75,7 @@ export function GroupSearchSelect({
                 {memberCountLabel?.(selected) ??
                   (selected.memberCount > 0
                     ? `${selected.memberCount} members`
-                    : 'Member count loads after select')}
+                    : 'Member count unavailable')}
               </span>
             </>
           ) : (
@@ -122,7 +122,9 @@ export function GroupSearchSelect({
                         </span>
                         <span className="mt-0.5 block truncate text-[11px] text-white/40">
                           {memberCountLabel?.(group) ??
-                            (group.memberCount > 0 ? `${group.memberCount} members` : group.id)}
+                            (group.memberCount > 0
+                              ? `${group.memberCount} members`
+                              : 'Member count unavailable')}
                         </span>
                       </span>
                       {active ? <Check size={14} className="mt-0.5 shrink-0 text-[#ffc93c]" /> : null}

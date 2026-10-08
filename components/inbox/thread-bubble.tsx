@@ -1,3 +1,4 @@
+import { Check, CheckCheck } from 'lucide-react'
 import { classNames } from '@/components/signalroom/ui'
 
 export type ThreadBubbleMessage = {
@@ -9,31 +10,86 @@ export type ThreadBubbleMessage = {
   deletedAt?: string
 }
 
+/**
+ * Inbox chat bubble — width fits content (capped), Explee-style status ticks.
+ */
 export function ThreadBubble({ message }: { message: ThreadBubbleMessage }) {
   const mine = message.sender === 'me' || message.sender === 'agent' || message.sender === 'system'
   const deleted = Boolean(message.deletedAt)
+
+  if (message.sender === 'system' && !deleted) {
+    return (
+      <div className="flex justify-center my-1.5">
+        <span className="inline-flex max-w-[min(28rem,90%)] items-center gap-1.5 rounded-full bg-[#f0fadf] px-3 py-0.5 text-[10px] font-bold text-[#356e18] dark:bg-[#122818] dark:text-[#86efac]">
+          <Check size={11} /> {message.text} · {formatTime(message.time)}
+        </span>
+      </div>
+    )
+  }
+
   return (
-    <div className={classNames('flex', mine ? 'justify-end' : 'justify-start')}>
+    <div className={classNames('flex flex-col', mine ? 'items-end' : 'items-start')}>
       <div
         className={classNames(
-          'max-w-[80%] rounded-2xl px-3 py-2 text-[12px] leading-5',
-          deleted && 'border border-dashed opacity-40',
-          !deleted && mine && 'bg-[var(--ink)] text-white dark:bg-white dark:text-[#111114]',
-          !deleted && !mine && 'border border-[var(--border)] bg-white dark:border-[#222226] dark:bg-[#1c1c20]',
+          // w-fit so short copy does not stretch across the pane; hard cap keeps long lines readable.
+          'w-fit max-w-[min(26rem,78%)] px-3.5 py-2.5 text-[12px] leading-relaxed',
+          mine
+            ? 'rounded-2xl rounded-br-[4px] shadow-md'
+            : 'rounded-2xl rounded-bl-[4px] border shadow-2xs',
+          deleted && 'border border-dashed opacity-50',
+          !deleted && mine && 'bg-[#232323] text-white dark:bg-[#27272f]',
+          !deleted &&
+            !mine &&
+            'border-[var(--border)] bg-white text-[var(--ink)] dark:border-[#26262b] dark:bg-[#161619] dark:text-zinc-200',
           deleted && mine && 'border-[var(--ink)]/25 bg-[var(--ink)]/5 dark:border-white/20',
           deleted && !mine && 'border-[var(--border)] bg-transparent',
         )}
       >
-        <p className={classNames('whitespace-pre-wrap', deleted && 'line-through decoration-[0.5px]')}>
+        <p
+          className={classNames(
+            'whitespace-pre-wrap break-words',
+            deleted && 'line-through decoration-[0.5px]',
+          )}
+        >
           {message.text}
         </p>
-        <p className="mt-1 flex items-center gap-2 text-[10px] text-[var(--muted)]">
-          <span>{formatTime(message.time)}</span>
-          {deleted ? <span>Removed on WhatsApp</span> : null}
-          {!deleted && mine && message.status ? <span>{statusLabel(message.status)}</span> : null}
-        </p>
+      </div>
+      <div className="mt-1 flex items-center gap-1.5 px-1 text-[10px] text-[var(--muted)]">
+        <span>{formatTime(message.time)}</span>
+        {deleted ? <span>Removed on WhatsApp</span> : null}
+        {!deleted && mine ? <DeliveryTicks status={message.status} /> : null}
       </div>
     </div>
+  )
+}
+
+function DeliveryTicks({ status }: { status?: string }) {
+  if (status === 'failed') {
+    return <span className="font-semibold text-red-500">Failed</span>
+  }
+  if (status === 'queued' || status === 'sending') {
+    return <span className="font-semibold">Sending…</span>
+  }
+  if (status === 'read') {
+    return (
+      <span className="inline-flex items-center text-[#3b82f6]" title="Read">
+        <CheckCheck size={13} />
+      </span>
+    )
+  }
+  if (status === 'delivered') {
+    return (
+      <span className="inline-flex items-center" title="Delivered">
+        <CheckCheck size={13} />
+      </span>
+    )
+  }
+  // API accepted the send — not the same as “visible on their phone” until delivered/read webhooks.
+  return (
+    <span className="inline-flex items-center gap-1" title="Accepted by channel — waiting for delivered/read">
+      <Check size={13} />
+      <span>Sent</span>
+    </span>
   )
 }
 
@@ -41,12 +97,4 @@ function formatTime(value: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-}
-
-function statusLabel(status: string): string {
-  if (status === 'read') return 'Read'
-  if (status === 'delivered') return 'Delivered'
-  if (status === 'failed') return 'Failed'
-  if (status === 'queued' || status === 'sending') return 'Sending'
-  return 'Sent'
 }

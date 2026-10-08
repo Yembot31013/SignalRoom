@@ -1,6 +1,6 @@
 'use client'
 
-import { use, useCallback, useState } from 'react'
+import { use, useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
 import useSWR from 'swr'
@@ -86,7 +86,35 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
     mutate: mutateMembers,
   } = useSWR(
     listenerId ? `/api/listeners/${listenerId}/members` : null,
-    (url) => fetchEnvelope<{ members: RadarMemberRow[]; total: number }>(url),
+    (url) =>
+      fetchEnvelope<{
+        members: RadarMemberRow[]
+        total: number
+        groupMemberTotal?: number | null
+        archive?: {
+          messageCount: number
+          senderCount: number
+          backfillDone: boolean
+          chunkCount: number
+        } | null
+        activity?: {
+          timeZone: string
+          today: string
+          messagesToday: number
+          speakersToday: number
+          messagesThisWeek: number
+          speakersThisWeek: number
+        } | null
+        sync?: {
+          state: string
+          updatedAt?: string
+          activelyRunning?: boolean
+          warning?: string | null
+          redFlag?: boolean
+          messagesIngested?: number
+          participantsUpserted?: number
+        } | null
+      }>(url),
     {
       // Stable roster — profile enrich merges into cache; do not poll/refetch.
       revalidateOnFocus: false,
@@ -95,6 +123,21 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
   )
 
   const members = roster?.members ?? []
+  const sync = roster?.sync ?? null
+  const archive = roster?.archive ?? null
+  const activity = roster?.activity ?? null
+  const groupMemberTotal = roster?.groupMemberTotal ?? null
+
+  // Soft-refresh while a pass is in-flight or backfill is still incomplete (UI counts only).
+  useEffect(() => {
+    if (!listenerId) return
+    const busy = sync?.activelyRunning === true || (archive != null && !archive.backfillDone)
+    if (!busy) return
+    const id = window.setInterval(() => {
+      void mutateMembers()
+    }, 4000)
+    return () => window.clearInterval(id)
+  }, [listenerId, sync?.activelyRunning, archive?.backfillDone, mutateMembers])
   const applyProfilePatches = useCallback(
     (
       patches: Array<{
@@ -180,17 +223,85 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
                   <p className="mt-1 text-xs text-[var(--muted)]">
                     {shell.listener.groupName ?? shell.listener.channel} · {shell.listener.status}
                     {membersLoading
-                      ? ' · loading members…'
-                      : members.length > 0
-                        ? ` · ${members.length} members · ${messageCountLabel(totalMessages)}`
-                        : ''}
+                      ? ' · loading…'
+                      : [
+                          members.length > 0
+                            ? `${members.length} on roster`
+                            : sync?.activelyRunning
+                              ? 'syncing now…'
+                              : archive && !archive.backfillDone
+                                ? 'backfill queued'
+                                : null,
+                          groupMemberTotal
+                            ? `≈${groupMemberTotal.toLocaleString()} in group`
+                            : null,
+                          archive
+                            ? `${archive.messageCount.toLocaleString()} in archive${
+                                archive.backfillDone ? '' : '…'
+                              }`
+                            : totalMessages > 0
+                              ? messageCountLabel(totalMessages)
+                              : null,
+                          activity
+                            ? `${activity.messagesToday.toLocaleString()} today · ${activity.messagesThisWeek.toLocaleString()} this week`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .map((part) => ` · ${part}`)
+                          .join('')}
                   </p>
+                  {activity ? (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <ActivityStat
+                        label="Today"
+                        messages={activity.messagesToday}
+                        speakers={activity.speakersToday}
+                      />
+                      <ActivityStat
+                        label="This week"
+                        messages={activity.messagesThisWeek}
+                        speakers={activity.speakersThisWeek}
+                      />
+                      <span className="self-center text-[10px] text-[var(--muted)]/70">
+                        Incoming group msgs · {activity.timeZone.replace(/_/g, ' ')}
+                        {shell.listener.channel === 'whatsapp' ? ' · from webhooks' : ''}
+                      </span>
+                    </div>
+                  ) : null}
+                  <p className="mt-1 text-[10px] leading-relaxed text-[var(--muted)]/80">
+                    Roster = speakers + sample (for Mind). Full history lives in the searchable
+                    message archive — Sync / cron resume from a cursor (never restart). Closing
+                    this tab does not wipe progress.
+                  </p>
+                  {sync?.redFlag || sync?.activelyRunning || sync?.warning || (archive && !archive.backfillDone) ? (
+                    <p
+                      className={`mt-1.5 text-[11px] font-semibold ${
+                        sync?.redFlag
+                          ? 'text-red-500'
+                          : sync?.activelyRunning
+                            ? 'text-sky-600 dark:text-sky-400'
+                            : 'text-amber-600 dark:text-amber-400'
+                      }`}
+                    >
+                      {sync?.redFlag
+                        ? `Telegram sync paused — ${sync.warning || 'Rate limit. Retry later.'}`
+                        : sync?.activelyRunning
+                          ? 'Sync pass running now (live). Archive count updates as pages land.'
+                          : archive && !archive.backfillDone
+                            ? `Archive backfill incomplete (${archive.messageCount.toLocaleString()} stored). Cron continues from the cursor — not stuck spinning.`
+                            : sync?.warning}
+                    </p>
+                  ) : null}
                 </div>
               </div>
               <ListenerHeaderActions
                 listenerId={shell.listener.id}
                 listenerName={shell.listener.name}
                 status={shell.listener.status}
+                channel={shell.listener.channel}
+                syncState={sync?.state ?? null}
+                syncActivelyRunning={sync?.activelyRunning === true}
+                archiveBackfillDone={archive?.backfillDone ?? null}
                 onStatusChange={(status) => {
                   void mutateShell(
                     (current) =>
@@ -198,6 +309,25 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
                         ? {
                             ...current,
                             listener: { ...current.listener, status },
+                          }
+                        : current,
+                    { revalidate: true },
+                  )
+                }}
+                onSyncStarted={() => {
+                  void mutateMembers(
+                    (current) =>
+                      current
+                        ? {
+                            ...current,
+                            sync: {
+                              state: 'running',
+                              activelyRunning: true,
+                              warning: 'Sync pass running now…',
+                              redFlag: false,
+                              messagesIngested: current.sync?.messagesIngested ?? 0,
+                              participantsUpserted: current.sync?.participantsUpserted ?? 0,
+                            },
                           }
                         : current,
                     { revalidate: true },
@@ -305,6 +435,33 @@ function ListenerBodySkeleton() {
         <div className="h-11 animate-pulse rounded-2xl bg-[#ece5d8] dark:bg-[#25252d]" />
       </div>
       <RadarMembersSkeleton />
+    </div>
+  )
+}
+
+function ActivityStat({
+  label,
+  messages,
+  speakers,
+}: {
+  label: string
+  messages: number
+  speakers: number
+}) {
+  return (
+    <div className="inline-flex items-baseline gap-1.5 rounded-full border border-[var(--border)] bg-white px-2.5 py-1 dark:border-[#222226] dark:bg-[#161619]">
+      <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--muted)]">
+        {label}
+      </span>
+      <span className="text-[12px] font-black tabular-nums text-[var(--ink)] dark:text-white">
+        {messages.toLocaleString()}
+      </span>
+      <span className="text-[10px] text-[var(--muted)]">msgs</span>
+      <span className="text-[10px] text-[var(--muted)]/50">·</span>
+      <span className="text-[11px] font-bold tabular-nums text-[var(--ink)] dark:text-white">
+        {speakers.toLocaleString()}
+      </span>
+      <span className="text-[10px] text-[var(--muted)]">speakers</span>
     </div>
   )
 }

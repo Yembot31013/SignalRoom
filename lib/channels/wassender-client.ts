@@ -349,6 +349,112 @@ function coerceSession(value: unknown): WassenderSession | null {
   }
 }
 
+/** Send a 1:1 text DM. `to` should be E.164 (+234…) or digits. */
+export async function sendWassenderTextMessage(input: {
+  to: string
+  text: string
+}): Promise<{ externalId: string }> {
+  const to = normalizeWhatsAppRecipient(input.to)
+  const body = await wassenderFetch('/send-message', {
+    method: 'POST',
+    body: JSON.stringify({ to, text: input.text }),
+  })
+  const data = unwrapData(body)
+  const msgId =
+    isRecord(data) && (data.msgId !== undefined || data.id !== undefined)
+      ? String(data.msgId ?? data.id)
+      : createFallbackMsgId(to)
+  return { externalId: msgId }
+}
+
+/**
+ * Best-effort: tuck an outreach chat into WhatsApp Archived (and mute) on the linked phone
+ * so SignalRoom DMs don't drown personal chats. Wasender shapes vary — never throws.
+ */
+export async function tryArchiveWassenderChat(handle: string): Promise<boolean> {
+  const jids = toWhatsAppChatJids(handle)
+  if (jids.length === 0) return false
+
+  for (const jid of jids) {
+    const attempts: Array<{ path: string; init: RequestInit }> = [
+      {
+        path: `/chats/${encodeURIComponent(jid)}`,
+        init: {
+          method: 'PATCH',
+          body: JSON.stringify({ archived: true, mute: true, muted: true }),
+        },
+      },
+      {
+        path: `/chats/${encodeURIComponent(jid)}/archive`,
+        init: { method: 'PUT', body: JSON.stringify({ archived: true }) },
+      },
+      {
+        path: `/chats/archive`,
+        init: {
+          method: 'POST',
+          body: JSON.stringify({ chatId: jid, jid, archived: true }),
+        },
+      },
+    ]
+    for (const attempt of attempts) {
+      try {
+        await wassenderFetch(attempt.path, attempt.init)
+        logger.info('wassender.archive', 'chat archived on phone', { jid, path: attempt.path })
+        // Mute is separate on some backends — soft follow-up.
+        void tryMuteWassenderChat(jid).catch(() => undefined)
+        return true
+      } catch (error) {
+        logger.debug('wassender.archive', 'archive attempt failed', {
+          path: attempt.path,
+          jid,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+  }
+  return false
+}
+
+async function tryMuteWassenderChat(jid: string): Promise<void> {
+  const attempts: Array<{ path: string; init: RequestInit }> = [
+    {
+      path: `/chats/${encodeURIComponent(jid)}`,
+      init: { method: 'PATCH', body: JSON.stringify({ mute: true, muted: true }) },
+    },
+    {
+      path: `/chats/${encodeURIComponent(jid)}/mute`,
+      init: { method: 'PUT', body: JSON.stringify({ mute: true }) },
+    },
+  ]
+  for (const attempt of attempts) {
+    try {
+      await wassenderFetch(attempt.path, attempt.init)
+      return
+    } catch {
+      // soft
+    }
+  }
+}
+
+function normalizeWhatsAppRecipient(raw: string): string {
+  const trimmed = raw.trim()
+  if (trimmed.startsWith('+')) return trimmed
+  if (trimmed.includes('@')) return trimmed.replace(/@.+$/, '')
+  const digits = trimmed.replace(/\D/g, '')
+  return digits ? `+${digits}` : trimmed
+}
+
+/** Baileys-style JIDs used by Wasender — try both suffixes. */
+export function toWhatsAppChatJids(raw: string): string[] {
+  const digits = raw.replace(/\D/g, '')
+  if (!digits) return []
+  return [`${digits}@s.whatsapp.net`, `${digits}@c.us`]
+}
+
+function createFallbackMsgId(to: string): string {
+  return `wa_${to.replace(/\D/g, '')}_${Date.now()}`
+}
+
 function errorMessage(body: unknown): string {
   if (!isRecord(body)) return ''
   if (typeof body.message === 'string') return body.message

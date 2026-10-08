@@ -24,9 +24,10 @@ describe('listener kickoff', () => {
     const text = message.parts[0]?.text ?? ''
     expect(text).toContain('Lagos Ops')
     expect(text).toContain('fleet operators')
-    expect(text).toMatch(/listListenerPulse|live pulse/i)
+    expect(text).toMatch(/listListenerPulse/i)
     expect(text).toMatch(/export/i)
     expect(text).toMatch(/never post/i)
+    expect(text).toMatch(/before stating|CALL listListenerPulse/i)
   })
 
   it('keeps long purpose/offer out of an ICP dump', () => {
@@ -61,7 +62,7 @@ describe('listener kickoff', () => {
       },
     })
     const text = message.parts[0]?.text ?? ''
-    expect(text.length).toBeLessThan(1000)
+    expect(text.length).toBeLessThan(1200)
     expect(text).toContain('…')
   })
 })

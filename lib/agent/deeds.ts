@@ -22,6 +22,11 @@ const DEED_COPY: Record<string, { running: string; done: string; error: string }
     done: 'Loaded group info',
     error: 'Group info unavailable',
   },
+  searchGroupMessages: {
+    running: 'Searching group messages…',
+    done: 'Searched group messages',
+    error: 'Message search failed',
+  },
   getMemberProfile: {
     running: 'Loading member profile…',
     done: 'Loaded member profile',

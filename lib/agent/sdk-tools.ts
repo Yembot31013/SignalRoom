@@ -21,6 +21,7 @@ import {
 } from './tools/mind-tools'
 import { createProposeLeadTool } from './tools/propose-lead'
 import { createListArtifactsTool, createReadArtifactTool } from './tools/read-artifact'
+import { createSearchGroupMessagesTool } from './tools/search-group-messages'
 import { createSearchMembersTool } from './tools/search-members'
 import { createSearchProjectDocsTool } from './tools/search-project-docs'
 
@@ -33,6 +34,7 @@ export function createSdkTools(ctx: AgentToolContext) {
   const readArtifact = createReadArtifactTool(ctx)
   const draft = createDraftOutreachTool(ctx)
   const searchMembers = createSearchMembersTool(ctx)
+  const searchGroupMessages = createSearchGroupMessagesTool(ctx)
   const memberHistory = createGetMemberHistoryTool(ctx)
   const evaluateMember = createEvaluateMemberTool(ctx)
   const evaluateMembers = createEvaluateMembersTool(ctx)
@@ -86,6 +88,11 @@ export function createSdkTools(ctx: AgentToolContext) {
       description: searchMembers.description,
       inputSchema: searchMembers.inputSchema,
       execute: searchMembers.execute,
+    }),
+    searchGroupMessages: tool({
+      description: searchGroupMessages.description,
+      inputSchema: searchGroupMessages.inputSchema,
+      execute: searchGroupMessages.execute,
     }),
     getMemberHistory: tool({
       description: memberHistory.description,

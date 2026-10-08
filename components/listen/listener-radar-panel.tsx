@@ -338,7 +338,7 @@ export function ListenerRadarPanel({
                 <div className="flex items-center gap-2">
                   <h3 className="text-sm font-black">Group Member Radar & Mind</h3>
                   <span className="rounded-full bg-[#f48a5b]/15 px-2 py-0.5 text-[10px] font-black text-[#c2410c] dark:bg-[#f48a5b]/20 dark:text-[#f48a5b]">
-                    {membersLoading && members.length === 0 ? '…' : members.length} profiles
+                    {membersLoading && members.length === 0 ? '…' : members.length} on roster
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-[var(--muted)]">
@@ -366,9 +366,9 @@ export function ListenerRadarPanel({
 
             {channel === 'telegram' ? (
               <div className="rounded-2xl border border-[#b3e5fc] bg-[#e1f5fe]/80 px-3 py-2.5 text-[11px] leading-relaxed text-[#01579b] dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-200">
-                <span className="font-black">Telegram privacy:</span> roster shows handles the bot can
-                see in this group — not full contact books. SignalRoom listens silently; outreach stays
-                1:1.
+                <span className="font-black">Lean roster:</span> speakers + sample for Mind — not every
+                silent member. Bots / admins / owners are excluded when avoid-admins is on. Full chat
+                history is in the searchable message archive; the agent keyword-searches it.
               </div>
             ) : null}
 

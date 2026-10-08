@@ -137,6 +137,8 @@ export type BuildScopeInput = {
   project: TargetingBriefSource | null | undefined
   listener: TargetingBriefSource | null | undefined
   custom: BriefValues
+  /** Full listener purpose essay — always custom for this listener when set. */
+  purpose?: string
 }
 
 /** Builds the listener-level scope persisted by Save & Attune (effective values per section). */
@@ -146,6 +148,7 @@ export function buildTargetingScope(input: BuildScopeInput): TargetingScope {
   const dimensions = Object.fromEntries(
     DIMENSION_KEYS.map((key) => [key, buildDimension(key, effective[key], project, listener)]),
   ) as Record<DimensionKey, TargetingDimension>
+  const purpose = (input.purpose ?? listener?.purpose ?? '').trim()
 
   return {
     id: scopeId,
@@ -156,7 +159,7 @@ export function buildTargetingScope(input: BuildScopeInput): TargetingScope {
     ...(listener?.parentScopeId ? { parentScopeId: listener.parentScopeId } : {}),
     ...(listener?.channel ? { channel: listener.channel } : {}),
     ...(listener?.groupName ? { groupName: listener.groupName } : {}),
-    ...(listener?.purpose ? { purpose: listener.purpose } : {}),
+    ...(purpose ? { purpose } : {}),
     ...(listener?.avoidAdmins !== undefined ? { avoidAdmins: listener.avoidAdmins } : {}),
     bookingLink: effective.bookingLink,
     offer: effective.offer,

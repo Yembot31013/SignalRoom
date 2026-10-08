@@ -15,6 +15,8 @@ import {
   isWassenderConnected,
   listWassenderGroups,
   listWassenderSessions,
+  sendWassenderTextMessage,
+  tryArchiveWassenderChat,
   updateWassenderWebhook,
 } from '@/lib/channels/wassender-client'
 import { parseWassenderWebhook, secretsMatch } from '@/lib/channels/wassender-parse'
@@ -185,8 +187,24 @@ export const wassenderAdapter: ChannelAdapter = {
     )
   },
 
-  async sendDirectMessage() {
-    throw new AppError('channel_disconnected', 'WhatsApp DM send is not wired yet')
+  async sendDirectMessage(input) {
+    if (!hasWassenderKey()) {
+      throw new AppError(
+        'channel_disconnected',
+        'Add WASSENDER_API_KEY so SignalRoom can send WhatsApp DMs.',
+      )
+    }
+    const live = await getWassenderLiveStatus().catch(() => 'unknown' as const)
+    if (!isWassenderConnected(live)) {
+      throw new AppError(
+        'channel_disconnected',
+        'WhatsApp session is not connected in Wasender. Re-scan QR before sending.',
+      )
+    }
+    const result = await sendWassenderTextMessage({ to: input.to, text: input.text })
+    // Soft: pull outreach threads out of the phone’s main chat list when the API allows it.
+    void tryArchiveWassenderChat(input.to).catch(() => undefined)
+    return { externalId: result.externalId }
   },
 
   async verifyWebhook(headers) {

@@ -71,9 +71,13 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
       })
       externalId = result.externalId || externalId
     } catch (error) {
-      if (!(error instanceof AppError) || error.code !== 'channel_disconnected') {
-        throw error
-      }
+      // Never mark inbox "Sent" when the channel did not accept the DM.
+      throw error instanceof AppError
+        ? error
+        : new AppError(
+            'upstream',
+            error instanceof Error ? error.message : 'Direct message send failed',
+          )
     }
 
     let freshLead: Lead | undefined

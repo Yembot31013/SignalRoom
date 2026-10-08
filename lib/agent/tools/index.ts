@@ -19,13 +19,17 @@ import {
 } from './mind-tools'
 import { createProposeLeadTool } from './propose-lead'
 import { createListArtifactsTool, createReadArtifactTool } from './read-artifact'
+import { createSearchGroupMessagesTool } from './search-group-messages'
 import { createSearchMembersTool } from './search-members'
 import { createSearchProjectDocsTool } from './search-project-docs'
+import { createEnsureArchiveMemberTool } from './ensure-archive-member'
+import { createSyncListenerArchiveTool } from './sync-listener-archive'
 import type { AgentToolContext } from './context'
 
 export function createAgentToolset(ctx: AgentToolContext) {
   return [
     createListListenerPulseTool(ctx),
+    createSyncListenerArchiveTool(ctx),
     createSearchProjectDocsTool(ctx),
     createGetGroupInfoTool(ctx),
     createGetMemberProfileTool(ctx),
@@ -33,6 +37,8 @@ export function createAgentToolset(ctx: AgentToolContext) {
     createReadArtifactTool(ctx),
     createDraftOutreachTool(ctx),
     createSearchMembersTool(ctx),
+    createSearchGroupMessagesTool(ctx),
+    createEnsureArchiveMemberTool(ctx),
     createGetMemberHistoryTool(ctx),
     createEvaluateMemberTool(ctx),
     createEvaluateMembersTool(ctx),

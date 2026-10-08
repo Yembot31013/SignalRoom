@@ -24,10 +24,16 @@ export async function GET(
     const groupId = decodeURIComponent(encodedGroupId)
     ensureChannelAdapters()
     const adapter = getChannelAdapter(parsed.data)
+    const info = await adapter.getGroupInfo(workspace.id, groupId)
     const participants = await adapter.getParticipants(workspace.id, groupId)
+    const memberCount =
+      typeof info.memberCount === 'number' && info.memberCount > 0
+        ? info.memberCount
+        : participants.length
     return ok({
       groupId,
-      memberCount: participants.length,
+      name: info.name,
+      memberCount,
       participants: participants.slice(0, 200),
     })
   } catch (error) {

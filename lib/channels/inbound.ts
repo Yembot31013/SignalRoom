@@ -3,6 +3,12 @@ import {
   enrichMemberProfile,
   needsProfileRefresh,
 } from '@/lib/channels/contact-profile'
+import { recordArchiveActivity } from '@/lib/channels/archive-activity'
+import {
+  appendArchiveMessages,
+  emptyMessageArchive,
+  getMessageArchive,
+} from '@/lib/channels/message-archive'
 import { createId } from '@/lib/ids'
 import { getKv } from '@/lib/kv'
 import { logger } from '@/lib/logger'
@@ -18,6 +24,7 @@ import {
 } from '@/lib/repos'
 import { deriveInboxStatus, inboxThreadLabel } from '@/lib/channels/inbox-status'
 import { resolveSystemInitiatedLead } from '@/lib/channels/system-dm'
+import { tryArchiveWassenderChat } from '@/lib/channels/wassender-client'
 import { jidToHandle } from '@/lib/channels/wassender-parse'
 import type { DeliveryStatus, ParsedInboundMessage, ParsedWebhookEvent } from '@/lib/channels/types'
 import type { GroupMember, Lead, Listener, ThreadMessage } from '@/lib/schemas'
@@ -90,17 +97,26 @@ export async function ingestWebhookEvent(
  * - Group traffic with no active listener → drop
  * - Personal DMs we did not initiate → drop
  */
+export type IngestOptions = {
+  /** Backfill/sync path — demote per-message logs to debug; one summary at the caller. */
+  quiet?: boolean
+}
+
 export async function ingestInboundMessage(
   channel: 'whatsapp' | 'telegram',
   message: ParsedInboundMessage,
+  options?: IngestOptions,
 ): Promise<IngestResult> {
+  const quiet = options?.quiet === true
+  const log = quiet ? logger.debug.bind(logger) : logger.info.bind(logger)
+
   if (message.isDirect) {
     return ingestDirectReply(channel, message)
   }
 
   const listeners = await listActiveListenersByGroup(channel, message.groupId)
   if (listeners.length === 0) {
-    logger.info('webhook.inbound', 'drop — no active listener for group', {
+    log('webhook.inbound', 'drop — no active listener for group', {
       channel,
       groupId: message.groupId,
       externalId: message.externalId,
@@ -111,7 +127,8 @@ export async function ingestInboundMessage(
   }
 
   if (!(await claimMessage(channel, message.externalId))) {
-    logger.info('webhook.inbound', 'drop — duplicate external id', {
+    // Duplicates are expected under concurrent sync — never info-spam the console.
+    logger.debug('webhook.inbound', 'drop — duplicate external id', {
       channel,
       groupId: message.groupId,
       externalId: message.externalId,
@@ -130,8 +147,20 @@ export async function ingestInboundMessage(
       await rememberAnchor(channel, message.externalId, { kind: 'member', id: memberId })
       anchored = true
     }
+    // Today/week counters from the webhook itself (works even if blob archive write fails).
+    void recordArchiveActivity(listener.id, [
+      {
+        id: message.externalId,
+        senderId: jidToHandle(message.senderId),
+        senderName: message.senderName,
+        text: message.text,
+        sentAt: message.sentAt,
+      },
+    ]).catch(() => undefined)
+    // Searchable archive (Telegram history + WhatsApp live) — best-effort.
+    void appendLiveMessageToArchive(listener, message).catch(() => undefined)
   }
-  logger.info('webhook.inbound', 'stored group message', {
+  log('webhook.inbound', 'stored group message', {
     channel,
     groupId: message.groupId,
     externalId: message.externalId,
@@ -154,19 +183,23 @@ async function upsertGroupMember(listener: Listener, message: ParsedInboundMessa
     isLeadSignal: false,
   }
   if (existing) {
-    const blockedAdmin = Boolean(listener.avoidAdmins && existing.isAdmin)
+    const blockedRole = Boolean(
+      existing.isBot || (listener.avoidAdmins && existing.isAdmin),
+    )
     const next: GroupMember = {
       ...existing,
       lastActiveAt: message.sentAt,
       messagesCount: existing.messagesCount + 1,
       lastSnippet: snippet(message.text, existing),
       messages: [...existing.messages, inbound].slice(-40),
-      ...(blockedAdmin
+      ...(blockedRole
         ? {
             status: 'excluded' as const,
             aiMindCategory: 'excluded' as const,
             aiMindThought: '',
-            reasoning: 'Skipped for outreach because avoidAdmins is enabled.',
+            reasoning: existing.isBot
+              ? 'Bot / helper account — not a human lead.'
+              : 'Skipped for outreach because avoidAdmins is enabled.',
             inMind: false,
             needsMindReview: false,
           }
@@ -182,9 +215,9 @@ async function upsertGroupMember(listener: Listener, message: ParsedInboundMessa
       slug: listener.slug,
       memberId: existing.id,
       messagesCount: next.messagesCount,
-      blockedAdmin,
+      blockedRole,
     })
-    if (existing.inboxLeadId && !blockedAdmin) {
+    if (existing.inboxLeadId && !blockedRole) {
       await appendLeadMessage(existing.inboxLeadId, {
         id: message.externalId,
         sender: 'lead',
@@ -264,6 +297,10 @@ async function ingestDirectReply(
   await rememberAnchor(channel, message.externalId, { kind: 'lead', id: lead.id })
   if (needsProfileRefresh(lead)) {
     void enrichLeadProfile(lead).catch(() => undefined)
+  }
+  // Replies un-archive on the phone — tuck outreach chats back so they stay out of the main list.
+  if (channel === 'whatsapp') {
+    void tryArchiveWassenderChat(handle).catch(() => undefined)
   }
   logger.info('webhook.inbound', 'stored personal reply under system-initiated lead', {
     channel,
@@ -388,4 +425,35 @@ async function membersMaybe(id: string): Promise<GroupMember | null> {
 
 function snippet(text: string, existing: GroupMember): string {
   return text.slice(0, 280) || existing.lastSnippet
+}
+
+async function appendLiveMessageToArchive(
+  listener: Listener,
+  message: ParsedInboundMessage,
+): Promise<void> {
+  if (!listener.groupId) return
+  const existing =
+    (await getMessageArchive(listener.id)) ??
+    emptyMessageArchive({
+      listenerId: listener.id,
+      workspaceId: listener.workspaceId,
+      channel: listener.channel,
+      groupId: listener.groupId,
+    })
+  const telegramMsgId = Number(message.externalId.split('_').pop())
+  await appendArchiveMessages(
+    existing,
+    [
+      {
+        id: message.externalId,
+        ...(Number.isFinite(telegramMsgId) ? { telegramMsgId } : {}),
+        senderId: jidToHandle(message.senderId),
+        senderName: message.senderName,
+        text: message.text,
+        sentAt: message.sentAt,
+      },
+    ],
+    // Activity already recorded in ingestInboundMessage — avoid double-count.
+    { skipActivity: true },
+  )
 }

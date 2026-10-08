@@ -46,10 +46,14 @@ export interface ChannelAdapter {
     status: ConnectionStatus
     qrPayload?: string
     hint: string
+    /** Telegram: wait for in-app / SMS code next. */
+    needsCode?: boolean
   }>
   continueConnect(input: ConnectContinueInput): Promise<{
     status: ConnectionStatus
     hint: string
+    needsCode?: boolean
+    needsPassword?: boolean
   }>
   listGroups(workspaceId: string): Promise<ChannelGroup[]>
   getGroupInfo(workspaceId: string, groupId: string): Promise<ChannelGroupInfo>

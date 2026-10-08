@@ -6,16 +6,23 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Eye,
+  EyeOff,
   Loader2,
   Radio,
   Shield,
   Users,
   Waypoints,
 } from 'lucide-react'
+import { formatGroupMemberLabel } from '@/lib/channels/group-labels'
 import { ActionButton } from '@/components/ui/busy-control'
+import { OtpInput } from '@/components/ui/otp-input'
+import { PhoneInput } from '@/components/ui/phone-input'
 import { GroupSearchSelect } from '@/components/wizard/group-search-select'
 import { canAdvanceWizard, stepAfterChannel } from '@/lib/listeners/wizard-nav'
 import type { Channel, ChannelGroup, ConnectionStatus, ListenerWizardDraft, WizardStep } from '@/lib/schemas'
+
+type TelegramAuthPhase = 'phone' | 'code' | 'password'
 
 const STEPS: WizardStep[] = ['channel', 'connect', 'group', 'targeting', 'review']
 
@@ -60,6 +67,12 @@ export function ListenerWizard() {
     exclusions: string[]
   } | null>(null)
   const [phone, setPhone] = useState('')
+  const [phoneValid, setPhoneValid] = useState(false)
+  const [loginCode, setLoginCode] = useState('')
+  const [loginPassword, setLoginPassword] = useState('')
+  const [showLoginPassword, setShowLoginPassword] = useState(false)
+  const [tgPhase, setTgPhase] = useState<TelegramAuthPhase>('phone')
+  const [connectionId, setConnectionId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -70,12 +83,17 @@ export function ListenerWizard() {
       try {
         const next = await readEnvelope<ListenerWizardDraft>(await fetch('/api/listeners/wizard'))
         setDraft(next)
+        if (next.connectionId) setConnectionId(next.connectionId)
         if (next.channel) {
           const live = await readEnvelope<{ status: ConnectionStatus; webhookUrl?: string | null }>(
             await fetch(`/api/channels/${next.channel}`),
           )
           setStatus(live.status)
           if (live.webhookUrl) setWebhookUrl(live.webhookUrl)
+          if (next.channel === 'telegram' && live.status === 'pending' && next.connectionId) {
+            setTgPhase('code')
+            setStatusHint('Enter the login code Telegram sent you to finish connecting.')
+          }
         }
       } catch (caught) {
         setError(caught instanceof Error ? caught.message : 'Could not load wizard')
@@ -107,12 +125,12 @@ export function ListenerWizard() {
     )
   }
 
-  async function fillTargetingFromProject() {
-    if (!draft) return
+  async function fillTargetingFromProject(): Promise<ListenerWizardDraft | null> {
+    if (!draft) return null
     const purpose = (draft.purposePrompt ?? '').trim()
     if (purpose.length < 3) {
       setError('Describe this listener’s purpose first (e.g. fleet operators, or riders).')
-      return
+      return null
     }
     setTargetingBusy(true)
     setError(null)
@@ -158,14 +176,17 @@ export function ListenerWizard() {
         exclusions: result.specialized.negativeExclusions,
         notes: result.notes,
       })
-      setDraft({
+      const next: ListenerWizardDraft = {
         ...draft,
         inheritProjectTargeting: true,
         targetingScopeId: result.scope.id,
         name: draft.name || result.specialized.name || draft.groupName || '',
-      })
+      }
+      setDraft(next)
+      return next
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not fill targeting')
+      return null
     } finally {
       setTargetingBusy(false)
     }
@@ -235,7 +256,14 @@ export function ListenerWizard() {
         return
       }
       if (draft.step === 'targeting') {
-        await persist({ ...draft, step: 'review' })
+        // Always materialize custom targeting from the purpose essay before review.
+        let nextDraft = draft
+        if ((draft.purposePrompt ?? '').trim().length >= 3) {
+          const filled = await fillTargetingFromProject()
+          if (!filled) return
+          nextDraft = filled
+        }
+        await persist({ ...nextDraft, step: 'review' })
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not continue')
@@ -253,26 +281,110 @@ export function ListenerWizard() {
         await persist({ ...draft, step: 'group' })
         return
       }
-      const started = await readEnvelope<{ connectionId: string; status: ConnectionStatus }>(
-        await fetch(`/api/channels/${draft.channel}/connect`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'start', phone }),
-        }),
-      )
-      const done = await readEnvelope<{ status: ConnectionStatus }>(
-        await fetch(`/api/channels/${draft.channel}/connect`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'continue', connectionId: started.connectionId }),
-        }),
-      )
-      setStatus(done.status)
-      if (done.status === 'connected' || draft.channel === 'whatsapp') {
+
+      if (draft.channel === 'whatsapp') {
+        const started = await readEnvelope<{ connectionId: string; status: ConnectionStatus }>(
+          await fetch(`/api/channels/${draft.channel}/connect`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'start' }),
+          }),
+        )
+        const done = await readEnvelope<{ status: ConnectionStatus; hint?: string }>(
+          await fetch(`/api/channels/${draft.channel}/connect`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'continue', connectionId: started.connectionId }),
+          }),
+        )
+        setStatus(done.status)
+        setStatusHint(done.hint ?? null)
         await persist({ ...draft, connectionId: started.connectionId, step: 'group' })
-      } else {
-        await persist({ ...draft, connectionId: started.connectionId, step: 'connect' })
+        return
       }
+
+      // Telegram: staged phone → code → optional 2FA (never auto-continue without a code).
+      if (tgPhase === 'phone') {
+        if (!phoneValid || !/^\+\d{8,15}$/.test(phone.trim())) {
+          throw new Error('Enter a valid phone number with country code.')
+        }
+        const started = await readEnvelope<{
+          connectionId: string
+          status: ConnectionStatus
+          hint?: string
+          needsCode?: boolean
+        }>(
+          await fetch('/api/channels/telegram/connect', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'start', phone: phone.trim() }),
+          }),
+        )
+        setConnectionId(started.connectionId)
+        setStatus(started.status)
+        setStatusHint(started.hint ?? 'Enter the login code Telegram sent you.')
+        setTgPhase('code')
+        setLoginCode('')
+        await persist({ ...draft, connectionId: started.connectionId, step: 'connect' })
+        return
+      }
+
+      const activeConnectionId = connectionId || draft.connectionId
+      if (!activeConnectionId) {
+        throw new Error('Missing connection. Go back and enter your phone again.')
+      }
+
+      if (tgPhase === 'code' && loginCode.trim().length < 3) {
+        throw new Error('Enter the login code from Telegram.')
+      }
+      if (tgPhase === 'password' && loginPassword.length < 1) {
+        throw new Error('Enter your Telegram 2FA password.')
+      }
+
+      const done = await readEnvelope<{
+        status: ConnectionStatus
+        hint?: string
+        needsCode?: boolean
+        needsPassword?: boolean
+      }>(
+        await fetch('/api/channels/telegram/connect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'continue',
+            connectionId: activeConnectionId,
+            ...(tgPhase === 'code' ? { code: loginCode.trim() } : {}),
+            // Do not trim — cloud passwords may include spaces.
+            ...(tgPhase === 'password' ? { password: loginPassword } : {}),
+          }),
+        }),
+      )
+
+      setStatus(done.status)
+      setStatusHint(done.hint ?? null)
+
+      if (done.needsPassword) {
+        setTgPhase('password')
+        setLoginPassword('')
+        // Soft failures (wrong 2FA) come back as needsPassword + hint, not HTTP 400.
+        if (done.hint && /password|2FA/i.test(done.hint) && !/Code accepted/i.test(done.hint)) {
+          setError(done.hint)
+        } else {
+          setError(null)
+        }
+        return
+      }
+      if (done.needsCode) {
+        setTgPhase('code')
+        return
+      }
+      if (done.status === 'connected') {
+        setTgPhase('phone')
+        setError(null)
+        await persist({ ...draft, connectionId: activeConnectionId, step: 'group' })
+        return
+      }
+      throw new Error(done.hint || 'Still waiting on Telegram. Try the code again.')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not connect')
     } finally {
@@ -293,11 +405,14 @@ export function ListenerWizard() {
       const detail = await readEnvelope<{ memberCount: number }>(
         await fetch(`/api/channels/${draft.channel}/groups/${encodeURIComponent(group.id)}`),
       )
-      setGroups((current) =>
-        current.map((row) =>
-          row.id === group.id ? { ...row, memberCount: detail.memberCount } : row,
-        ),
-      )
+      // Only apply a real positive recount — never wipe a good list count with 0/negatives.
+      if (typeof detail.memberCount === 'number' && detail.memberCount > 0) {
+        setGroups((current) =>
+          current.map((row) =>
+            row.id === group.id ? { ...row, memberCount: detail.memberCount } : row,
+          ),
+        )
+      }
     } catch {
       // Count is optional — group selection still stands.
     } finally {
@@ -456,23 +571,116 @@ export function ListenerWizard() {
                   </div>
                 ) : null}
                 {draft.channel === 'telegram' && status !== 'connected' ? (
-                  <input
-                    value={phone}
-                    onChange={(event) => setPhone(event.target.value)}
-                    placeholder="+234…"
-                    className="mb-3 w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm outline-none"
-                  />
+                  <div className="mb-4 max-w-sm space-y-3">
+                    {tgPhase === 'phone' ? (
+                      <PhoneInput
+                        value={phone}
+                        disabled={busy}
+                        onChange={(next, meta) => {
+                          setPhone(next)
+                          setPhoneValid(meta.valid)
+                        }}
+                      />
+                    ) : null}
+                    {tgPhase === 'code' ? (
+                      <div className="space-y-3">
+                        {statusHint ? (
+                          <p className="text-[12px] leading-relaxed text-white/55">{statusHint}</p>
+                        ) : null}
+                        <OtpInput
+                          value={loginCode}
+                          length={5}
+                          disabled={busy}
+                          autoFocus
+                          onChange={setLoginCode}
+                        />
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              setTgPhase('phone')
+                              setLoginCode('')
+                              setStatusHint('Change the number and request a new code.')
+                            }}
+                            className="text-[11px] text-white/45 underline-offset-2 hover:text-white hover:underline"
+                          >
+                            Use a different number
+                          </button>
+                          <span className="text-[11px] text-white/30">
+                            {loginCode.length}/5
+                          </span>
+                        </div>
+                      </div>
+                    ) : null}
+                    {tgPhase === 'password' ? (
+                      <div>
+                        {statusHint && !error ? (
+                          <p className="mb-3 text-[12px] leading-relaxed text-white/55">{statusHint}</p>
+                        ) : null}
+                        <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-wide text-white/40">
+                          2FA password
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showLoginPassword ? 'text' : 'password'}
+                            value={loginPassword}
+                            onChange={(event) => {
+                              setLoginPassword(event.target.value)
+                              if (error) setError(null)
+                            }}
+                            autoComplete="current-password"
+                            autoFocus
+                            placeholder="Telegram cloud password"
+                            disabled={busy}
+                            className="w-full rounded-2xl border border-white/10 bg-white/5 py-3 pl-4 pr-12 text-sm outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setShowLoginPassword((current) => !current)}
+                            aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-white/40 transition hover:bg-white/5 hover:text-white disabled:opacity-50"
+                          >
+                            {showLoginPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+                        <p className="mt-2 text-[11px] leading-relaxed text-white/35">
+                          This is your Two-Step Verification password — not the login code.
+                        </p>
+                      </div>
+                    ) : null}
+                    {tgPhase === 'phone' && statusHint ? (
+                      <p className="text-[12px] leading-relaxed text-white/55">{statusHint}</p>
+                    ) : null}
+                  </div>
+                ) : null}
+                {error ? (
+                  <p className="mb-4 max-w-sm text-[12px] leading-relaxed text-red-300/90">{error}</p>
                 ) : null}
                 <ActionButton
                   busy={busy}
+                  disabled={
+                    draft.channel === 'telegram' &&
+                    status !== 'connected' &&
+                    ((tgPhase === 'phone' && !phoneValid) ||
+                      (tgPhase === 'code' && loginCode.trim().length < 5) ||
+                      (tgPhase === 'password' && loginPassword.length < 1))
+                  }
                   onClick={() => void connect()}
-                  className="rounded-full bg-[#ffc93c] px-5 py-2.5 text-sm font-bold text-[#111114]"
+                  className="rounded-full bg-[#ffc93c] px-5 py-2.5 text-sm font-bold text-[#111114] disabled:opacity-40"
                 >
                   {busy
-                    ? 'Working…'
+                    ? tgPhase === 'phone'
+                      ? 'Sending code…'
+                      : 'Verifying…'
                     : status === 'connected'
                       ? 'Continue to groups'
-                      : 'Connect session'}
+                      : tgPhase === 'password'
+                        ? 'Confirm 2FA'
+                        : tgPhase === 'code'
+                          ? 'Verify code'
+                          : 'Send login code'}
                 </ActionButton>
               </StepShell>
             ) : null}
@@ -485,8 +693,9 @@ export function ListenerWizard() {
               >
                 {groups.length === 0 && !groupsLoading ? (
                   <p className="text-sm text-white/60">
-                    No groups returned yet. Confirm the Wasender session is connected, then refresh this
-                    step.
+                    {draft.channel === 'telegram'
+                      ? 'No groups returned yet. Confirm this Telegram account is in the group, then refresh this step.'
+                      : 'No groups returned yet. Confirm the Wasender session is connected, then refresh this step.'}
                   </p>
                 ) : (
                   <GroupSearchSelect
@@ -494,13 +703,13 @@ export function ListenerWizard() {
                     value={draft.groupId}
                     loading={groupsLoading}
                     onSelect={(group) => void selectGroup(group)}
-                    memberCountLabel={(group) => {
-                      if (draft.groupId === group.id && memberCountBusy) return 'Counting members…'
-                      if (group.memberCount > 0) {
-                        return `${group.memberCount} members${group.isAdmin ? ' · admin' : ''}`
-                      }
-                      return group.id
-                    }}
+                    memberCountLabel={(group) =>
+                      formatGroupMemberLabel({
+                        memberCount: group.memberCount,
+                        isAdmin: group.isAdmin,
+                        busy: draft.groupId === group.id && memberCountBusy,
+                      })
+                    }
                   />
                 )}
                 {draft.groupName ? (
@@ -508,9 +717,11 @@ export function ListenerWizard() {
                     “{draft.groupName}” selected
                     {memberCountBusy
                       ? ' — loading member count…'
-                      : groups.find((group) => group.id === draft.groupId)?.memberCount
-                        ? ` · ${groups.find((group) => group.id === draft.groupId)?.memberCount} members`
-                        : ''}
+                      : (() => {
+                          const count = groups.find((group) => group.id === draft.groupId)
+                            ?.memberCount
+                          return typeof count === 'number' && count > 0 ? ` · ${count} members` : ''
+                        })()}
                     . Click Next to set targeting.
                   </p>
                 ) : null}
@@ -689,7 +900,9 @@ export function ListenerWizard() {
           </section>
         </div>
 
-        {error ? <p className="mt-6 text-sm text-red-300">{error}</p> : null}
+        {error && draft.step !== 'connect' ? (
+          <p className="mt-6 text-sm text-red-300">{error}</p>
+        ) : null}
 
         <div className="mt-8 flex items-center justify-between gap-3">
           {draft.step !== 'channel' ? (

@@ -10,14 +10,16 @@ import { jidToHandle } from '@/lib/channels/wassender-parse'
 import { wizardDraftInputSchema } from '@/lib/listeners/wizard'
 import {
   applySpecializationToScope,
+  specializeListenerTargeting,
 } from '@/lib/listeners/specialize-targeting'
-import { purposeOnlySpecialization } from '@/lib/listeners/targeting-specialize'
+import { syncListenerChannelRoster } from '@/lib/listeners/sync-channel-roster'
 import {
   clearWizardDraft,
   createListener,
   getDefaultTargetingScope,
   getTargetingScope,
   getWizardDraft,
+  getWorkspace,
   listMembers,
   saveConversation,
   saveMember,
@@ -63,12 +65,20 @@ export async function POST(): Promise<Response> {
     }
 
     const project = await getDefaultTargetingScope(workspace.id)
+    const workspaceDocs = (await getWorkspace(workspace.id))?.docs ?? workspace.docs
     let targetingScopeId = parsed.data.targetingScopeId
-    if (!targetingScopeId && project) {
-      const specialized = purposeOnlySpecialization(project, parsed.data.purposePrompt)
+    if (project && parsed.data.purposePrompt.trim()) {
+      // Always (re)build custom overlay from the purpose essay so Targeting Brief
+      // shows Custom chips, not a silent copy of project defaults.
+      const specialized = await specializeListenerTargeting({
+        docs: workspaceDocs,
+        projectScope: project,
+        purpose: parsed.data.purposePrompt,
+        groupName: parsed.data.groupName,
+      })
       const scope = await saveTargetingScope(
         applySpecializationToScope(project, specialized, {
-          id: createId('tgt'),
+          id: targetingScopeId || createId('tgt'),
           workspaceId: workspace.id,
           purpose: parsed.data.purposePrompt,
           avoidAdmins: parsed.data.avoidAdmins,
@@ -176,6 +186,11 @@ export async function POST(): Promise<Response> {
     await clearWizardDraft(userId)
 
     after(async () => {
+      if (listener.channel === 'telegram') {
+        await syncListenerChannelRoster(listener, {
+          participantLimit: 80,
+        }).catch(() => undefined)
+      }
       const roster = await listMembers(listener.id)
       await enrichListenerMemberProfiles(listener.id, roster, {
         limit: PROFILE_PAGE_SIZE,

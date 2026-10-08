@@ -75,6 +75,10 @@ const TOOL_TITLES: Record<string, { title: string; subtitle: string }> = {
     title: 'Roster search',
     subtitle: 'Filtered members from this listener',
   },
+  searchGroupMessages: {
+    title: 'Message search',
+    subtitle: 'Keyword hits from stored or live Telegram',
+  },
   getMemberHistory: {
     title: 'Member history',
     subtitle: 'Stored group messages and mind fields',
@@ -165,6 +169,16 @@ function specialize(
       return pulseDetail(output)
     case 'searchMembers':
       return searchMembersDetail(input, output)
+    case 'searchGroupMessages':
+      return {
+        facts: compactFacts([
+          fact('search', 'Query', stringField(input, 'query')),
+          fact('messages', 'Hits', numberField(output, 'totalHits')),
+          fact('shield', 'Rate limit', output.redFlag === true ? 'yes' : undefined),
+        ]),
+        note: stringField(output, 'note'),
+        sections: [],
+      }
     case 'evaluateMembers':
       return evaluateMembersDetail(output)
     case 'getGroupInfo':
