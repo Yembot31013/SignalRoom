@@ -109,6 +109,7 @@ export async function applyLeadApproval(input: {
     currentDraft: draft,
     inboxStatus: 'sent',
     threadLabel: 'Reply scheduled',
+    flaggedAsHot: false,
     preview: draft.slice(0, 180),
     timestamp: nowIso(),
     unread: false,

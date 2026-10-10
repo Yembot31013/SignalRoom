@@ -12,10 +12,15 @@ describe('outreach safety lint', () => {
 
   it('allows a careful 1:1 draft', () => {
     const result = lintOutreachDraft(
-      'Hi Ada — saw your note about late POD proof. Happy to share how we keep assignment in one place if useful.',
+      'Hi Ada, saw your note about late POD proof. Happy to share how we keep assignment in one place if useful.',
       'direct',
     )
     expect(result.ok).toBe(true)
+  })
+
+  it('blocks em dashes and WhatsApp media stubs on direct drafts', () => {
+    expect(lintOutreachDraft('Hi Ada — quick note.', 'direct').ok).toBe(false)
+    expect(lintOutreachDraft('Following up on <Media omitted>', 'direct').ok).toBe(false)
   })
 
   it('blocks salesy direct copy', () => {

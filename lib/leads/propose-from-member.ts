@@ -74,7 +74,8 @@ function buildLeadProfile(input: {
     signalContext,
     reasons,
     outreachDirection,
-    flaggedAsHot: member.status === 'high-intent',
+    // Hot is earned by a real inbound interest reply (or operator), not by Mind score alone.
+    flaggedAsHot: false,
     ...(member.avatarUrl ? { avatarUrl: member.avatarUrl } : {}),
     ...(member.profileAbout ? { profileAbout: member.profileAbout } : {}),
   }
@@ -145,7 +146,7 @@ export async function proposeFromMember(
     channel: listener.channel,
     ...profile,
     inboxStatus: 'needs-reply',
-    threadLabel: profile.flaggedAsHot ? 'Hot' : 'Needs reply',
+    threadLabel: 'Needs reply',
     timestamp: stamped,
     unread: false,
     starred: false,

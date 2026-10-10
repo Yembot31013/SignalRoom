@@ -3,6 +3,8 @@
  * Pattern: short clean pitches — personal hook, one value line, soft CTA.
  */
 
+import { toChatPunctuation, usableSignalText } from '@/lib/agent/usable-signal-text'
+
 export type OutreachStage = 'first' | 'followup' | 'reply'
 
 export type OutreachDraftInput = {
@@ -28,7 +30,8 @@ export function outreachVoiceInstructions(channel: 'whatsapp' | 'telegram' = 'wh
     '- Length: first DM 2–4 short lines; follow-up 2–3; reply after interest can be slightly longer but still scannable.',
     '- Structure every draft as: (1) personal hook from their role, company, or signal, (2) one clear value line, (3) one soft CTA.',
     '- Soft CTAs only, e.g. "Reply and I will send…", "Worth a quick reply?", "Happy to share a short one-pager." Never hard-sell or urgency tricks.',
-    '- Sound like a sharp peer on chat. Prefer concrete ops language over buzzwords.',
+    '- Sound like a sharp peer on chat in the operator’s market (natural local phrasing from the brief / geography, not stiff corporate English). Prefer concrete ops language over buzzwords.',
+    '- Never cite WhatsApp stubs like "<Media omitted>" — only real speech.',
     '- Too much copy kills replies. No walls of text, no "Dear…", no "Best regards", no pitch decks, no multi-paragraph essays.',
     '- Skip em dashes and double hyphens. Use commas or a new line.',
     '- Never pitch in the group. Never invent prices, customers, or calendar URLs.',
@@ -41,7 +44,7 @@ export function outreachVoiceInstructions(channel: 'whatsapp' | 'telegram' = 'wh
 
 export function composeHeuristicOutreachDraft(input: OutreachDraftInput): string {
   const first = firstName(input.memberName)
-  const pain = clampPhrase(input.pain, 90)
+  const pain = clampPhrase(usableSignalText(input.pain, 'your note'), 90)
   const offer = clampPhrase(
     input.offerLine || 'we help teams cut the busywork around follow-ups and handoffs',
     140,
@@ -51,36 +54,32 @@ export function composeHeuristicOutreachDraft(input: OutreachDraftInput): string
   const booking = input.bookingLink?.trim()
   const hook = personalHook(input)
 
-  if (stage === 'followup') {
-    return [
-      `Hi ${first}, quick follow-up on my note about ${pain}.`,
-      `If that still shows up, I can share ${soft}. Worth a quick reply? If not, just say so.`,
-    ].join('\n')
-  }
+  const draft =
+    stage === 'followup'
+      ? [
+          `Hi ${first}, quick follow-up on my note about ${pain}.`,
+          `If that still shows up, I can share ${soft}. Worth a quick reply? If not, just say so.`,
+        ].join('\n')
+      : stage === 'reply'
+        ? [
+            `Hi ${first}, glad that landed.`,
+            `Happy to share a few concrete ideas on ${pain}, or send ${soft} if you prefer async.`,
+            ...(booking ? [`If useful, grab a slot here: ${booking}`] : []),
+          ].join('\n')
+        : [
+            `Hi ${first}, ${hook}.`,
+            `${capitalize(offer)}.`,
+            `Reply and I will send ${soft}. No obligation.`,
+          ].join('\n')
 
-  if (stage === 'reply') {
-    const lines = [
-      `Hi ${first}, glad that landed.`,
-      `Happy to share a few concrete ideas on ${pain}, or send ${soft} if you prefer async.`,
-    ]
-    if (booking) {
-      lines.push(`If useful, grab a slot here: ${booking}`)
-    }
-    return lines.join('\n')
-  }
-
-  return [
-    `Hi ${first}, ${hook}.`,
-    `${capitalize(offer)}.`,
-    `Reply and I will send ${soft}. No obligation.`,
-  ].join('\n')
+  return toChatPunctuation(draft)
 }
 
 function personalHook(input: OutreachDraftInput): string {
   const company = input.company?.trim()
   const role = input.role?.trim()
-  const signal = input.signalQuote?.trim()
-  const pain = clampPhrase(input.pain, 90)
+  const signal = usableSignalText(input.signalQuote, '')
+  const pain = clampPhrase(usableSignalText(input.pain, 'your note'), 90)
 
   if (company && role) {
     return `you're ${role} at ${company}`

@@ -1,3 +1,4 @@
+import { isMediaPlaceholderText } from '@/lib/agent/usable-signal-text'
 import { createId } from '@/lib/ids'
 import type { GroupMember, GroupMessageHistoryItem } from '@/lib/schemas'
 import { nowIso } from '@/lib/schemas'
@@ -56,7 +57,12 @@ export function parseChatExportText(raw: string): ParsedExportLine[] {
       continue
     }
   }
-  return rows.filter((row) => row.text.length > 0 && row.senderRaw.length > 0)
+  return rows.filter(
+    (row) =>
+      row.text.length > 0 &&
+      row.senderRaw.length > 0 &&
+      !isMediaPlaceholderText(row.text),
+  )
 }
 
 export function mapExportLinesToMembers(input: {

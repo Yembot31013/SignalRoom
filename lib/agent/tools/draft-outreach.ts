@@ -7,6 +7,7 @@ import {
   type OutreachStage,
 } from '@/lib/agent/outreach-voice'
 import { lintOutreachDraft } from '@/lib/agent/safety-lint'
+import { toChatPunctuation, usableSignalText } from '@/lib/agent/usable-signal-text'
 import { projectBrief } from '@/lib/docs/brief'
 import { getListener, getTargetingScope, getWorkspace } from '@/lib/repos'
 import { defineTool } from './types'
@@ -67,10 +68,12 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
         workspace?.docs.voice.doSay.find((line) => /checklist|one-pager|guide|template/i.test(line)) ||
         'a short one-pager'
 
+      const cleanPain = usableSignalText(pain, 'your note')
+      const cleanSignal = signalQuote ? usableSignalText(signalQuote, '') : undefined
       let draft = composeHeuristicOutreachDraft({
         memberName,
-        pain,
-        signalQuote,
+        pain: cleanPain,
+        signalQuote: cleanSignal || undefined,
         company: companyOrContext,
         role,
         stage: stage as OutreachStage,
@@ -113,7 +116,7 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
               .filter(Boolean)
               .join('\n'),
           })
-          const cleaned = text.trim()
+          const cleaned = toChatPunctuation(text.trim())
           if (cleaned.length >= 12 && cleaned.length <= 900) {
             draft = cleaned
           }

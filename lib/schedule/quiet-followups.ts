@@ -1,4 +1,5 @@
 import { composeHeuristicOutreachDraft } from '@/lib/agent/outreach-voice'
+import { usableSignalText } from '@/lib/agent/usable-signal-text'
 import { listWorkspaceSends } from '@/lib/repos/send-repo'
 import type { Lead } from '@/lib/schemas'
 
@@ -64,15 +65,14 @@ export function isQuietForFollowUp(
 }
 
 export function buildFollowUpDraft(lead: Lead, offerLine?: string): string {
-  const pain =
-    lead.signalQuote?.trim() ||
-    lead.outreachDirection?.trim() ||
-    lead.preview?.trim() ||
-    'your note'
+  const pain = usableSignalText(
+    lead.signalQuote || lead.outreachDirection || lead.preview,
+    'your note',
+  )
   return composeHeuristicOutreachDraft({
     memberName: lead.name,
     pain: pain.slice(0, 90),
-    signalQuote: lead.signalQuote?.slice(0, 100),
+    signalQuote: usableSignalText(lead.signalQuote, ''),
     company: lead.company,
     role: lead.role,
     stage: 'followup',

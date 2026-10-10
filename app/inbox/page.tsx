@@ -162,6 +162,7 @@ function InboxContent() {
   const [detailsOpen, setDetailsOpen] = useState(true)
   const [composerTab, setComposerTab] = useState<'reply' | 'note'>('reply')
   const [draft, setDraft] = useState('')
+  const [composerEditing, setComposerEditing] = useState(false)
   const [noteText, setNoteText] = useState('')
   const [directionDraft, setDirectionDraft] = useState('')
   const [approveBusy, setApproveBusy] = useState(false)
@@ -232,10 +233,12 @@ function InboxContent() {
 
   useEffect(() => {
     if (selected) {
-      setDraft(selected.currentDraft || selected.autoReply?.draft || '')
+      // Prefer scheduled follow-up/reply body when one is queued; else current draft.
+      setDraft(selected.autoReply?.draft || selected.currentDraft || '')
       setDirectionDraft(selected.outreachDirection ?? '')
       setApproveError(null)
       setComposerTab('reply')
+      setComposerEditing(false)
     }
   }, [selected?.id])
 
@@ -344,11 +347,13 @@ function InboxContent() {
   }
 
   const pendingApproval = selected && (selected.leadApproval ?? 'pending') === 'pending'
+  const hasQueuedAutoReply = Boolean(selected?.autoReply?.scheduledAt && selected.autoReply.draft)
   const selectedScheduledAt =
-    !pendingApproval && selected && (selected.messages ?? []).length === 0
-      ? selected.autoReply?.scheduledAt
+    !pendingApproval && selected?.autoReply?.scheduledAt
+      ? selected.autoReply.scheduledAt
       : undefined
   const selectedEta = selectedScheduledAt ? formatSendEta(selectedScheduledAt, now) : null
+  const composerLocked = Boolean(hasQueuedAutoReply && !composerEditing && !pendingApproval)
 
   return (
     <div className="relative flex h-full w-full min-h-0 min-w-0 flex-1 overflow-hidden bg-[#fffdf8] text-[var(--ink)] dark:bg-[#0c0c0e] dark:text-[#f4f4f6]">
@@ -811,21 +816,24 @@ function InboxContent() {
 
             <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-6 py-4">
               <div className="mx-auto max-w-[840px] space-y-3.5">
-                {selected.flaggedAsHot || selected.threadLabel === 'Hot' ? (
+                {selected.threadLabel === 'Hot' ? (
                   <div className="flex items-center gap-2 rounded-xl border border-[#f5dda6] bg-[#fff9ea] px-4 py-2.5 text-xs dark:border-[#523315] dark:bg-[#26180a]">
                     <Flame size={14} className="text-[#c2410c] dark:text-[#fb923c]" />
                     <span className="font-bold text-[#6e4600] dark:text-[#fed7aa]">
-                      Flagged as a Hot Lead
+                      Hot: they showed interest
                     </span>
                   </div>
                 ) : null}
 
                 {selectedEta && selectedScheduledAt ? (
-                  <div className="flex items-center justify-between rounded-xl border border-[#d8c5f8] bg-[#f5f0ff] px-4 py-2.5 text-xs dark:border-[#432377] dark:bg-[#1a132c]">
-                    <div className="flex items-center gap-2">
-                      <Clock size={14} className="text-[#673ab7]" />
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-[#d8c5f8] bg-[#f5f0ff] px-4 py-2.5 text-xs dark:border-[#432377] dark:bg-[#1a132c]">
+                    <div className="min-w-0 flex items-center gap-2">
+                      <Clock size={14} className="shrink-0 text-[#673ab7]" />
                       <span className="font-bold text-[#4527a0] dark:text-[#d8b4fe]">
-                        Auto-reply scheduled · {selectedEta.label}
+                        {(selected.messages ?? []).length === 0
+                          ? 'First DM scheduled'
+                          : 'Follow-up scheduled'}{' '}
+                        · {selectedEta.label}
                       </span>
                     </div>
                     <SendEtaChip scheduledAt={selectedScheduledAt} now={now} />
@@ -882,7 +890,11 @@ function InboxContent() {
                       ) : (
                         <WhatsAppIcon className="size-3 text-[#25D366]" />
                       )}
-                      Draft Reply to {selected.name.split(' ')[0] || 'lead'}
+                      {hasQueuedAutoReply && !pendingApproval
+                        ? (selected.messages ?? []).length === 0
+                          ? `Scheduled first DM to ${selected.name.split(' ')[0] || 'lead'}`
+                          : `Scheduled follow-up to ${selected.name.split(' ')[0] || 'lead'}`
+                        : `Draft reply to ${selected.name.split(' ')[0] || 'lead'}`}
                     </button>
                     <button
                       type="button"
@@ -904,13 +916,59 @@ function InboxContent() {
                         value={draft}
                         onChange={(event) => setDraft(event.target.value)}
                         rows={3}
-                        placeholder="Draft reply…"
-                        className="w-full resize-none bg-transparent px-2 text-xs outline-none"
+                        readOnly={composerLocked}
+                        placeholder={
+                          hasQueuedAutoReply
+                            ? 'Scheduled message…'
+                            : 'Draft a short reply…'
+                        }
+                        className={classNames(
+                          'w-full resize-none bg-transparent px-2 text-xs outline-none',
+                          composerLocked ? 'opacity-80' : '',
+                        )}
                       />
-                      <p className="mt-1 px-2 text-[10px] text-[var(--muted)]">
-                        First sends go through Approve &amp; schedule on pending leads. Later replies
-                        use Schedule quiet windows.
-                      </p>
+                      {selectedEta && selectedScheduledAt ? (
+                        <p className="mt-1 px-2 text-[10px] font-semibold text-[#4527a0] dark:text-[#d8b4fe]">
+                          Sends {selectedEta.label}
+                          {selectedEta.absolute ? ` · ${selectedEta.absolute}` : ''}
+                        </p>
+                      ) : (
+                        <p className="mt-1 px-2 text-[10px] text-[var(--muted)]">
+                          First sends go through Approve &amp; schedule. Quiet follow-ups land in the
+                          send window after a few quiet days.
+                        </p>
+                      )}
+                      {hasQueuedAutoReply && !pendingApproval ? (
+                        <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border)] pt-2 dark:border-[#242429]">
+                          {composerEditing ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDraft(selected.autoReply?.draft || draft)
+                                setComposerEditing(false)
+                              }}
+                              className="rounded-full border border-[var(--border)] px-3 py-1.5 text-[11px] font-bold dark:border-[#333]"
+                            >
+                              Cancel
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => setComposerEditing((open) => !open)}
+                            className="rounded-full border border-[var(--border)] px-3 py-1.5 text-[11px] font-bold dark:border-[#333]"
+                          >
+                            {composerEditing ? 'Done editing' : 'Edit'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled
+                            title="Send-now hooks into the outbound queue next"
+                            className="rounded-full bg-[var(--ink)] px-3 py-1.5 text-[11px] font-black text-white opacity-40 dark:bg-white dark:text-[#0c0c0e]"
+                          >
+                            Send now
+                          </button>
+                        </div>
+                      ) : null}
                     </div>
                   ) : (
                     <div className="pt-2">

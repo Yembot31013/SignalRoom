@@ -9,6 +9,8 @@ const PITCHY_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
   { pattern: /\bdear (sir|madam|mr\.|mrs\.)\b/i, reason: 'Over-formal email opener' },
   { pattern: /\bbest regards\b/i, reason: 'Email sign-off — keep WhatsApp/Telegram casual' },
   { pattern: /\bsincerely\b/i, reason: 'Email sign-off — keep WhatsApp/Telegram casual' },
+  { pattern: /\u2014|\u2013|--/, reason: 'Em/en dash or double hyphen — use a comma or new line' },
+  { pattern: /<media omitted>|media omitted/i, reason: 'WhatsApp media stub — cite real speech only' },
 ]
 
 export type SafetyLintResult =

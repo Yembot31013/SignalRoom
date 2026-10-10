@@ -28,6 +28,17 @@ describe('chat export', () => {
     expect(rows[0]?.text).toMatch(/logistics/i)
   })
 
+  it('drops WhatsApp <Media omitted> stubs so they never become outreach pain', () => {
+    const rows = parseChatExportText(
+      [
+        '[10/7/25, 2:14:03 PM] Ada Okonkwo: <Media omitted>',
+        '[10/7/25, 2:15:01 PM] Ada Okonkwo: need cheaper logistics',
+      ].join('\n'),
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.text).toMatch(/logistics/i)
+  })
+
   it('maps only roster members and skips admins when avoidAdmins', () => {
     const roster = [
       member({ id: 'm1', channelUserId: '234801', name: 'Ada Okonkwo' }),

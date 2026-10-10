@@ -104,6 +104,15 @@ describe('quiet follow-ups', () => {
     const draft = buildFollowUpDraft(lead())
     expect(draft.toLowerCase()).toContain('follow-up')
     expect(draft).not.toMatch(/https?:\/\//)
+    expect(draft).not.toMatch(/\u2014|--/)
     expect(lastOutboundAt(lead())).toBe(Date.parse('2026-10-01T10:00:00.000Z'))
+  })
+
+  it('never cites WhatsApp media stubs as the follow-up pain', () => {
+    const draft = buildFollowUpDraft(
+      lead({ signalQuote: '<Media omitted>', preview: '<Media omitted>' }),
+    )
+    expect(draft.toLowerCase()).not.toContain('media omitted')
+    expect(draft.toLowerCase()).toContain('your note')
   })
 })
