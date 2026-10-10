@@ -76,8 +76,16 @@ const TOOL_TITLES: Record<string, { title: string; subtitle: string }> = {
     subtitle: 'Filtered members from this listener',
   },
   searchGroupMessages: {
-    title: 'Message search',
-    subtitle: 'Keyword hits from stored or live Telegram',
+    title: 'Group message search',
+    subtitle: 'Bounded keyword hits (archive / roster / live)',
+  },
+  syncListenerArchive: {
+    title: 'Archive sync',
+    subtitle: 'Strategic Telegram backfill or forward catch-up',
+  },
+  ensureArchiveMember: {
+    title: 'Promote from archive',
+    subtitle: 'Lean roster card from durable message history',
   },
   getMemberHistory: {
     title: 'Member history',
@@ -109,7 +117,11 @@ const TOOL_TITLES: Record<string, { title: string; subtitle: string }> = {
   },
   ingestChatExport: {
     title: 'Chat export ingested',
-    subtitle: 'Mapped onto roster members only',
+    subtitle: 'Durable archive + lean roster patches',
+  },
+  runInRoomSearchWave: {
+    title: 'In-room search wave',
+    subtitle: 'Multi-angle archive search → ranked speakers',
   },
   listScheduledSends: {
     title: 'Outbound schedule',

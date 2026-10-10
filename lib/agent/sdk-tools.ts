@@ -22,11 +22,15 @@ import {
 import { createProposeLeadTool } from './tools/propose-lead'
 import { createListArtifactsTool, createReadArtifactTool } from './tools/read-artifact'
 import { createSearchGroupMessagesTool } from './tools/search-group-messages'
+import { createRunInRoomSearchWaveTool } from './tools/run-in-room-search-wave'
 import { createSearchMembersTool } from './tools/search-members'
 import { createSearchProjectDocsTool } from './tools/search-project-docs'
+import { createEnsureArchiveMemberTool } from './tools/ensure-archive-member'
+import { createSyncListenerArchiveTool } from './tools/sync-listener-archive'
 
 export function createSdkTools(ctx: AgentToolContext) {
   const pulse = createListListenerPulseTool(ctx)
+  const syncArchive = createSyncListenerArchiveTool(ctx)
   const searchDocs = createSearchProjectDocsTool(ctx)
   const groupInfo = createGetGroupInfoTool(ctx)
   const memberProfile = createGetMemberProfileTool(ctx)
@@ -35,6 +39,8 @@ export function createSdkTools(ctx: AgentToolContext) {
   const draft = createDraftOutreachTool(ctx)
   const searchMembers = createSearchMembersTool(ctx)
   const searchGroupMessages = createSearchGroupMessagesTool(ctx)
+  const runInRoomSearchWave = createRunInRoomSearchWaveTool(ctx)
+  const ensureArchiveMember = createEnsureArchiveMemberTool(ctx)
   const memberHistory = createGetMemberHistoryTool(ctx)
   const evaluateMember = createEvaluateMemberTool(ctx)
   const evaluateMembers = createEvaluateMembersTool(ctx)
@@ -53,6 +59,11 @@ export function createSdkTools(ctx: AgentToolContext) {
       description: pulse.description,
       inputSchema: pulse.inputSchema,
       execute: pulse.execute,
+    }),
+    syncListenerArchive: tool({
+      description: syncArchive.description,
+      inputSchema: syncArchive.inputSchema,
+      execute: syncArchive.execute,
     }),
     searchProjectDocs: tool({
       description: searchDocs.description,
@@ -93,6 +104,16 @@ export function createSdkTools(ctx: AgentToolContext) {
       description: searchGroupMessages.description,
       inputSchema: searchGroupMessages.inputSchema,
       execute: searchGroupMessages.execute,
+    }),
+    runInRoomSearchWave: tool({
+      description: runInRoomSearchWave.description,
+      inputSchema: runInRoomSearchWave.inputSchema,
+      execute: runInRoomSearchWave.execute,
+    }),
+    ensureArchiveMember: tool({
+      description: ensureArchiveMember.description,
+      inputSchema: ensureArchiveMember.inputSchema,
+      execute: ensureArchiveMember.execute,
     }),
     getMemberHistory: tool({
       description: memberHistory.description,

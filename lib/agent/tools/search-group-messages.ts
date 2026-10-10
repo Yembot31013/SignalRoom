@@ -13,7 +13,7 @@ const inputSchema = z.object({
     .enum(['archive', 'roster', 'live', 'all'])
     .optional()
     .describe(
-      'archive = blob/JSONL history (preferred); roster = per-member cache; live = Telegram search; all = try archive then roster then live.',
+      'archive = durable JSONL (preferred); roster = lean card cache; live = Telegram ephemeral keyword probe (does not store hits); all = archive → roster → live.',
     ),
   reason: z.string().min(1),
 })
@@ -26,7 +26,7 @@ export function createSearchGroupMessagesTool(ctx: AgentToolContext) {
     name: 'searchGroupMessages',
     label: 'Search group messages',
     description:
-      'Search this listener’s group messages by keyword. Prefers the message archive (blob/JSONL of Telegram history). Returns a small hit list — never the full archive. Then use getMemberHistory / evaluateMember on promising people.',
+      'Search this listener’s group messages by keyword. Prefers the durable archive (TG strategic window + WA export/live). live = ephemeral Telegram probe to confirm/check without storing. Returns a small hit list — never a full dump. Then ensureArchiveMember / evaluateMember on promising handles.',
     inputSchema,
     outputSchema: z.object({
       query: z.string(),
@@ -157,11 +157,16 @@ export function createSearchGroupMessagesTool(ctx: AgentToolContext) {
           archive
             ? `Archive holds ${archiveCount} messages` +
               (groupTotal ? ` in a ~${groupTotal}-member group` : '') +
-              (archive.backfill.done ? ' (backfill complete).' : ' (backfill still running).')
-            : 'No archive yet — open the listener to start Telegram history backfill.',
+              (archive.backfill.done
+                ? ` (strategic backfill done${archive.backfill.stopReason ? `: ${archive.backfill.stopReason}` : ''}).`
+                : ' (strategic backfill still running).')
+            : 'No archive yet — Telegram: open listener to start bounded history; WhatsApp: upload .txt export + live webhooks.',
           'Roster shows speakers / samples only — not every silent member.',
-          liveNote,
-          'Next: getMemberHistory or evaluateMember on promising handles — never request a full dump.',
+          liveNote ||
+            (mode === 'live' || hits.some((hit) => hit.source === 'live')
+              ? ' Live hits are ephemeral (not written to archive) unless you later promote via ensureArchiveMember from durable rows.'
+              : ''),
+          'Next: ensureArchiveMember if handle missing → getMemberHistory / evaluateMember — never request a full dump.',
         ]
           .filter(Boolean)
           .join(' '),

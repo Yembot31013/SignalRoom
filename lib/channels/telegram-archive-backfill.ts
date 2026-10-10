@@ -1,4 +1,4 @@
-import { Api } from 'teleproto'
+import { Api, type TelegramClient } from 'teleproto'
 import { shouldExcludeChannelRole } from '@/lib/channels/member-roles'
 import {
   appendArchiveMessages,
@@ -6,7 +6,13 @@ import {
   getMessageArchive,
   saveMessageArchive,
   type ArchiveMessage,
+  type MessageArchiveIndex,
 } from '@/lib/channels/message-archive'
+import {
+  TELEGRAM_ARCHIVE_BUDGET_MESSAGES,
+  filterMessagesNewerThan,
+  shouldStopBackfillForBudget,
+} from '@/lib/channels/telegram-archive-budget'
 import { resolveTelegramMemberCount } from '@/lib/channels/telegram-group-meta'
 import { telegramClientFromSession } from '@/lib/channels/telegram-login'
 import { createId } from '@/lib/ids'
@@ -20,6 +26,8 @@ import { nowIso, type Listener } from '@/lib/schemas'
 const PAGE_SIZE = 100
 /** One serverless/cron pass — resumable via archive.backfill cursor (not a full restart). */
 const MAX_PAGES_PER_RUN = 12
+/** Forward catch-up pages per sync once strategic backfill is done. */
+const MAX_CATCHUP_PAGES_PER_RUN = 2
 /** Cap Redis roster growth; archive still holds everyone. Agent can promote via search. */
 const ROSTER_SPEAKER_CAP = 800
 const SPEAKER_HISTORY_KEEP = 8
@@ -29,6 +37,8 @@ export type ArchiveBackfillResult = {
   appended: number
   pages: number
   done: boolean
+  mode: 'backfill' | 'catchup' | 'idle'
+  stopReason?: MessageArchiveIndex['backfill']['stopReason']
   archiveMessageCount: number
   groupMemberTotal?: number
   redFlag: boolean
@@ -36,15 +46,23 @@ export type ArchiveBackfillResult = {
 }
 
 /**
- * Page Telegram history into the blob/JSONL archive (not Redis roster dumps).
- * Speakers are upserted onto a capped lean roster; silent members stay archive-only.
- * Sync always resumes from oldestTelegramId — never restarts from scratch.
+ * Strategic Telegram archive:
+ * 1) Walk older history newest-first until budget OR end of history (not forever).
+ * 2) Once done, cheap forward catch-up of messages newer than newestTelegramId.
+ * Speakers stay on a capped lean roster; silent members stay archive-only.
  */
 export async function backfillTelegramMessageArchive(
   listener: Listener,
 ): Promise<ArchiveBackfillResult> {
   if (listener.channel !== 'telegram' || !listener.groupId || !listener.connectionId) {
-    return { appended: 0, pages: 0, done: true, archiveMessageCount: 0, redFlag: false }
+    return {
+      appended: 0,
+      pages: 0,
+      done: true,
+      mode: 'idle',
+      archiveMessageCount: 0,
+      redFlag: false,
+    }
   }
 
   const connection = await getConnection(listener.connectionId)
@@ -53,6 +71,7 @@ export async function backfillTelegramMessageArchive(
       appended: 0,
       pages: 0,
       done: false,
+      mode: 'idle',
       archiveMessageCount: 0,
       redFlag: true,
       warning: 'Telegram session is not connected.',
@@ -68,25 +87,16 @@ export async function backfillTelegramMessageArchive(
       groupId: listener.groupId,
     })
 
-  if (index.backfill.done) {
-    return {
-      appended: 0,
-      pages: 0,
-      done: true,
-      archiveMessageCount: index.messageCount,
-      groupMemberTotal: index.groupMemberTotal,
-      redFlag: false,
-    }
+  const budget =
+    index.backfill.budgetMaxMessages ?? TELEGRAM_ARCHIVE_BUDGET_MESSAGES
+  if (!index.backfill.budgetMaxMessages) {
+    index = await saveMessageArchive({
+      ...index,
+      backfill: { ...index.backfill, budgetMaxMessages: budget },
+    })
   }
 
   const client = await telegramClientFromSession(connection.sessionRef)
-  let appended = 0
-  let pages = 0
-  let redFlag = false
-  let warning: string | undefined
-  let offsetId = index.backfill.oldestTelegramId ?? 0
-  let rosterSize = (await getKv().smembers(keys.listenerMembers(listener.id))).length
-
   try {
     try {
       const total = await resolveTelegramMemberCount(client, listener.groupId)
@@ -97,98 +107,99 @@ export async function backfillTelegramMessageArchive(
       // optional
     }
 
+    if (index.backfill.done) {
+      return await catchUpTelegramArchive(listener, client, index)
+    }
+
+    return await walkOlderTelegramArchive(listener, client, index, budget)
+  } finally {
+    try {
+      await client.disconnect()
+    } catch {
+      // ignore
+    }
+  }
+}
+
+async function walkOlderTelegramArchive(
+  listener: Listener,
+  client: TelegramClient,
+  startIndex: MessageArchiveIndex,
+  budget: number,
+): Promise<ArchiveBackfillResult> {
+  let index = startIndex
+  let appended = 0
+  let pages = 0
+  let redFlag = false
+  let warning: string | undefined
+  let offsetId = index.backfill.oldestTelegramId ?? 0
+  let rosterSize = (await getKv().smembers(keys.listenerMembers(listener.id))).length
+  let hitEndOfHistory = false
+
+  try {
     for (let page = 0; page < MAX_PAGES_PER_RUN; page += 1) {
+      if (shouldStopBackfillForBudget(index.messageCount, budget)) {
+        index = await saveMessageArchive({
+          ...index,
+          backfill: {
+            ...index.backfill,
+            done: true,
+            stopReason: 'budget',
+            budgetMaxMessages: budget,
+            lastError: undefined,
+          },
+        })
+        break
+      }
+
       await touchTelegramSyncLock(listener.id)
 
-      const batch = await client.getMessages(listener.groupId, {
+      const batch = await client.getMessages(listener.groupId!, {
         limit: PAGE_SIZE,
         ...(offsetId > 0 ? { offsetId } : {}),
       })
       pages += 1
       if (!batch.length) {
+        hitEndOfHistory = true
         index = await saveMessageArchive({
           ...index,
-          backfill: { ...index.backfill, done: true },
+          backfill: {
+            ...index.backfill,
+            done: true,
+            stopReason: 'end_of_history',
+            budgetMaxMessages: budget,
+          },
         })
         break
       }
 
-      const rows: ArchiveMessage[] = []
-      const speakerMeta = new Map<string, { isBot: boolean; name: string }>()
-      let oldestInPage = offsetId || Number.MAX_SAFE_INTEGER
-      let newestInPage = index.backfill.newestTelegramId ?? 0
-
-      for (const message of batch) {
-        if (!(message instanceof Api.Message)) continue
-        if (!message.message?.trim()) continue
-        const telegramMsgId = Number(message.id)
-        if (!Number.isFinite(telegramMsgId)) continue
-        oldestInPage = Math.min(oldestInPage, telegramMsgId)
-        newestInPage = Math.max(newestInPage, telegramMsgId)
-        if (message.out) continue
-        const senderId = message.fromId instanceof Api.PeerUser ? String(message.fromId.userId) : null
-        if (!senderId) continue
-        const sender = message.sender
-        const isBot = Boolean(sender instanceof Api.User && sender.bot)
-        const senderName =
-          sender && sender instanceof Api.User
-            ? [sender.firstName, sender.lastName].filter(Boolean).join(' ').trim() ||
-              (sender.username ? `@${sender.username}` : senderId)
-            : senderId
-        speakerMeta.set(senderId, { isBot, name: senderName })
-        rows.push({
-          id: `tg_${listener.groupId}_${telegramMsgId}`,
-          telegramMsgId,
-          senderId,
-          senderName,
-          text: message.message.trim(),
-          sentAt: message.date
-            ? new Date(message.date * 1000).toISOString()
-            : nowIso(),
-        })
-      }
-
-      const written = await appendArchiveMessages(index, rows)
+      const parsed = parseTelegramBatch(listener.groupId!, batch, {
+        oldestSeed: offsetId,
+        newestSeed: index.backfill.newestTelegramId ?? 0,
+      })
+      const written = await appendArchiveMessages(index, parsed.rows)
       index = written.index
       appended += written.appended
+      rosterSize = await promoteSpeakers(listener, parsed.rows, parsed.speakerMeta, rosterSize)
 
-      // Promote speakers onto the lean roster (capped). Archive already has full text.
-      const bySender = new Map<string, ArchiveMessage[]>()
-      for (const row of rows) {
-        const list = bySender.get(row.senderId) ?? []
-        list.push(row)
-        bySender.set(row.senderId, list)
-      }
-      const senderBatches = [...bySender.entries()]
-      for (let i = 0; i < senderBatches.length; i += SPEAKER_UPSERT_CONCURRENCY) {
-        const slice = senderBatches.slice(i, i + SPEAKER_UPSERT_CONCURRENCY)
-        const results = await Promise.all(
-          slice.map(async ([senderId, senderRows]) => {
-            const meta = speakerMeta.get(senderId)
-            return upsertSpeakerMessages(listener, senderRows, {
-              isBot: meta?.isBot === true,
-              rosterSize,
-              allowCreate: rosterSize < ROSTER_SPEAKER_CAP,
-            })
-          }),
-        )
-        for (const result of results) {
-          if (result === 'created') rosterSize += 1
-        }
-      }
-
-      offsetId = oldestInPage
+      offsetId = parsed.oldestInPage
+      const hitShortPage = batch.length < PAGE_SIZE
+      const hitBudget = shouldStopBackfillForBudget(index.messageCount, budget)
+      hitEndOfHistory = hitShortPage
       index = await saveMessageArchive({
         ...index,
         backfill: {
           ...index.backfill,
           oldestTelegramId: offsetId,
-          newestTelegramId: newestInPage,
-          done: batch.length < PAGE_SIZE,
+          newestTelegramId: parsed.newestInPage,
+          done: hitShortPage || hitBudget,
+          stopReason: hitShortPage ? 'end_of_history' : hitBudget ? 'budget' : undefined,
+          budgetMaxMessages: budget,
+          lastError: undefined,
         },
       })
 
-      if (batch.length < PAGE_SIZE) break
+      if (hitShortPage || hitBudget) break
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
@@ -205,12 +216,6 @@ export async function backfillTelegramMessageArchive(
       error: message,
       redFlag,
     })
-  } finally {
-    try {
-      await client.disconnect()
-    } catch {
-      // ignore
-    }
   }
 
   logger.info('telegram.archive', 'backfill pass complete', {
@@ -219,6 +224,8 @@ export async function backfillTelegramMessageArchive(
     pages,
     archiveMessageCount: index.messageCount,
     done: index.backfill.done,
+    stopReason: index.backfill.stopReason,
+    hitEndOfHistory,
     rosterSize,
   })
 
@@ -226,11 +233,183 @@ export async function backfillTelegramMessageArchive(
     appended,
     pages,
     done: index.backfill.done,
+    mode: 'backfill',
+    stopReason: index.backfill.stopReason,
     archiveMessageCount: index.messageCount,
     groupMemberTotal: index.groupMemberTotal,
     redFlag,
     ...(warning ? { warning } : {}),
   }
+}
+
+/** Cheap tip sync — only messages newer than newestTelegramId. Never re-walk older history. */
+async function catchUpTelegramArchive(
+  listener: Listener,
+  client: TelegramClient,
+  startIndex: MessageArchiveIndex,
+): Promise<ArchiveBackfillResult> {
+  let index = startIndex
+  let appended = 0
+  let pages = 0
+  let redFlag = false
+  let warning: string | undefined
+  let rosterSize = (await getKv().smembers(keys.listenerMembers(listener.id))).length
+  const highWater = index.backfill.newestTelegramId ?? 0
+
+  try {
+    for (let page = 0; page < MAX_CATCHUP_PAGES_PER_RUN; page += 1) {
+      await touchTelegramSyncLock(listener.id)
+      const batch = await client.getMessages(listener.groupId!, {
+        limit: PAGE_SIZE,
+      })
+      pages += 1
+      if (!batch.length) break
+
+      const parsed = parseTelegramBatch(listener.groupId!, batch, {
+        oldestSeed: Number.MAX_SAFE_INTEGER,
+        newestSeed: highWater,
+      })
+      const fresh = filterMessagesNewerThan(parsed.rows, index.backfill.newestTelegramId)
+      if (fresh.length === 0) break
+
+      const written = await appendArchiveMessages(index, fresh)
+      index = written.index
+      appended += written.appended
+      rosterSize = await promoteSpeakers(listener, fresh, parsed.speakerMeta, rosterSize)
+
+      const newestInFresh = Math.max(
+        index.backfill.newestTelegramId ?? 0,
+        ...fresh.map((row) => row.telegramMsgId ?? 0),
+      )
+      index = await saveMessageArchive({
+        ...index,
+        backfill: {
+          ...index.backfill,
+          newestTelegramId: newestInFresh,
+          done: true,
+          stopReason: 'forward_caught_up',
+          lastError: undefined,
+        },
+      })
+
+      // Another page only if this page was full of brand-new ids (busy room).
+      if (fresh.length < PAGE_SIZE) break
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    redFlag = /FLOOD|RATE|WAIT|AUTH_KEY/i.test(message)
+    warning = redFlag
+      ? `Telegram rate-limited archive catch-up (${message.slice(0, 100)}).`
+      : message.slice(0, 160)
+    index = await saveMessageArchive({
+      ...index,
+      backfill: { ...index.backfill, lastError: warning },
+    })
+    logger.warn('telegram.archive', 'catch-up failed', {
+      listenerId: listener.id,
+      error: message,
+      redFlag,
+    })
+  }
+
+  logger.info('telegram.archive', 'catch-up pass complete', {
+    listenerId: listener.id,
+    appended,
+    pages,
+    archiveMessageCount: index.messageCount,
+    rosterSize,
+  })
+
+  return {
+    appended,
+    pages,
+    done: true,
+    mode: 'catchup',
+    stopReason: index.backfill.stopReason ?? 'forward_caught_up',
+    archiveMessageCount: index.messageCount,
+    groupMemberTotal: index.groupMemberTotal,
+    redFlag,
+    ...(warning ? { warning } : {}),
+  }
+}
+
+function parseTelegramBatch(
+  groupId: string,
+  batch: Awaited<ReturnType<TelegramClient['getMessages']>>,
+  seeds: { oldestSeed: number; newestSeed: number },
+): {
+  rows: ArchiveMessage[]
+  speakerMeta: Map<string, { isBot: boolean; name: string }>
+  oldestInPage: number
+  newestInPage: number
+} {
+  const rows: ArchiveMessage[] = []
+  const speakerMeta = new Map<string, { isBot: boolean; name: string }>()
+  let oldestInPage = seeds.oldestSeed || Number.MAX_SAFE_INTEGER
+  let newestInPage = seeds.newestSeed
+
+  for (const message of batch) {
+    if (!(message instanceof Api.Message)) continue
+    if (!message.message?.trim()) continue
+    const telegramMsgId = Number(message.id)
+    if (!Number.isFinite(telegramMsgId)) continue
+    oldestInPage = Math.min(oldestInPage, telegramMsgId)
+    newestInPage = Math.max(newestInPage, telegramMsgId)
+    if (message.out) continue
+    const senderId = message.fromId instanceof Api.PeerUser ? String(message.fromId.userId) : null
+    if (!senderId) continue
+    const sender = message.sender
+    const isBot = Boolean(sender instanceof Api.User && sender.bot)
+    const senderName =
+      sender && sender instanceof Api.User
+        ? [sender.firstName, sender.lastName].filter(Boolean).join(' ').trim() ||
+          (sender.username ? `@${sender.username}` : senderId)
+        : senderId
+    speakerMeta.set(senderId, { isBot, name: senderName })
+    rows.push({
+      id: `tg_${groupId}_${telegramMsgId}`,
+      telegramMsgId,
+      senderId,
+      senderName,
+      text: message.message.trim(),
+      sentAt: message.date ? new Date(message.date * 1000).toISOString() : nowIso(),
+    })
+  }
+
+  return { rows, speakerMeta, oldestInPage, newestInPage }
+}
+
+async function promoteSpeakers(
+  listener: Listener,
+  rows: ArchiveMessage[],
+  speakerMeta: Map<string, { isBot: boolean; name: string }>,
+  rosterSize: number,
+): Promise<number> {
+  const bySender = new Map<string, ArchiveMessage[]>()
+  for (const row of rows) {
+    const list = bySender.get(row.senderId) ?? []
+    list.push(row)
+    bySender.set(row.senderId, list)
+  }
+  let nextSize = rosterSize
+  const senderBatches = [...bySender.entries()]
+  for (let i = 0; i < senderBatches.length; i += SPEAKER_UPSERT_CONCURRENCY) {
+    const slice = senderBatches.slice(i, i + SPEAKER_UPSERT_CONCURRENCY)
+    const results = await Promise.all(
+      slice.map(async ([senderId, senderRows]) => {
+        const meta = speakerMeta.get(senderId)
+        return upsertSpeakerMessages(listener, senderRows, {
+          isBot: meta?.isBot === true,
+          rosterSize: nextSize,
+          allowCreate: nextSize < ROSTER_SPEAKER_CAP,
+        })
+      }),
+    )
+    for (const result of results) {
+      if (result === 'created') nextSize += 1
+    }
+  }
+  return nextSize
 }
 
 async function upsertSpeakerMessages(

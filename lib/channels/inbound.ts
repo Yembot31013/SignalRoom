@@ -23,6 +23,10 @@ import {
   saveMember,
 } from '@/lib/repos'
 import { deriveInboxStatus, inboxThreadLabel } from '@/lib/channels/inbox-status'
+import {
+  resolveThreadLabelAfterInbound,
+  resolveThreadLabelAfterOutbound,
+} from '@/lib/inbox/classify-reply'
 import { resolveSystemInitiatedLead } from '@/lib/channels/system-dm'
 import { tryArchiveWassenderChat } from '@/lib/channels/wassender-client'
 import { jidToHandle } from '@/lib/channels/wassender-parse'
@@ -373,13 +377,29 @@ async function appendLeadMessage(leadId: string, message: ThreadMessage): Promis
   const lead = await getLead(leadId)
   if (!lead) return
   const messages = [...lead.messages, message].slice(-80)
+  const inboxStatus = deriveInboxStatus(messages)
+  const fallbackLabel = inboxThreadLabel(inboxStatus)
+  const labeled =
+    message.sender === 'lead'
+      ? resolveThreadLabelAfterInbound({
+          previousLabel: lead.threadLabel,
+          fallbackLabel,
+          replyText: message.text,
+        })
+      : {
+          threadLabel: resolveThreadLabelAfterOutbound({
+            previousLabel: lead.threadLabel,
+            fallbackLabel,
+          }),
+        }
   const next: Lead = {
     ...lead,
     preview: message.text.slice(0, 180),
     timestamp: message.time,
     unread: message.sender === 'lead',
-    inboxStatus: deriveInboxStatus(messages),
-    threadLabel: inboxThreadLabel(deriveInboxStatus(messages)),
+    inboxStatus,
+    threadLabel: labeled.threadLabel,
+    ...(labeled.flaggedAsHot !== undefined ? { flaggedAsHot: labeled.flaggedAsHot } : {}),
     messages,
   }
   await saveLead(next)

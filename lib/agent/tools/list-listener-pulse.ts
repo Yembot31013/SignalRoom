@@ -137,15 +137,17 @@ export function createListListenerPulseTool(ctx: AgentToolContext) {
             (groupMemberTotal ? ` (group ≈ ${groupMemberTotal} members)` : '') +
             `; ${speakingCount} speaking.`,
           `${archiveMessageCount} messages in searchable archive` +
-            (archiveBackfillDone ? ' (backfill complete)' : ' (more history still queued)') +
-            `; ${rosterMessagesTotal} mirrored on roster cards.`,
+            (archiveBackfillDone
+              ? ` (strategic window done${archive?.backfill.stopReason ? `: ${archive.backfill.stopReason}` : ''})`
+              : ' (strategic backfill still queued)') +
+            `; ${rosterMessagesTotal} mirrored on lean roster cards.`,
           `Incoming: ${activity.messagesToday} today / ${activity.messagesThisWeek} this week (${activity.timeZone}).`,
           syncActivelyRunning
             ? 'Sync pass is ACTIVELY running right now (lock held).'
             : archiveBackfillDone
-              ? 'No sync pass in flight.'
-              : 'No sync pass in flight right now; cron/Sync will continue backfill from the cursor.',
-          'Use searchGroupMessages for keywords — do not expect the roster list to equal full group size.',
+              ? 'No sync pass in flight — Sync also runs a cheap forward catch-up for new TG messages.'
+              : 'No sync pass in flight right now; cron/Sync continues the bounded backfill from the cursor (not full history).',
+          'WA: history via .txt export + live webhooks. TG: recent strategic window + live keyword probe. Use searchGroupMessages — roster ≠ full group size.',
         ].join(' ')
       }
 

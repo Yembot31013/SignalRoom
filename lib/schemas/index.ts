@@ -8,7 +8,7 @@ export { targetingScopeSchema } from './targeting'
 export type { TargetingScope, TargetingDimension } from './targeting'
 export { listenerSchema, listenerWizardDraftSchema, wizardStepSchema } from './listener'
 export type { Listener, ListenerWizardDraft, WizardStep, ListenerStatus } from './listener'
-export { leadSchema, inboxFilterTabSchema } from './lead'
+export { leadSchema, inboxFilterTabSchema, threadLabelSchema } from './lead'
 export type { Lead, InboxFilterTab, ThreadMessage, ThreadLabel } from './lead'
 export { groupMemberSchema, memberStatusSchema, aiMindCategorySchema } from './member'
 export type {

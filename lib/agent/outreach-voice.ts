@@ -1,7 +1,6 @@
 /**
- * Channel-native 1:1 voice for WhatsApp / Telegram.
- * Pattern inspired by strong email sequences (hook → light value → soft CTA),
- * but shorter and more conversational for chat.
+ * Shared outreach voice for WhatsApp / Telegram 1:1 drafts.
+ * Pattern: Explee-style short clean pitches — personal hook, one value line, soft CTA.
  */
 
 export type OutreachStage = 'first' | 'followup' | 'reply'
@@ -10,6 +9,8 @@ export type OutreachDraftInput = {
   memberName: string
   pain: string
   signalQuote?: string
+  company?: string
+  role?: string
   stage?: OutreachStage
   /** One-line offer from brief / targeting */
   offerLine?: string
@@ -23,56 +24,74 @@ export type OutreachDraftInput = {
 export function outreachVoiceInstructions(channel: 'whatsapp' | 'telegram' = 'whatsapp'): string {
   const label = channel === 'telegram' ? 'Telegram' : 'WhatsApp'
   return [
-    `${label} 1:1 voice (critical — not email):`,
-    '- Sound like a sharp human on chat: short, warm, specific. Not a formal letter.',
-    '- Structure that works: (1) connect to THEIR concrete signal, (2) one plain value line, (3) one soft CTA (question or light offer).',
-    '- Too much copy kills replies. Prefer 2–5 short lines. No walls of text, no “Dear…”, no “Best regards”.',
+    `${label} 1:1 voice (Explee-style: short, clean, human — not email):`,
+    '- Length: first DM 2–4 short lines; follow-up 2–3; reply after interest can be slightly longer but still scannable.',
+    '- Structure: (1) personal hook from their role/company/signal, (2) one clear value line, (3) one soft CTA.',
+    '- Soft CTAs only: "Reply and I will send…", "Worth a quick reply?", "Happy to share a short one-pager." Never hard-sell.',
+    '- Sound like a sharp peer on chat. Prefer concrete ops language over buzzwords.',
+    '- Too much copy kills replies. No walls of text, no "Dear…", no "Best regards", no pitch decks.',
     '- Skip em dashes and double hyphens. Use commas or a new line.',
-    '- Never pitch in the group. Never hard-sell (“buy now”, “guaranteed”, “limited time”).',
-    '- First DM: cite a real detail from their message/ops, one clarifying question OR a low-friction offer (e.g. short checklist). Do NOT drop the calendar link yet.',
-    '- Follow-up (after several quiet days): shorter bump that re-anchors the pain — still no calendar spam.',
-    '- After they show interest (“I’ll check it out”, questions, yes): THEN share plans/pricing briefly and the booking link if one exists in the brief.',
-    '- Use the workspace First DM / Do say / Never say / Booking fields when present. Never invent a calendar URL.',
-    '- Personalize with company, role, city, or ops detail when grounded — never invent facts.',
+    '- Never pitch in the group. Never invent prices, customers, or calendar URLs.',
+    '- First DM: cite a real detail (role, company, or their signal), one value line, soft ask. Do NOT drop the calendar link yet.',
+    '- Follow-up (after quiet days): shorter bump that re-anchors the same pain; invite a yes or a clear no — still no calendar.',
+    '- After they show interest ("interested", "share more", questions, yes): answer briefly, offer ideas/details, THEN booking link if one exists in the brief.',
+    '- Use workspace First DM / Do say / Never say / Booking fields when present. Personalize with grounded company/role/city — never invent facts.',
   ].join('\n')
 }
 
 export function composeHeuristicOutreachDraft(input: OutreachDraftInput): string {
   const first = firstName(input.memberName)
   const pain = clampPhrase(input.pain, 90)
-  const signal = clampPhrase(input.signalQuote || input.pain, 100)
-  const offer =
-    clampPhrase(input.offerLine || 'we help teams keep dispatch and proof in one place', 120)
-  const soft =
-    clampPhrase(input.softAsset || 'a short one-page checklist', 80)
+  const offer = clampPhrase(
+    input.offerLine || 'we help teams cut the busywork around follow-ups and handoffs',
+    140,
+  )
+  const soft = clampPhrase(input.softAsset || 'a short one-pager', 80)
   const stage = input.stage ?? 'first'
   const booking = input.bookingLink?.trim()
+  const hook = personalHook(input)
 
   if (stage === 'followup') {
     return [
       `Hi ${first}, quick follow-up on my note about ${pain}.`,
-      `Still curious how you handle that day to day — if useful I can send ${soft}.`,
+      `If that still shows up, I can share ${soft}. Worth a quick reply? If not, just say so.`,
     ].join('\n')
   }
 
   if (stage === 'reply') {
     const lines = [
       `Hi ${first}, glad that landed.`,
-      `If it helps, happy to walk through how ${offer} for teams like yours.`,
+      `Happy to share a few concrete ideas on ${pain}, or send ${soft} if you prefer async.`,
     ]
     if (booking) {
-      lines.push(`Easiest is grab any time that works: ${booking}`)
-    } else {
-      lines.push(`What does follow-up on that look like for you now?`)
+      lines.push(`If useful, grab a slot here: ${booking}`)
     }
     return lines.join('\n')
   }
 
   return [
-    `Hi ${first}, saw your note about ${signal}.`,
+    `Hi ${first}, ${hook}.`,
     `${capitalize(offer)}.`,
-    `What does that look like for you now? If useful I can send ${soft}.`,
+    `Reply and I will send ${soft}. No obligation.`,
   ].join('\n')
+}
+
+function personalHook(input: OutreachDraftInput): string {
+  const company = input.company?.trim()
+  const role = input.role?.trim()
+  const signal = input.signalQuote?.trim()
+  const pain = clampPhrase(input.pain, 90)
+
+  if (company && role) {
+    return `you're ${role} at ${company}`
+  }
+  if (company) {
+    return `you work at ${company}`
+  }
+  if (signal) {
+    return `saw your note about ${clampPhrase(signal, 100)}`
+  }
+  return `saw your note about ${pain}`
 }
 
 export function firstName(fullName: string): string {

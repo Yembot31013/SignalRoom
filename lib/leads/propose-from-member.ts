@@ -18,6 +18,68 @@ export type ProposeFromMemberResult = {
   note: string
 }
 
+function buildLeadProfile(input: {
+  member: Awaited<ReturnType<typeof getMember>>
+  listener: NonNullable<Awaited<ReturnType<typeof getListener>>>
+  draft: string
+  outreachDirection: string
+  reason: string
+}) {
+  const { member, listener, draft, outreachDirection, reason } = input
+  if (!member) {
+    throw new Error('Member required')
+  }
+
+  const company =
+    member.company?.trim() ||
+    listener.groupName?.trim() ||
+    listener.name.trim() ||
+    ''
+  const role = member.role?.trim() || ''
+  const bio = (member.profileAbout ?? '').trim()
+  const signalQuote = (member.lastSnippet || '').slice(0, 180)
+  const signalContext =
+    outreachDirection ||
+    reason ||
+    (company
+      ? `Active in ${company}${role ? ` as ${role}` : ''} — flagged by listener ${listener.name}.`
+      : `Flagged by listener ${listener.name}.`)
+
+  const reasons = Array.from(
+    new Set(
+      [
+        reason,
+        company ? `From ${company}` : null,
+        role ? `Role: ${role}` : null,
+        member.messagesCount > 0 ? `${member.messagesCount} group messages seen` : null,
+        listener.groupName ? `Group: ${listener.groupName}` : null,
+        member.status === 'high-intent' ? 'High-intent signal' : null,
+      ].filter((row): row is string => Boolean(row && row.trim())),
+    ),
+  ).slice(0, 8)
+
+  return {
+    name: member.name.trim() || member.channelUserId,
+    role,
+    company,
+    bio,
+    source: listener.groupName || listener.name,
+    listenerName: listener.name,
+    phone: member.channelUserId,
+    handle: member.channelUserId,
+    preview: draft.slice(0, 180),
+    intentScore: member.intentScore ?? 50,
+    dealEstimate: '',
+    signalQuote,
+    signalContext,
+    reasons,
+    outreachDirection,
+    flaggedAsHot: member.status === 'high-intent',
+    ...(member.avatarUrl ? { avatarUrl: member.avatarUrl } : {}),
+    ...(member.profileAbout ? { profileAbout: member.profileAbout } : {}),
+  }
+}
+
 export async function proposeFromMember(
   input: ProposeFromMemberInput,
 ): Promise<ProposeFromMemberResult> {
@@ -36,28 +98,23 @@ export async function proposeFromMember(
   const draft = input.draft.trim()
   const outreachDirection = input.outreachDirection.trim()
   const reason = input.reason.trim() || 'Operator approved from Mind'
+  const profile = buildLeadProfile({
+    member,
+    listener,
+    draft,
+    outreachDirection,
+    reason,
+  })
 
   if (member.inboxLeadId) {
     const existingLead = await getLead(member.inboxLeadId)
     if (existingLead && existingLead.workspaceId === input.workspaceId) {
       await saveLead({
         ...existingLead,
-        name: member.name || existingLead.name,
-        role: member.role ?? existingLead.role,
-        company: member.company || existingLead.company || listener.groupName || listener.name,
-        bio: member.profileAbout ?? existingLead.bio,
-        source: listener.groupName || listener.name,
-        listenerName: listener.name,
-        ...(member.avatarUrl ? { avatarUrl: member.avatarUrl } : {}),
-        ...(member.profileAbout ? { profileAbout: member.profileAbout } : {}),
-        preview: draft.slice(0, 180),
+        ...profile,
         timestamp: nowIso(),
-        intentScore: member.intentScore ?? existingLead.intentScore,
-        signalQuote: member.lastSnippet.slice(0, 180) || existingLead.signalQuote,
-        signalContext: reason,
-        reasons: Array.from(new Set([reason, ...existingLead.reasons])).slice(0, 8),
         currentDraft: draft,
-        outreachDirection,
+        reasons: Array.from(new Set([...profile.reasons, ...existingLead.reasons])).slice(0, 8),
         leadApproval:
           existingLead.leadApproval === 'approved' ? 'approved' : 'pending',
       })
@@ -79,38 +136,20 @@ export async function proposeFromMember(
   }
 
   const leadId = createId('lead')
-  const handle = member.channelUserId
   const stamped = nowIso()
   await saveLead({
     id: leadId,
     workspaceId: input.workspaceId,
     listenerId: input.listenerId,
     memberId: member.id,
-    name: member.name,
-    role: member.role ?? '',
-    company: member.company || listener.groupName || listener.name,
-    bio: member.profileAbout ?? '',
-    source: listener.groupName || listener.name,
-    listenerName: listener.name,
     channel: listener.channel,
-    phone: handle,
-    handle,
-    ...(member.avatarUrl ? { avatarUrl: member.avatarUrl } : {}),
-    ...(member.profileAbout ? { profileAbout: member.profileAbout } : {}),
+    ...profile,
     inboxStatus: 'needs-reply',
-    threadLabel: member.status === 'high-intent' ? 'Hot' : 'Needs reply',
-    flaggedAsHot: member.status === 'high-intent',
-    preview: draft.slice(0, 180),
+    threadLabel: profile.flaggedAsHot ? 'Hot' : 'Needs reply',
     timestamp: stamped,
     unread: false,
     starred: false,
-    intentScore: member.intentScore ?? 50,
-    dealEstimate: '',
-    signalQuote: member.lastSnippet.slice(0, 180),
-    signalContext: reason,
-    reasons: [reason],
     currentDraft: draft,
-    outreachDirection,
     leadApproval: 'pending',
     messages: [],
     notes: [
@@ -118,9 +157,11 @@ export async function proposeFromMember(
         id: `note_${leadId}_seed`,
         author: 'Listener',
         text: [
+          profile.company ? `Company: ${profile.company}` : null,
+          profile.role ? `Role: ${profile.role}` : null,
           outreachDirection ? `Angle: ${outreachDirection}` : null,
           reason ? `Why: ${reason}` : null,
-          member.lastSnippet ? `Signal: “${member.lastSnippet.slice(0, 140)}”` : null,
+          profile.signalQuote ? `Signal: “${profile.signalQuote.slice(0, 140)}”` : null,
         ]
           .filter(Boolean)
           .join('\n'),

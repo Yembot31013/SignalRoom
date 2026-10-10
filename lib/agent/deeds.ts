@@ -27,6 +27,16 @@ const DEED_COPY: Record<string, { running: string; done: string; error: string }
     done: 'Searched group messages',
     error: 'Message search failed',
   },
+  syncListenerArchive: {
+    running: 'Syncing message archive…',
+    done: 'Archive sync pass done',
+    error: 'Archive sync failed',
+  },
+  ensureArchiveMember: {
+    running: 'Loading speaker from archive…',
+    done: 'Speaker loaded onto roster',
+    error: 'Could not load speaker',
+  },
   getMemberProfile: {
     running: 'Loading member profile…',
     done: 'Loaded member profile',
@@ -91,6 +101,11 @@ const DEED_COPY: Record<string, { running: string; done: string; error: string }
     running: 'Ingesting chat export…',
     done: 'Chat export ingested',
     error: 'Export ingest failed',
+  },
+  runInRoomSearchWave: {
+    running: 'Running in-room search wave…',
+    done: 'In-room search wave ready',
+    error: 'Search wave failed',
   },
   listScheduledSends: {
     running: 'Checking outbound schedule…',

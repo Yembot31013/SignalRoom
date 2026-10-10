@@ -18,6 +18,7 @@ const inputSchema = z.object({
   signalQuote: z.string().max(280).optional(),
   stage: z.enum(['first', 'followup', 'reply']).default('first'),
   companyOrContext: z.string().max(200).optional(),
+  role: z.string().max(120).optional(),
 })
 
 const outputSchema = z.object({
@@ -46,7 +47,7 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
         return `${label} for ${parsed.data.memberName}`
       },
     },
-    execute: async ({ memberName, pain, signalQuote, stage, companyOrContext }) => {
+    execute: async ({ memberName, pain, signalQuote, stage, companyOrContext, role }) => {
       const listener = await getListener(ctx.listenerId)
       const workspace = await getWorkspace(ctx.workspaceId)
       const targeting = listener?.targetingScopeId
@@ -70,6 +71,8 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
         memberName,
         pain,
         signalQuote,
+        company: companyOrContext,
+        role,
         stage: stage as OutreachStage,
         offerLine,
         softAsset,
@@ -85,14 +88,15 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
               outreachVoiceInstructions(channel),
               'Return ONLY the message body the operator would send 1:1. No quotes, no markdown fences, no commentary.',
               'Ground on the brief. Do not invent customers, prices, or booking URLs.',
+              'Match Explee quality: short, scannable, one soft CTA. Prefer "Reply and I will send…" over hard asks.',
               stage === 'reply' && bookingLink
                 ? `Booking link available (use only because stage=reply): ${bookingLink}`
                 : 'Do not include a calendar/booking link in this draft.',
               stage === 'first'
-                ? 'This is a FIRST DM after a real group signal.'
+                ? 'This is a FIRST DM after a real group signal. Hook from role/company/signal, one value line, soft CTA.'
                 : stage === 'followup'
-                  ? 'This is a FOLLOW-UP after quiet days with no reply.'
-                  : 'This is a REPLY after the lead showed interest.',
+                  ? 'This is a FOLLOW-UP after quiet days with no reply. Re-anchor the pain; invite a yes or a clear no.'
+                  : 'This is a REPLY after the lead showed interest. Share ideas/details first; booking only if natural.',
             ].join('\n'),
             prompt: [
               projectBrief(workspace.docs),
@@ -101,6 +105,7 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
                 : '',
               `Member: ${memberName}`,
               companyOrContext ? `Context: ${companyOrContext}` : '',
+              role ? `Role: ${role}` : '',
               `Pain / angle: ${pain}`,
               signalQuote ? `Their signal: ${signalQuote}` : '',
               `Stage: ${stage}`,

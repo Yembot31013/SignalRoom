@@ -70,6 +70,7 @@ describe('registries', () => {
     expect(getAgentTool('readArtifact', ctx)?.name).toBe('readArtifact')
     expect(getAgentTool('searchMembers', ctx)?.name).toBe('searchMembers')
     expect(getAgentTool('searchGroupMessages', ctx)?.name).toBe('searchGroupMessages')
+    expect(getAgentTool('runInRoomSearchWave', ctx)?.name).toBe('runInRoomSearchWave')
     expect(getAgentTool('syncListenerArchive', ctx)?.name).toBe('syncListenerArchive')
     expect(getAgentTool('ensureArchiveMember', ctx)?.name).toBe('ensureArchiveMember')
     expect(getAgentTool('evaluateMembers', ctx)?.name).toBe('evaluateMembers')

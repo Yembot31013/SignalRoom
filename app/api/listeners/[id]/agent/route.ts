@@ -1,5 +1,8 @@
 import { isStepCount } from 'ai'
 import {
+  LISTENER_AGENT_MAX_STEPS,
+} from '@/lib/agent/step-limits'
+import {
   convertToModelMessages,
   createUIMessageStreamResponse,
   generateId,
@@ -148,7 +151,7 @@ export async function POST(
         }),
         messages: await convertToModelMessages(messages),
         tools,
-        stopWhen: isStepCount(8),
+        stopWhen: isStepCount(LISTENER_AGENT_MAX_STEPS),
       })
 
       return createUIMessageStreamResponse({

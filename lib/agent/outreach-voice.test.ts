@@ -18,8 +18,22 @@ describe('outreach voice', () => {
     expect(draft).toContain('Hi Eze')
     expect(draft).toContain('IBETO')
     expect(draft.toLowerCase()).toContain('checklist')
+    expect(draft.toLowerCase()).toContain('reply and i will send')
     expect(draft).not.toMatch(/https?:\/\//)
     expect(draft.split('\n').length).toBeLessThanOrEqual(5)
+  })
+
+  it('prefers role + company hook when grounded', () => {
+    const draft = composeHeuristicOutreachDraft({
+      memberName: 'Ada Okonkwo',
+      pain: 'manual follow-ups',
+      company: 'Rotation Machines',
+      role: 'Head of Sales',
+      stage: 'first',
+      softAsset: 'a short one-pager',
+    })
+    expect(draft).toContain("you're Head of Sales at Rotation Machines")
+    expect(draft.toLowerCase()).toContain('no obligation')
   })
 
   it('follow-up stays light and still avoids calendar', () => {
@@ -30,6 +44,7 @@ describe('outreach voice', () => {
       bookingLink: 'https://calendar.example/demo',
     })
     expect(draft.toLowerCase()).toContain('follow-up')
+    expect(draft.toLowerCase()).toContain('worth a quick reply')
     expect(draft).not.toContain('calendar.example')
   })
 
@@ -43,11 +58,13 @@ describe('outreach voice', () => {
     })
     expect(draft).toContain('https://calendar.app.google/demo')
     expect(draft.toLowerCase()).toContain('glad')
+    expect(draft.toLowerCase()).toContain('ideas')
   })
 
   it('exports channel voice rules for prompts', () => {
     expect(outreachVoiceInstructions('whatsapp')).toContain('WhatsApp')
     expect(outreachVoiceInstructions('telegram')).toContain('calendar')
+    expect(outreachVoiceInstructions('whatsapp').toLowerCase()).toContain('soft cta')
   })
 
   it('avoids using raw phone handles as names', () => {

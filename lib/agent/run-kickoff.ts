@@ -6,6 +6,7 @@ import {
   toUIMessageStream,
   type UIMessage,
 } from 'ai'
+import { LISTENER_KICKOFF_MAX_STEPS } from '@/lib/agent/step-limits'
 import { hasAnyAiKey, resolveLanguageModel } from '@/lib/ai/provider'
 import { isKickoffUserMessage } from '@/lib/agent/kickoff'
 import { buildListenerInstructions } from '@/lib/agent/prompt'
@@ -82,7 +83,7 @@ export async function ensureListenerKickoffReply(
       }),
       messages: await convertToModelMessages(latestMessages),
       tools,
-      stopWhen: isStepCount(8),
+      stopWhen: isStepCount(LISTENER_KICKOFF_MAX_STEPS),
     })
 
     const uiStream = toUIMessageStream({

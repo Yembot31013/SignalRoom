@@ -1,0 +1,134 @@
+import type { ThreadLabel } from '@/lib/schemas'
+
+export type ReplyClass = 'hot' | 'not_interested' | 'out_of_office' | 'email_changed' | 'neutral'
+
+/**
+ * Classify an inbound lead reply the way Explee labels threads:
+ * Hot (interest), Not interested, Out of office, email-changed, or neutral.
+ */
+export function classifyLeadReply(text: string): ReplyClass {
+  const raw = text.replace(/\s+/g, ' ').trim()
+  if (!raw) return 'neutral'
+  const lower = raw.toLowerCase()
+
+  if (
+    /\bout of (the )?office\b/.test(lower) ||
+    /\bon leave\b/.test(lower) ||
+    /\bcurrently (away|out)\b/.test(lower) ||
+    /\bwill return on\b/.test(lower) ||
+    /\bon business travel\b/.test(lower) ||
+    /\bi am currently out\b/.test(lower)
+  ) {
+    return 'out_of_office'
+  }
+
+  if (
+    /\bno longer (with|affiliated|works?)\b/.test(lower) ||
+    /\bemail changed\b/.test(lower) ||
+    /\bplease (address|refer|contact).{0,40}(instead|going forward|@)\b/.test(lower) ||
+    /\bwrong (person|email|address)\b/.test(lower) ||
+    /\bnot the right (person|contact)\b/.test(lower)
+  ) {
+    return 'email_changed'
+  }
+
+  // Explicit declines before interest (so "not interested" is not Hot).
+  if (
+    /\bnot interested\b/.test(lower) ||
+    /\bno thank(s| you)\b/.test(lower) ||
+    /\bplease remove\b/.test(lower) ||
+    /\bunsubscribe\b/.test(lower) ||
+    /\bwe do not\b/.test(lower) ||
+    /\bwe don't\b/.test(lower) ||
+    /\bdon't (do|need|want)\b/.test(lower) ||
+    /\bstop (emailing|messaging|contacting)\b/.test(lower)
+  ) {
+    return 'not_interested'
+  }
+
+  // Interest before bare "no…" so "No, but share pricing" stays Hot.
+  if (
+    /\binterested\b/.test(lower) ||
+    /\bsounds interesting\b/.test(lower) ||
+    /\bthat would be great\b/.test(lower) ||
+    /\bmore details?\b/.test(lower) ||
+    /\bshare (more|your ideas|the)\b/.test(lower) ||
+    /\bpls? (share|shear|send)\b/.test(lower) ||
+    /\blet'?s talk\b/.test(lower) ||
+    /\bschedule\b/.test(lower) ||
+    /\bfinancial implications?\b/.test(lower) ||
+    /\bpricing\b/.test(lower) ||
+    /\bhow much\b/.test(lower) ||
+    /\bwhere (are you|is your company) based\b/.test(lower) ||
+    /\bopen to\b/.test(lower) ||
+    /\bhave an opening\b/.test(lower) ||
+    /\bwould like to (see|know|hear)\b/.test(lower) ||
+    /\bkindly share\b/.test(lower) ||
+    /\btell me (more|in detail)\b/.test(lower)
+  ) {
+    return 'hot'
+  }
+
+  if (/^(no|nope|nah)([,.!\s]|$)/i.test(raw)) {
+    return 'not_interested'
+  }
+
+  return 'neutral'
+}
+
+/**
+ * Map a reply class onto durable thread labels.
+ * email_changed has no schema label — leave unlabeled so the tab fallback (Needs reply) applies.
+ */
+export function labelForReplyClass(kind: ReplyClass): {
+  threadLabel?: ThreadLabel
+  flaggedAsHot?: boolean
+} {
+  if (kind === 'hot') return { threadLabel: 'Hot', flaggedAsHot: true }
+  if (kind === 'not_interested') return { threadLabel: 'Not interested', flaggedAsHot: false }
+  if (kind === 'out_of_office') return { threadLabel: 'Out of office', flaggedAsHot: false }
+  return {}
+}
+
+const PROTECTED_LABELS = new Set<ThreadLabel>(['Demo Booked', 'Reply scheduled'])
+
+/** Labels that should stick across our outbound sends (Explee keeps Hot/OOO/Not interested). */
+const STICKY_LABELS = new Set<ThreadLabel>([
+  'Demo Booked',
+  'Reply scheduled',
+  'Hot',
+  'Out of office',
+  'Not interested',
+])
+
+/**
+ * After an inbound lead message: keep Demo Booked / scheduled, otherwise apply reply class,
+ * else fall back to the tab-derived label (Needs reply / Got reply / Sent).
+ */
+export function resolveThreadLabelAfterInbound(input: {
+  previousLabel: ThreadLabel
+  fallbackLabel: ThreadLabel
+  replyText: string
+}): { threadLabel: ThreadLabel; flaggedAsHot?: boolean } {
+  if (PROTECTED_LABELS.has(input.previousLabel)) {
+    return { threadLabel: input.previousLabel }
+  }
+  const kind = classifyLeadReply(input.replyText)
+  const mapped = labelForReplyClass(kind)
+  if (mapped.threadLabel) {
+    return {
+      threadLabel: mapped.threadLabel,
+      ...(mapped.flaggedAsHot !== undefined ? { flaggedAsHot: mapped.flaggedAsHot } : {}),
+    }
+  }
+  return { threadLabel: input.fallbackLabel }
+}
+
+/** After our outbound message: keep sticky semantic labels; otherwise use tab fallback. */
+export function resolveThreadLabelAfterOutbound(input: {
+  previousLabel: ThreadLabel
+  fallbackLabel: ThreadLabel
+}): ThreadLabel {
+  if (STICKY_LABELS.has(input.previousLabel)) return input.previousLabel
+  return input.fallbackLabel
+}

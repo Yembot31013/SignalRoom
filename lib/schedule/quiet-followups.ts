@@ -73,6 +73,8 @@ export function buildFollowUpDraft(lead: Lead, offerLine?: string): string {
     memberName: lead.name,
     pain: pain.slice(0, 90),
     signalQuote: lead.signalQuote?.slice(0, 100),
+    company: lead.company,
+    role: lead.role,
     stage: 'followup',
     offerLine,
   })

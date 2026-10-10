@@ -20,6 +20,7 @@ import {
 import { createProposeLeadTool } from './propose-lead'
 import { createListArtifactsTool, createReadArtifactTool } from './read-artifact'
 import { createSearchGroupMessagesTool } from './search-group-messages'
+import { createRunInRoomSearchWaveTool } from './run-in-room-search-wave'
 import { createSearchMembersTool } from './search-members'
 import { createSearchProjectDocsTool } from './search-project-docs'
 import { createEnsureArchiveMemberTool } from './ensure-archive-member'
@@ -38,6 +39,7 @@ export function createAgentToolset(ctx: AgentToolContext) {
     createDraftOutreachTool(ctx),
     createSearchMembersTool(ctx),
     createSearchGroupMessagesTool(ctx),
+    createRunInRoomSearchWaveTool(ctx),
     createEnsureArchiveMemberTool(ctx),
     createGetMemberHistoryTool(ctx),
     createEvaluateMemberTool(ctx),
