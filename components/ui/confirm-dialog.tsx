@@ -80,7 +80,12 @@ export function ConfirmDialog({
           </ActionButton>
           <ActionButton
             busy={busy}
-            onClick={onConfirm}
+            onClick={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+              if (busy) return
+              onConfirm()
+            }}
             className={
               tone === 'danger'
                 ? 'rounded-full bg-red-600 px-3.5 py-1.5 text-xs font-black text-white hover:bg-red-700'

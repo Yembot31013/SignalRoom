@@ -4,6 +4,8 @@ import { AppError, errorResponse, ok } from '@/lib/errors'
 import { deleteListener, requireListener, setListenerStatus } from '@/lib/repos'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
 
+export const maxDuration = 60
+
 type Params = { params: Promise<{ id: string }> }
 
 const patchSchema = z.object({

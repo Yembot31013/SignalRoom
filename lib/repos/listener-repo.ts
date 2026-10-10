@@ -139,29 +139,66 @@ export async function setListenerStatus(
   return saveListener({ ...listener, status })
 }
 
+const DELETE_BATCH = 40
+
 /** Remove a listener and its roster / conversation / artifacts / owned targeting. */
 export async function deleteListener(listenerId: string): Promise<void> {
   const listener = await getListener(listenerId)
   if (!listener) return
 
   const kv = getKv()
+  const pendingDeletes: string[] = []
+
+  // Roster — mget + batched deletes (sequential get/del hangs on large Telegram rooms).
   const memberIds = await kv.smembers(keys.listenerMembers(listenerId))
-  for (const memberId of memberIds) {
-    const member = await getKv().get(keys.member(memberId))
-    if (member && typeof member === 'object' && member !== null && 'channelUserId' in member) {
-      const handle = String((member as { channelUserId?: unknown }).channelUserId ?? '')
-      if (handle) await kv.del(keys.memberByHandle(listenerId, handle))
+  for (let i = 0; i < memberIds.length; i += DELETE_BATCH) {
+    const slice = memberIds.slice(i, i + DELETE_BATCH)
+    const rows = await kv.mget(slice.map((id) => keys.member(id)))
+    for (let j = 0; j < slice.length; j++) {
+      const memberId = slice[j]!
+      pendingDeletes.push(keys.member(memberId))
+      const member = rows[j]
+      if (member && typeof member === 'object' && member !== null && 'channelUserId' in member) {
+        const handle = String((member as { channelUserId?: unknown }).channelUserId ?? '')
+        if (handle) pendingDeletes.push(keys.memberByHandle(listenerId, handle))
+      }
     }
-    await kv.del(keys.member(memberId))
   }
-  await kv.del(keys.listenerMembers(listenerId))
-  await kv.del(keys.listenerConversation(listenerId))
+  pendingDeletes.push(keys.listenerMembers(listenerId), keys.listenerConversation(listenerId))
 
   const artifactIds = await kv.smembers(keys.listenerArtifacts(listenerId))
   for (const artifactId of artifactIds) {
-    await kv.del(keys.artifact(artifactId))
+    pendingDeletes.push(keys.artifact(artifactId))
   }
-  await kv.del(keys.listenerArtifacts(listenerId))
+  pendingDeletes.push(keys.listenerArtifacts(listenerId))
+
+  // Message archive + sync bookkeeping.
+  const archiveRaw = await kv.get(keys.listenerMessageArchive(listenerId))
+  if (archiveRaw && typeof archiveRaw === 'object' && archiveRaw !== null && 'chunks' in archiveRaw) {
+    const chunks = (archiveRaw as { chunks?: unknown }).chunks
+    if (Array.isArray(chunks)) {
+      for (const chunk of chunks) {
+        if (!chunk || typeof chunk !== 'object') continue
+        const pathname =
+          'pathname' in chunk && typeof (chunk as { pathname?: unknown }).pathname === 'string'
+            ? (chunk as { pathname: string }).pathname
+            : ''
+        const memoryKey =
+          'memoryKey' in chunk && typeof (chunk as { memoryKey?: unknown }).memoryKey === 'string'
+            ? (chunk as { memoryKey: string }).memoryKey
+            : ''
+        if (pathname) pendingDeletes.push(keys.archiveChunkBody(pathname))
+        if (memoryKey) pendingDeletes.push(memoryKey)
+      }
+    }
+  }
+  pendingDeletes.push(
+    keys.listenerMessageArchive(listenerId),
+    keys.listenerArchiveSenders(listenerId),
+    keys.listenerArchiveRecentIds(listenerId),
+    keys.listenerTelegramSyncLock(listenerId),
+    keys.listenerTelegramSyncStatus(listenerId),
+  )
 
   if (listener.targetingScopeId) {
     const scopeRaw = await kv.get(keys.targeting(listener.targetingScopeId))
@@ -174,46 +211,98 @@ export async function deleteListener(listenerId: string): Promise<void> {
       'listenerId' in scopeRaw &&
       (scopeRaw as { listenerId?: unknown }).listenerId === listenerId
     ) {
-      await kv.del(keys.targeting(listener.targetingScopeId))
+      pendingDeletes.push(keys.targeting(listener.targetingScopeId))
       await kv.srem(keys.workspaceTargeting(listener.workspaceId), listener.targetingScopeId)
     }
   }
 
   // Drop leads born from this listener (and their handle / system-DM indexes).
   const leadIds = await kv.smembers(keys.workspaceLeads(listener.workspaceId))
-  for (const leadId of leadIds) {
-    const leadRaw = await kv.get(keys.lead(leadId))
-    if (
-      !leadRaw ||
-      typeof leadRaw !== 'object' ||
-      leadRaw === null ||
-      !('listenerId' in leadRaw) ||
-      (leadRaw as { listenerId?: unknown }).listenerId !== listenerId
-    ) {
-      continue
+  const leadKeysToDrop: string[] = []
+  const handleIndexChecks: Array<{ leadId: string; handleKey: string; systemKey: string }> = []
+  for (let i = 0; i < leadIds.length; i += DELETE_BATCH) {
+    const slice = leadIds.slice(i, i + DELETE_BATCH)
+    const rows = await kv.mget(slice.map((id) => keys.lead(id)))
+    for (let j = 0; j < slice.length; j++) {
+      const leadId = slice[j]!
+      const leadRaw = rows[j]
+      if (
+        !leadRaw ||
+        typeof leadRaw !== 'object' ||
+        leadRaw === null ||
+        !('listenerId' in leadRaw) ||
+        (leadRaw as { listenerId?: unknown }).listenerId !== listenerId
+      ) {
+        continue
+      }
+      leadKeysToDrop.push(leadId)
+      pendingDeletes.push(keys.lead(leadId))
+      const channel =
+        'channel' in leadRaw && typeof (leadRaw as { channel?: unknown }).channel === 'string'
+          ? (leadRaw as { channel: 'whatsapp' | 'telegram' }).channel
+          : listener.channel
+      const phone =
+        'phone' in leadRaw && typeof (leadRaw as { phone?: unknown }).phone === 'string'
+          ? (leadRaw as { phone: string }).phone
+          : ''
+      const handleField =
+        'handle' in leadRaw && typeof (leadRaw as { handle?: unknown }).handle === 'string'
+          ? (leadRaw as { handle: string }).handle
+          : ''
+      const handle = jidToHandle(phone.trim() || handleField.trim())
+      if (handle) {
+        handleIndexChecks.push({
+          leadId,
+          handleKey: keys.leadByHandle(channel, handle),
+          systemKey: keys.systemDmInitiated(channel, handle),
+        })
+      }
     }
-    const channel =
-      'channel' in leadRaw && typeof (leadRaw as { channel?: unknown }).channel === 'string'
-        ? ((leadRaw as { channel: 'whatsapp' | 'telegram' }).channel)
-        : listener.channel
-    const phone =
-      'phone' in leadRaw && typeof (leadRaw as { phone?: unknown }).phone === 'string'
-        ? (leadRaw as { phone: string }).phone
-        : ''
-    const handleField =
-      'handle' in leadRaw && typeof (leadRaw as { handle?: unknown }).handle === 'string'
-        ? (leadRaw as { handle: string }).handle
-        : ''
-    const handle = jidToHandle(phone.trim() || handleField.trim())
-    if (handle) {
-      const byHandle = await kv.get(keys.leadByHandle(channel, handle))
-      if (byHandle === leadId) await kv.del(keys.leadByHandle(channel, handle))
-      const systemDm = await kv.get(keys.systemDmInitiated(channel, handle))
-      if (systemDm === leadId) await kv.del(keys.systemDmInitiated(channel, handle))
-    }
-    await kv.del(keys.lead(leadId))
-    await kv.srem(keys.workspaceLeads(listener.workspaceId), leadId)
   }
+  for (let i = 0; i < handleIndexChecks.length; i += DELETE_BATCH) {
+    const slice = handleIndexChecks.slice(i, i + DELETE_BATCH)
+    const handleVals = await kv.mget(slice.map((row) => row.handleKey))
+    const systemVals = await kv.mget(slice.map((row) => row.systemKey))
+    for (let j = 0; j < slice.length; j++) {
+      const row = slice[j]!
+      if (handleVals[j] === row.leadId) pendingDeletes.push(row.handleKey)
+      if (systemVals[j] === row.leadId) pendingDeletes.push(row.systemKey)
+    }
+  }
+
+  // Outbound sends queued for this listener.
+  const sendIds = await kv.smembers(keys.workspaceSends(listener.workspaceId))
+  for (let i = 0; i < sendIds.length; i += DELETE_BATCH) {
+    const slice = sendIds.slice(i, i + DELETE_BATCH)
+    const rows = await kv.mget(slice.map((id) => keys.send(id)))
+    for (let j = 0; j < slice.length; j++) {
+      const sendId = slice[j]!
+      const row = rows[j]
+      if (
+        row &&
+        typeof row === 'object' &&
+        row !== null &&
+        'listenerId' in row &&
+        (row as { listenerId?: unknown }).listenerId === listenerId
+      ) {
+        pendingDeletes.push(keys.send(sendId))
+        await kv.srem(keys.workspaceSends(listener.workspaceId), sendId)
+        await kv.srem(keys.sendDue(), sendId)
+      }
+    }
+  }
+
+  await deleteKeyBatch(pendingDeletes)
+
+  for (let i = 0; i < leadKeysToDrop.length; i += DELETE_BATCH) {
+    await Promise.all(
+      leadKeysToDrop
+        .slice(i, i + DELETE_BATCH)
+        .map((leadId) => kv.srem(keys.workspaceLeads(listener.workspaceId), leadId)),
+    )
+  }
+
+  await kv.srem(keys.telegramArchiveBackfillQueue(), listenerId)
 
   if (listener.groupId) {
     await kv.srem(keys.listenersByGroup(listener.channel, listener.groupId), listenerId)
@@ -231,6 +320,15 @@ export async function deleteListener(listenerId: string): Promise<void> {
   await kv.del(keys.listenerBySlug(listener.workspaceId, listener.slug))
   await kv.srem(keys.workspaceListeners(listener.workspaceId), listenerId)
   await kv.del(keys.listener(listenerId))
+}
+
+async function deleteKeyBatch(keyList: string[]): Promise<void> {
+  if (keyList.length === 0) return
+  const kv = getKv()
+  const unique = [...new Set(keyList.filter(Boolean))]
+  for (let i = 0; i < unique.length; i += DELETE_BATCH) {
+    await Promise.all(unique.slice(i, i + DELETE_BATCH).map((key) => kv.del(key)))
+  }
 }
 
 export async function getWizardDraft(userId: string): Promise<ListenerWizardDraft | null> {

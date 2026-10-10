@@ -1,11 +1,12 @@
 'use client'
 
 import useSWR, { useSWRConfig } from 'swr'
-import { CalendarClock, Clock3, Loader2, MapPin, RefreshCw } from 'lucide-react'
+import { CalendarClock, Clock3, Loader2, MapPin, RefreshCw, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Shell } from '@/components/signalroom/shell'
 import { classNames } from '@/components/signalroom/ui'
 import { SendEtaChip, SendEtaLine } from '@/components/schedule/send-eta-chip'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { readApiEnvelope } from '@/lib/http/envelope'
 import type { ScheduledSend, SendWindow, WorkspaceSchedule } from '@/lib/schemas'
@@ -41,6 +42,10 @@ export default function SchedulePage() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [draftWindows, setDraftWindows] = useState<SendWindow[] | null>(null)
   const [now, setNow] = useState(() => new Date())
+  const [cancelingId, setCancelingId] = useState<string | null>(null)
+  const [clearQueueOpen, setClearQueueOpen] = useState(false)
+  const [clearingQueue, setClearingQueue] = useState(false)
+  const [cancelError, setCancelError] = useState<string | null>(null)
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 30_000)
@@ -84,6 +89,53 @@ export default function SchedulePage() {
   function updateWindow(id: string, patch: Partial<SendWindow>) {
     const base = draftWindows ?? data?.schedule.windows ?? []
     setDraftWindows(base.map((row) => (row.id === id ? { ...row, ...patch } : row)))
+  }
+
+  async function cancelSend(sendId: string) {
+    if (cancelingId || clearingQueue) return
+    setCancelingId(sendId)
+    setCancelError(null)
+    try {
+      const response = await fetch('/api/workspace/schedule/cancel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sendId }),
+      })
+      const envelope = readApiEnvelope(await response.json())
+      if (!response.ok || !envelope?.success) {
+        throw new Error(envelope?.error ?? 'Could not stop this send.')
+      }
+      await mutate()
+      void globalMutate('/api/workspace')
+    } catch (caught) {
+      setCancelError(caught instanceof Error ? caught.message : 'Could not stop this send.')
+    } finally {
+      setCancelingId(null)
+    }
+  }
+
+  async function clearQueue() {
+    if (clearingQueue) return
+    setClearingQueue(true)
+    setCancelError(null)
+    try {
+      const response = await fetch('/api/workspace/schedule/cancel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ all: true, reason: 'Queue cleared — fresh start' }),
+      })
+      const envelope = readApiEnvelope(await response.json())
+      if (!response.ok || !envelope?.success) {
+        throw new Error(envelope?.error ?? 'Could not clear the queue.')
+      }
+      setClearQueueOpen(false)
+      await mutate()
+      void globalMutate('/api/workspace')
+    } catch (caught) {
+      setCancelError(caught instanceof Error ? caught.message : 'Could not clear the queue.')
+    } finally {
+      setClearingQueue(false)
+    }
   }
 
   return (
@@ -136,9 +188,9 @@ export default function SchedulePage() {
               body="Try refreshing. New workspaces get windows from covered geographies during onboarding."
             />
           ) : null}
-          {saveError ? (
+          {saveError || cancelError ? (
             <p className="rounded-xl bg-red-50 px-3 py-2 text-[11px] text-red-700 dark:bg-red-950/40 dark:text-red-200">
-              {saveError}
+              {cancelError ?? saveError}
             </p>
           ) : null}
 
@@ -242,12 +294,27 @@ export default function SchedulePage() {
               </section>
 
               <section className="space-y-3">
-                <div className="flex items-center gap-2">
-                  <Clock3 size={14} className="text-[#f48a5b]" />
-                  <h2 className="text-sm font-black">Queued outbound</h2>
-                  <span className="rounded-full bg-[#fff3d6] px-2 py-0.5 text-[10px] font-black dark:bg-[#2a2418]">
-                    {queuedSorted.length}
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Clock3 size={14} className="text-[#f48a5b]" />
+                    <h2 className="text-sm font-black">Queued outbound</h2>
+                    <span className="rounded-full bg-[#fff3d6] px-2 py-0.5 text-[10px] font-black dark:bg-[#2a2418]">
+                      {queuedSorted.length}
+                    </span>
+                  </div>
+                  {queuedSorted.length > 0 ? (
+                    <button
+                      type="button"
+                      disabled={clearingQueue || cancelingId !== null}
+                      onClick={() => {
+                        setCancelError(null)
+                        setClearQueueOpen(true)
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-red-200 px-3 py-1.5 text-[11px] font-bold text-red-700 transition hover:bg-red-50 disabled:opacity-50 dark:border-red-900/50 dark:text-red-400 dark:hover:bg-red-950/30"
+                    >
+                      Clear queue
+                    </button>
+                  ) : null}
                 </div>
                 {queuedSorted.length === 0 ? (
                   <p className="rounded-2xl border border-dashed border-[var(--border)] px-4 py-6 text-center text-[11px] text-[var(--muted)] dark:border-[#2a2a30]">
@@ -271,7 +338,23 @@ export default function SchedulePage() {
                               {send.status}
                             </span>
                           </div>
-                          <SendEtaChip scheduledAt={send.notBefore} now={now} className="shrink-0" />
+                          <div className="flex shrink-0 items-center gap-2">
+                            <SendEtaChip scheduledAt={send.notBefore} now={now} />
+                            <button
+                              type="button"
+                              disabled={cancelingId !== null || clearingQueue}
+                              onClick={() => void cancelSend(send.id)}
+                              className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-1 text-[10px] font-bold text-[var(--muted)] transition hover:border-red-300 hover:text-red-700 disabled:opacity-50 dark:border-[#333] dark:hover:border-red-800 dark:hover:text-red-400"
+                              title="Stop this send"
+                            >
+                              {cancelingId === send.id ? (
+                                <Loader2 size={11} className="animate-spin" />
+                              ) : (
+                                <X size={11} />
+                              )}
+                              Stop
+                            </button>
+                          </div>
                         </div>
                         <SendEtaLine scheduledAt={send.notBefore} now={now} className="mt-1" />
                         <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--muted)]">
@@ -286,6 +369,22 @@ export default function SchedulePage() {
           ) : null}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={clearQueueOpen}
+        title="Clear the outbound queue?"
+        description={`Stop all ${queuedSorted.length} queued message${queuedSorted.length === 1 ? '' : 's'}. Nothing else will send from this queue until you approve new outreach.`}
+        confirmLabel={clearingQueue ? 'Clearing…' : 'Clear queue'}
+        tone="danger"
+        busy={clearingQueue}
+        error={clearQueueOpen ? cancelError : null}
+        onCancel={() => {
+          if (clearingQueue) return
+          setClearQueueOpen(false)
+          setCancelError(null)
+        }}
+        onConfirm={() => void clearQueue()}
+      />
     </Shell>
   )
 }

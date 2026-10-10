@@ -90,4 +90,34 @@ describe('listener pause and delete', () => {
     expect(await listMembers(listener.id)).toHaveLength(0)
     expect(await listActiveListenersByGroup('whatsapp', '120363@g.us')).toHaveLength(0)
   })
+
+  it('deletes a large roster without hanging on sequential reads', async () => {
+    const { workspace, listener } = await seed()
+    await Promise.all(
+      Array.from({ length: 120 }, (_, index) =>
+        saveMember({
+          id: `mem_bulk_${index}`,
+          workspaceId: workspace.id,
+          listenerId: listener.id,
+          channelUserId: `234800000${String(index).padStart(4, '0')}`,
+          name: `Member ${index}`,
+          company: '',
+          messagesCount: 0,
+          status: 'passive',
+          aiMindCategory: 'passive',
+          aiMindThought: '',
+          lastSnippet: '',
+          reasoning: '',
+          messages: [],
+          lastActiveAt: nowIso(),
+        }),
+      ),
+    )
+
+    const started = Date.now()
+    await deleteListener(listener.id)
+    expect(Date.now() - started).toBeLessThan(5_000)
+    expect(await getListener(listener.id)).toBeNull()
+    expect(await listMembers(listener.id)).toHaveLength(0)
+  })
 })

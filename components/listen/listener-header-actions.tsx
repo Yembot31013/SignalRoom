@@ -88,20 +88,45 @@ export function ListenerHeaderActions({
   }
 
   async function confirmDeleteListener() {
-    if (busy) return
+    if (busy === 'delete') return
+    if (!listenerId) {
+      setError('Missing listener id — refresh and try again.')
+      return
+    }
     setBusy('delete')
     setError(null)
     try {
-      const response = await fetch(`/api/listeners/${listenerId}`, { method: 'DELETE' })
-      const envelope = readApiEnvelope(await response.json())
+      const response = await fetch(`/api/listeners/${listenerId}`, {
+        method: 'DELETE',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(55_000),
+      })
+      let payload: unknown = null
+      try {
+        payload = await response.json()
+      } catch {
+        throw new Error(
+          response.ok
+            ? 'Delete succeeded but the response was unreadable.'
+            : `Could not delete listener (HTTP ${response.status}).`,
+        )
+      }
+      const envelope = readApiEnvelope(payload)
       if (!response.ok || !envelope?.success) {
-        throw new Error(envelope?.error ?? 'Could not delete listener.')
+        throw new Error(envelope?.error ?? `Could not delete listener (HTTP ${response.status}).`)
       }
       setConfirmDelete(false)
       router.push('/dashboard')
       router.refresh()
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not delete listener.')
+      const message =
+        caught instanceof Error && caught.name === 'TimeoutError'
+          ? 'Delete timed out — the listener may still be removing. Refresh the dashboard and check.'
+          : caught instanceof Error
+            ? caught.message
+            : 'Could not delete listener.'
+      setError(message)
+    } finally {
       setBusy(null)
     }
   }
