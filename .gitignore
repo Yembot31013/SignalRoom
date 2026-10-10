@@ -16,3 +16,10 @@ node_modules
 *.tsbuildinfo
 .DS_Store
 /.swc
+
+# Local editor / MCP config
+.cursor/
+
+# Scratch scrape / session notes (not product source)
+.tmp-explee-*.json
+.tmp-*.json
