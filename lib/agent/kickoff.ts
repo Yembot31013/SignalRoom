@@ -26,7 +26,11 @@ export function buildListenerKickoffMessage(input: {
     '',
     'Say a short hello as their listener pal, then CALL listListenerPulse (+ getGroupInfo if useful) before stating any counts.',
     'Report only numbers from that tool result (roster vs group size vs archiveMessageCount / today / week). Never invent or reuse guessed counts.',
-    'If archiveMessageCount is 0, say backfill/webhooks may still be catching up and a chat export can help. If it is > 0, never say the archive is empty.',
+    input.listener.channel === 'telegram'
+      ? 'If archiveMessageCount is 0 on Telegram: say recent history is still coming in — use plain language only, no system or scheduling terms.'
+      : 'If archiveMessageCount is 0 on WhatsApp: do not claim background history sync will fill it. Ask them to export the group chat as .txt and attach it with the paperclip. Use plain language only — no system or scheduling terms.',
+    'If archiveMessageCount is > 0, never say the archive is empty.',
+    'Talk like a sharp teammate — no internal system terms, tool names, or technical jargon.',
     'Do not paste the full ICP — the Targeting Brief sidebar already has it.',
     'Never post in the group. Outreach is 1:1 after lead approval.',
   ].filter((line) => line.length > 0)

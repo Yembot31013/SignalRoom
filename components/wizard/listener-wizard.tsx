@@ -18,6 +18,7 @@ import { formatGroupMemberLabel } from '@/lib/channels/group-labels'
 import { ActionButton } from '@/components/ui/busy-control'
 import { OtpInput } from '@/components/ui/otp-input'
 import { PhoneInput } from '@/components/ui/phone-input'
+import { Switch } from '@/components/ui/switch'
 import { GroupSearchSelect } from '@/components/wizard/group-search-select'
 import { canAdvanceWizard, stepAfterChannel } from '@/lib/listeners/wizard-nav'
 import type { Channel, ChannelGroup, ConnectionStatus, ListenerWizardDraft, WizardStep } from '@/lib/schemas'
@@ -44,28 +45,9 @@ export function ListenerWizard() {
   const router = useRouter()
   const [draft, setDraft] = useState<ListenerWizardDraft | null>(null)
   const [status, setStatus] = useState<ConnectionStatus>('disconnected')
-  const [webhookUrl, setWebhookUrl] = useState<string | null>(null)
   const [groups, setGroups] = useState<ChannelGroup[]>([])
   const [groupsLoading, setGroupsLoading] = useState(false)
   const [memberCountBusy, setMemberCountBusy] = useState(false)
-  const [targetingBusy, setTargetingBusy] = useState(false)
-  const [targetingPreview, setTargetingPreview] = useState<{
-    name: string
-    offer: string
-    customerProblem: string
-    decisionMakers: string[]
-    painTriggers: string[]
-    exclusions: string[]
-    notes: string
-  } | null>(null)
-  const [projectSummary, setProjectSummary] = useState<{
-    offer: string
-    customerProblem: string
-    geography: string[]
-    decisionMakers: string[]
-    painTriggers: string[]
-    exclusions: string[]
-  } | null>(null)
   const [phone, setPhone] = useState('')
   const [phoneValid, setPhoneValid] = useState(false)
   const [loginCode, setLoginCode] = useState('')
@@ -89,7 +71,6 @@ export function ListenerWizard() {
             await fetch(`/api/channels/${next.channel}`),
           )
           setStatus(live.status)
-          if (live.webhookUrl) setWebhookUrl(live.webhookUrl)
           if (next.channel === 'telegram' && live.status === 'pending' && next.connectionId) {
             setTgPhase('code')
             setStatusHint('Enter the login code Telegram sent you to finish connecting.')
@@ -125,73 +106,6 @@ export function ListenerWizard() {
     )
   }
 
-  async function fillTargetingFromProject(): Promise<ListenerWizardDraft | null> {
-    if (!draft) return null
-    const purpose = (draft.purposePrompt ?? '').trim()
-    if (purpose.length < 3) {
-      setError('Describe this listener’s purpose first (e.g. fleet operators, or riders).')
-      return null
-    }
-    setTargetingBusy(true)
-    setError(null)
-    try {
-      const result = await readEnvelope<{
-        scope: { id: string; name: string }
-        specialized: {
-          name: string
-          offer: string
-          customerProblem: string
-          decisionMakers: string[]
-          painTriggers: string[]
-          negativeExclusions: string[]
-          notes: string
-        }
-        projectSummary: {
-          offer: string
-          customerProblem: string
-          geography: string[]
-          decisionMakers: string[]
-          painTriggers: string[]
-          exclusions: string[]
-        }
-        notes: string
-      }>(
-        await fetch('/api/listeners/wizard/targeting', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            purposePrompt: purpose,
-            avoidAdmins: draft.avoidAdmins ?? true,
-            groupName: draft.groupName,
-          }),
-        }),
-      )
-      setProjectSummary(result.projectSummary)
-      setTargetingPreview({
-        name: result.specialized.name,
-        offer: result.specialized.offer,
-        customerProblem: result.specialized.customerProblem,
-        decisionMakers: result.specialized.decisionMakers,
-        painTriggers: result.specialized.painTriggers,
-        exclusions: result.specialized.negativeExclusions,
-        notes: result.notes,
-      })
-      const next: ListenerWizardDraft = {
-        ...draft,
-        inheritProjectTargeting: true,
-        targetingScopeId: result.scope.id,
-        name: draft.name || result.specialized.name || draft.groupName || '',
-      }
-      setDraft(next)
-      return next
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not fill targeting')
-      return null
-    } finally {
-      setTargetingBusy(false)
-    }
-  }
-
   async function peekStatus(channel: Channel) {
     setStatusHint(`Checking ${channel === 'telegram' ? 'Telegram' : 'WhatsApp'} account…`)
     try {
@@ -199,7 +113,6 @@ export function ListenerWizard() {
         await fetch(`/api/channels/${channel}`),
       )
       setStatus(live.status)
-      if (live.webhookUrl) setWebhookUrl(live.webhookUrl)
       setStatusHint(
         live.status === 'connected'
           ? channel === 'whatsapp'
@@ -247,7 +160,6 @@ export function ListenerWizard() {
           await fetch(`/api/channels/${draft.channel}`),
         )
         setStatus(live.status)
-        if (live.webhookUrl) setWebhookUrl(live.webhookUrl)
         await persist({ ...draft, channel: draft.channel, step: stepAfterChannel(live.status) })
         return
       }
@@ -256,14 +168,8 @@ export function ListenerWizard() {
         return
       }
       if (draft.step === 'targeting') {
-        // Always materialize custom targeting from the purpose essay before review.
-        let nextDraft = draft
-        if ((draft.purposePrompt ?? '').trim().length >= 3) {
-          const filled = await fillTargetingFromProject()
-          if (!filled) return
-          nextDraft = filled
-        }
-        await persist({ ...nextDraft, step: 'review' })
+        // Purpose is enough here — launch builds the listener overlay from project + purpose.
+        await persist({ ...draft, step: 'review' })
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not continue')
@@ -556,20 +462,6 @@ export function ListenerWizard() {
                       : 'Finish linking in Wasender if the session still needs a QR, then continue. We never blast the group.'
                 }
               >
-                {draft.channel === 'whatsapp' ? (
-                  <div className="mb-4 rounded-2xl border border-white/10 bg-white/5 px-4 py-3">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-white/40">
-                      Wasender webhook URL
-                    </p>
-                    <p className="mt-1 break-all text-xs text-white/80">
-                      {webhookUrl ?? 'https://YOUR_PUBLIC_DOMAIN/api/webhooks/whatsapp'}
-                    </p>
-                    <p className="mt-2 text-[11px] text-white/45">
-                      Already set in Wasender? You’re good. Otherwise paste this under session → Webhooks
-                      and keep WASSENDER_WEBHOOK_SECRET in sync.
-                    </p>
-                  </div>
-                ) : null}
                 {draft.channel === 'telegram' && status !== 'connected' ? (
                   <div className="mb-4 max-w-sm space-y-3">
                     {tgPhase === 'phone' ? (
@@ -732,38 +624,17 @@ export function ListenerWizard() {
               <StepShell
                 icon={<Waypoints size={18} />}
                 title="Listener purpose"
-                copy="Project docs stay the full picture. Describe what THIS listener watches for — e.g. fleet owners vs riders in the same group — and we’ll fill targeting inside that envelope."
+                copy="Your project docs already shape the default below. Edit what THIS listener should hunt for in this group — the agent uses project + purpose together when you launch."
               >
                 <div className="space-y-4">
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-white/40">
-                      Project base (always on)
-                    </p>
-                    <p className="mt-1 text-xs text-white/65">
-                      Workspace ICP, offer, and exclusions stay authoritative. Purpose only narrows
-                      focus — it can’t invent a different product story.
-                    </p>
-                    {projectSummary ? (
-                      <div className="mt-3 flex flex-wrap gap-1.5">
-                        {[
-                          ...projectSummary.decisionMakers.slice(0, 4),
-                          ...projectSummary.painTriggers.slice(0, 3),
-                        ].map((chip) => (
-                          <span
-                            key={chip}
-                            className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] text-white/70"
-                          >
-                            {chip}
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-
                   <label className="block">
                     <span className="text-[11px] font-semibold text-white/50">
                       What is this listener for?
                     </span>
+                    <p className="mt-1 text-[11px] leading-relaxed text-white/40">
+                      Pre-filled from your project so it already looks right. Tighten who to hunt and
+                      who to skip if this group needs a narrower cut.
+                    </p>
                     <textarea
                       value={draft.purposePrompt ?? ''}
                       onChange={(event) =>
@@ -773,83 +644,34 @@ export function ListenerWizard() {
                           purposePrompt: event.target.value,
                         })
                       }
-                      rows={4}
-                      placeholder="Example: Focus on fleet / dispatch operators who complain about missed drop-offs — not individual riders."
-                      className="mt-2 w-full resize-none rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm outline-none placeholder:text-white/30"
+                      rows={10}
+                      placeholder={`Hunt fleet operators in general, plus people who need to send a package / find a courier.
+
+Prioritize:
+- Fleet businesses worth a clean intro (not only public complaints)
+- Package senders looking for a reliable courier
+- Warm DMs: ask if they got anyone yet; if yes, take the contact
+
+Important exclusions:
+- Individual independent riders
+- Admins, bots, and promo accounts`}
+                      className="mt-2 w-full resize-none rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm leading-relaxed outline-none placeholder:text-white/30"
                     />
                   </label>
 
-                  <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3">
-                    <span>
-                      <span className="block text-sm font-bold text-white">Avoid group admins</span>
-                      <span className="mt-0.5 block text-[11px] text-white/45">
-                        Never reach out to or score admins as leads for this listener.
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={draft.avoidAdmins ?? true}
-                      onClick={() =>
-                        setDraft({ ...draft, avoidAdmins: !(draft.avoidAdmins ?? true) })
-                      }
-                      className={`relative h-7 w-12 shrink-0 rounded-full transition ${
-                        draft.avoidAdmins ?? true ? 'bg-[#ffc93c]' : 'bg-white/15'
-                      }`}
-                    >
-                      <span
-                        className={`absolute top-0.5 size-6 rounded-full bg-[#111114] transition ${
-                          draft.avoidAdmins ?? true ? 'left-5' : 'left-0.5'
-                        }`}
-                      />
-                    </button>
-                  </label>
+                  <Switch
+                    tone="overlay"
+                    className="rounded-2xl py-3"
+                    checked={draft.avoidAdmins ?? true}
+                    onCheckedChange={(avoidAdmins) => setDraft({ ...draft, avoidAdmins })}
+                    label="Avoid group admins"
+                    description="Never reach out to or score admins as leads for this listener."
+                  />
 
-                  <ActionButton
-                    busy={targetingBusy}
-                    onClick={() => void fillTargetingFromProject()}
-                    className="rounded-full border border-[#ffc93c]/40 bg-[#ffc93c]/10 px-5 py-2.5 text-sm font-bold text-[#ffc93c]"
-                  >
-                    {targetingBusy ? 'Filling from project…' : 'Fill from project + purpose'}
-                  </ActionButton>
-
-                  {targetingPreview ? (
-                    <div className="rounded-2xl border border-[#ffc93c]/25 bg-[#ffc93c]/5 px-4 py-3">
-                      <p className="text-[10px] font-bold uppercase tracking-wide text-[#ffc93c]/80">
-                        Listener overlay ready
-                      </p>
-                      <p className="mt-1 text-sm font-bold text-white">{targetingPreview.name}</p>
-                      {targetingPreview.offer ? (
-                        <p className="mt-1 text-xs text-white/70">{targetingPreview.offer}</p>
-                      ) : null}
-                      <div className="mt-3 flex flex-wrap gap-1.5">
-                        {targetingPreview.decisionMakers.slice(0, 6).map((chip) => (
-                          <span
-                            key={`buyer-${chip}`}
-                            className="rounded-full border border-white/10 bg-black/20 px-2.5 py-1 text-[10px] text-white/75"
-                          >
-                            {chip}
-                          </span>
-                        ))}
-                        {targetingPreview.exclusions.slice(0, 4).map((chip) => (
-                          <span
-                            key={`ex-${chip}`}
-                            className="rounded-full border border-red-400/20 bg-red-400/10 px-2.5 py-1 text-[10px] text-red-200/80"
-                          >
-                            skip: {chip}
-                          </span>
-                        ))}
-                      </div>
-                      {targetingPreview.notes ? (
-                        <p className="mt-2 text-[11px] text-white/45">{targetingPreview.notes}</p>
-                      ) : null}
-                    </div>
-                  ) : (
-                    <p className="text-[11px] text-white/40">
-                      Tip: same group can have multiple listeners — one for fleet, one for riders —
-                      each with its own purpose on top of the same project docs.
-                    </p>
-                  )}
+                  <p className="text-[11px] text-white/40">
+                    Tip: same group can have multiple listeners — each with its own purpose on top of
+                    the same project.
+                  </p>
                 </div>
               </StepShell>
             ) : null}

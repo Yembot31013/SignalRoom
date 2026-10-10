@@ -60,7 +60,7 @@ export function createListListenerPulseTool(ctx: AgentToolContext) {
     name: 'listListenerPulse',
     label: 'Check listener pulse',
     description:
-      'Fresh live pulse for THIS turn: lean roster vs full group size, archiveMessageCount, today/week incoming, and whether sync is actually running (lock) vs backfill still queued. Call before any member/message/sync claim. Never reuse an older pulse.',
+      'Fresh live pulse for THIS turn: lean roster vs full group size, archiveMessageCount, today/week incoming, and whether history sync is actively running. Call before any member/message/sync claim. Never reuse an older pulse. Narrate results in plain teammate language (no system jargon).',
     inputSchema,
     outputSchema,
     ui: {
@@ -127,28 +127,48 @@ export function createListListenerPulseTool(ctx: AgentToolContext) {
       }
 
       const groupMemberTotal = archive?.groupMemberTotal
+      const channel = listener?.channel === 'telegram' ? 'telegram' : 'whatsapp'
       let note: string
       if (members.length === 0 && archiveMessageCount === 0) {
-        note = `No roster or archive yet (${reason}). Telegram history backfill starts when the listener is opened.`
+        note =
+          channel === 'whatsapp'
+            ? `No roster or searchable history yet (${reason}). WhatsApp cannot pull past group chat by itself — ask the operator to export the chat as .txt and attach it with the paperclip.`
+            : `No roster or searchable history yet (${reason}). Telegram recent history starts pulling when the listener is opened.`
       } else {
+        const historyStatus =
+          channel === 'whatsapp'
+            ? archiveMessageCount === 0
+              ? 'No past messages loaded yet. Ask them to export the WhatsApp group chat as .txt and attach it (paperclip). New messages will show up as people chat going forward.'
+              : `${archiveMessageCount} messages in searchable history (from chat export and/or live traffic); ${rosterMessagesTotal} mirrored on lean roster cards.`
+            : `${archiveMessageCount} messages in searchable archive` +
+              (archiveBackfillDone
+                ? ` (recent window done${archive?.backfill.stopReason ? `: ${archive.backfill.stopReason}` : ''})`
+                : ' (more recent history still coming in)') +
+              `; ${rosterMessagesTotal} mirrored on lean roster cards.`
+
+        const syncStatus =
+          channel === 'whatsapp'
+            ? ''
+            : syncActivelyRunning
+              ? 'History sync is actively running right now.'
+              : archiveBackfillDone
+                ? 'No sync pass in flight — a Sync pass can still catch new Telegram messages.'
+                : 'No sync pass in flight right now; recent history will keep coming in in the background.'
+
         note = [
           `Pulse (${reason}):`,
           `${members.length} on lean roster` +
             (groupMemberTotal ? ` (group ≈ ${groupMemberTotal} members)` : '') +
             `; ${speakingCount} speaking.`,
-          `${archiveMessageCount} messages in searchable archive` +
-            (archiveBackfillDone
-              ? ` (strategic window done${archive?.backfill.stopReason ? `: ${archive.backfill.stopReason}` : ''})`
-              : ' (strategic backfill still queued)') +
-            `; ${rosterMessagesTotal} mirrored on lean roster cards.`,
+          historyStatus,
           `Incoming: ${activity.messagesToday} today / ${activity.messagesThisWeek} this week (${activity.timeZone}).`,
-          syncActivelyRunning
-            ? 'Sync pass is ACTIVELY running right now (lock held).'
-            : archiveBackfillDone
-              ? 'No sync pass in flight — Sync also runs a cheap forward catch-up for new TG messages.'
-              : 'No sync pass in flight right now; cron/Sync continues the bounded backfill from the cursor (not full history).',
-          'WA: history via .txt export + live webhooks. TG: recent strategic window + live keyword probe. Use searchGroupMessages — roster ≠ full group size.',
-        ].join(' ')
+          syncStatus,
+          channel === 'whatsapp'
+            ? 'WhatsApp past history needs a .txt chat export. Roster ≠ full group size.'
+            : 'Telegram: recent history window + live keyword probe. Roster ≠ full group size.',
+        ]
+          .filter(Boolean)
+          .join(' ')
       }
 
       return {

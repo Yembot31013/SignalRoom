@@ -20,6 +20,7 @@ import {
 import useSWR from 'swr'
 import { Shell } from '@/components/signalroom/shell'
 import { WhatsAppIcon, TelegramIcon } from '@/components/signalroom/channel-icons'
+import { Switch } from '@/components/ui/switch'
 import { readApiEnvelope } from '@/lib/http/envelope'
 import type { TargetingScope } from '@/lib/schemas'
 
@@ -505,14 +506,12 @@ export default function TargetingPage() {
                 />
               </div>
 
-              <label className="flex items-center gap-2 text-xs font-bold">
-                <input
-                  type="checkbox"
-                  checked={activeScope.avoidAdmins !== false}
-                  onChange={(event) => patchActive({ avoidAdmins: event.target.checked })}
-                />
-                Avoid group admins
-              </label>
+              <Switch
+                checked={activeScope.avoidAdmins !== false}
+                onCheckedChange={(avoidAdmins) => patchActive({ avoidAdmins })}
+                label="Avoid group admins"
+                description="Never reach out to or score admins as leads for this project."
+              />
             </>
           ) : null}
         </div>

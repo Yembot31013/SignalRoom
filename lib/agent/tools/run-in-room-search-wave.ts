@@ -82,7 +82,7 @@ export function createRunInRoomSearchWaveTool(ctx: AgentToolContext) {
           archiveMessageCount: 0,
           speakers: [],
           note:
-            'No durable archive yet. WhatsApp: ingestChatExport with a .txt. Telegram: Sync for strategic backfill. Then retry this wave.',
+            'No searchable history yet. WhatsApp: ask them to export the group chat as .txt and attach it (paperclip), then ingest it. Telegram: pull recent history (Sync), then retry this wave.',
         }
       }
 

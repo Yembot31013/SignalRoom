@@ -19,7 +19,7 @@ export function createSyncListenerArchiveTool(ctx: AgentToolContext) {
     name: 'syncListenerArchive',
     label: 'Sync archive',
     description:
-      'Start or resume Telegram message-archive backfill for this listener (blob/JSONL). Resumes from the last cursor — never restarts from scratch. Also queues cron so work continues if the browser tab closes. Call when archiveMessageCount looks stale or backfill is incomplete.',
+      'Telegram only: start or resume pulling recent group history into the searchable archive. Resumes from the last cursor — never restarts from scratch. Continues in the background if the tab closes. Do NOT call on WhatsApp — ask for a .txt chat export + ingestChatExport instead.',
     inputSchema,
     outputSchema: z.object({
       started: z.boolean(),
@@ -47,13 +47,15 @@ export function createSyncListenerArchiveTool(ctx: AgentToolContext) {
         }
       }
       if (listener.channel !== 'telegram') {
+        const archive = await getMessageArchive(listener.id)
         return {
           started: false,
           alreadyRunning: false,
-          archiveMessageCount: 0,
-          backfillDone: false,
+          archiveMessageCount: archive?.messageCount ?? 0,
+          backfillDone: archive?.backfill.done === true,
           redFlag: false,
-          note: 'Archive sync is Telegram-only.',
+          note:
+            'WhatsApp cannot pull full group history this way. Ask the operator to export the chat as .txt and attach it (paperclip), then use ingestChatExport.',
         }
       }
 
@@ -80,9 +82,9 @@ export function createSyncListenerArchiveTool(ctx: AgentToolContext) {
           backfillDone: done,
           redFlag: false,
           note:
-            `Sync already running or locked (${reason}). Archive currently has ${count.toLocaleString()} messages` +
+            `History sync already in progress (${reason}). Archive currently has ${count.toLocaleString()} messages` +
             (before ? ` (was ${before.messageCount.toLocaleString()}).` : '.') +
-            ' Cron continues even if the tab closes.',
+            ' It keeps going in the background.',
         }
       }
 
@@ -96,11 +98,11 @@ export function createSyncListenerArchiveTool(ctx: AgentToolContext) {
         backfillDone: done,
         redFlag: result.redFlag,
         note: [
-          `Archive sync pass for: ${reason}.`,
+          `Pulled a history pass (${reason}).`,
           `Stored ${count.toLocaleString()} messages` +
-            (done ? ' (backfill complete).' : ' (more history queued for cron / next Sync).'),
+            (done ? ' (recent window complete).' : ' (more recent history still coming in).'),
           result.warning || '',
-          'Find leads with searchGroupMessages — do not dump the full archive.',
+          'Hunt with search / search wave — do not dump the full archive.',
         ]
           .filter(Boolean)
           .join(' '),

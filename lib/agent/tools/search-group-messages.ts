@@ -160,7 +160,7 @@ export function createSearchGroupMessagesTool(ctx: AgentToolContext) {
               (archive.backfill.done
                 ? ` (strategic backfill done${archive.backfill.stopReason ? `: ${archive.backfill.stopReason}` : ''}).`
                 : ' (strategic backfill still running).')
-            : 'No archive yet — Telegram: open listener to start bounded history; WhatsApp: upload .txt export + live webhooks.',
+            : 'No searchable history yet — Telegram: recent history pulls in the background; WhatsApp: ask them to export the chat as .txt and attach it (paperclip).',
           'Roster shows speakers / samples only — not every silent member.',
           liveNote ||
             (mode === 'live' || hits.some((hit) => hit.source === 'live')

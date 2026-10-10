@@ -115,12 +115,8 @@ export const wassenderAdapter: ChannelAdapter = {
       updatedAt: nowIso(),
     })
     const hint = connected
-      ? webhookUrl
-        ? `WhatsApp session is already live. Groups are ready. Webhook: ${webhookUrl}`
-        : 'WhatsApp session is already live. Groups are ready.'
-      : webhookUrl
-        ? `Finish QR in Wasender if needed. Webhook URL: ${webhookUrl}`
-        : 'Deploy on Vercel or set APP_URL. Webhook path is /api/webhooks/whatsapp.'
+      ? 'WhatsApp session is already live. Groups are ready.'
+      : 'Finish QR in Wasender if needed, then continue to pick a group.'
     return {
       connectionId: connection.id,
       status: connection.status,

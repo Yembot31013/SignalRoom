@@ -47,7 +47,7 @@ export function createListScheduledSendsTool(ctx: AgentToolContext) {
     name: 'listScheduledSends',
     label: 'Outbound schedule',
     description:
-      'List outbound 1:1 messages queued for this listener (ScheduledSend): pending first DMs and follow-ups waiting for the local send window, plus recently sent/failed/blocked. This is NOT group chat. Call when the operator asks about messages on schedule, queued sends, when DMs go out, or cron/workflow delivery status.',
+      'List outbound 1:1 messages queued for this listener (ScheduledSend): pending first DMs and follow-ups waiting for the local send window, plus recently sent/failed/blocked. This is NOT group chat. Call when the operator asks about messages on schedule, queued sends, or when DMs go out.',
     inputSchema,
     outputSchema,
     ui: {

@@ -2,7 +2,8 @@ import { requireUserId } from '@/lib/auth/session'
 import { errorResponse, ok } from '@/lib/errors'
 import { createId } from '@/lib/ids'
 import { nowIso } from '@/lib/schemas'
-import { getWizardDraft, saveWizardDraft } from '@/lib/repos'
+import { getDefaultTargetingScope, getWizardDraft, saveWizardDraft } from '@/lib/repos'
+import { buildDefaultListenerPurpose } from '@/lib/listeners/default-purpose'
 import { wizardDraftSaveSchema } from '@/lib/listeners/wizard'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
 
@@ -10,15 +11,26 @@ export async function GET(): Promise<Response> {
   try {
     const userId = await requireUserId()
     const workspace = await requireCurrentWorkspace(userId)
+    const projectScope = await getDefaultTargetingScope(workspace.id)
+    const defaultPurpose = buildDefaultListenerPurpose(projectScope)
     const existing = await getWizardDraft(userId)
-    if (existing) return ok(existing)
+    if (existing) {
+      if ((existing.purposePrompt ?? '').trim()) return ok(existing)
+      // Backfill the best-default purpose so the targeting step is never blank.
+      return ok(
+        await saveWizardDraft({
+          ...existing,
+          purposePrompt: defaultPurpose,
+        }),
+      )
+    }
     const created = await saveWizardDraft({
       id: createId('wiz'),
       workspaceId: workspace.id,
       ownerUserId: userId,
       step: 'channel',
       inheritProjectTargeting: true,
-      purposePrompt: '',
+      purposePrompt: defaultPurpose,
       avoidAdmins: true,
       name: '',
       updatedAt: nowIso(),
