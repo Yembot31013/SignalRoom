@@ -3,12 +3,13 @@ import { usableSignalText } from '@/lib/agent/usable-signal-text'
 import { listWorkspaceSends } from '@/lib/repos/send-repo'
 import type { Lead } from '@/lib/schemas'
 
-const SYSTEM_SENDERS = new Set(['agent', 'system', 'me'])
+/** Real channel outbound only — system badges are not DMs. */
+const OUTBOUND_SENDERS = new Set(['agent', 'me'])
 
 export function lastOutboundAt(lead: Lead): number | null {
   for (let i = lead.messages.length - 1; i >= 0; i--) {
     const row = lead.messages[i]
-    if (row && SYSTEM_SENDERS.has(row.sender)) {
+    if (row && OUTBOUND_SENDERS.has(row.sender)) {
       const ts = Date.parse(row.time)
       return Number.isNaN(ts) ? null : ts
     }

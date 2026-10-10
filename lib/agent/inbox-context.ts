@@ -42,6 +42,7 @@ export function buildInboxThreadContext(
     '  • Sent: do not invent a reply unless the operator asks for a quiet follow-up draft.',
     '- If their latest message shows interest ("share more", "pricing", "interested", "tell me more") treat it as Hot even if the label has not updated yet.',
     '- Quiet follow-up drafts: re-anchor the same pain in 2–3 lines; invite a yes or a clear no; no calendar until they show interest.',
+    '- When they share how they operate (fleet sourcing, vendors, partners) or drop a contact/number: thank them, ask one sharp follow-up if useful, and note the number for resolveContact / openReferralLead — never invent a number or open a duplicate if they are already scheduled/sent.',
     '',
     'Cadence for this thread:',
     '- First DM is approved → durable Vercel Workflow sleeps until the local send window → delivers.',

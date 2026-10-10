@@ -20,6 +20,8 @@ import {
   createUpdateMemberMindTool,
 } from './tools/mind-tools'
 import { createProposeLeadTool } from './tools/propose-lead'
+import { createOpenReferralLeadTool } from './tools/open-referral-lead'
+import { createResolveContactTool } from './tools/resolve-contact'
 import { createListArtifactsTool, createReadArtifactTool } from './tools/read-artifact'
 import { createSearchGroupMessagesTool } from './tools/search-group-messages'
 import { createRunInRoomSearchWaveTool } from './tools/run-in-room-search-wave'
@@ -48,6 +50,8 @@ export function createSdkTools(ctx: AgentToolContext) {
   const removeFromMind = createRemoveFromMindTool(ctx)
   const updateMemberMind = createUpdateMemberMindTool(ctx)
   const proposeLead = createProposeLeadTool(ctx)
+  const resolveContact = createResolveContactTool(ctx)
+  const openReferralLead = createOpenReferralLeadTool(ctx)
   const ingestChatExport = createIngestChatExportTool(ctx)
   const listListenerInbox = createListListenerInboxTool(ctx)
   const getInboxThread = createGetInboxThreadTool(ctx)
@@ -149,6 +153,16 @@ export function createSdkTools(ctx: AgentToolContext) {
       description: proposeLead.description,
       inputSchema: proposeLead.inputSchema,
       execute: proposeLead.execute,
+    }),
+    resolveContact: tool({
+      description: resolveContact.description,
+      inputSchema: resolveContact.inputSchema,
+      execute: resolveContact.execute,
+    }),
+    openReferralLead: tool({
+      description: openReferralLead.description,
+      inputSchema: openReferralLead.inputSchema,
+      execute: openReferralLead.execute,
     }),
     ingestChatExport: tool({
       description: ingestChatExport.description,

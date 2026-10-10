@@ -115,6 +115,14 @@ const TOOL_TITLES: Record<string, { title: string; subtitle: string }> = {
     title: 'Lead proposed',
     subtitle: 'Pending operator approval before first DM',
   },
+  resolveContact: {
+    title: 'Contact resolved',
+    subtitle: 'Lead / schedule / already-sent check',
+  },
+  openReferralLead: {
+    title: 'Referral thread',
+    subtitle: 'Shared contact opened or deduped',
+  },
   ingestChatExport: {
     title: 'Chat export ingested',
     subtitle: 'Durable archive + lean roster patches',

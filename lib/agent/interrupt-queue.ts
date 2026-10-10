@@ -76,5 +76,6 @@ export const MIND_MUTATING_TOOLS = new Set([
   'evaluateMember',
   'evaluateMembers',
   'proposeLead',
+  'openReferralLead',
   'ingestChatExport',
 ])

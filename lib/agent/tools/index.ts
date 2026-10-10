@@ -18,6 +18,8 @@ import {
   createUpdateMemberMindTool,
 } from './mind-tools'
 import { createProposeLeadTool } from './propose-lead'
+import { createOpenReferralLeadTool } from './open-referral-lead'
+import { createResolveContactTool } from './resolve-contact'
 import { createListArtifactsTool, createReadArtifactTool } from './read-artifact'
 import { createSearchGroupMessagesTool } from './search-group-messages'
 import { createRunInRoomSearchWaveTool } from './run-in-room-search-wave'
@@ -48,6 +50,8 @@ export function createAgentToolset(ctx: AgentToolContext) {
     createRemoveFromMindTool(ctx),
     createUpdateMemberMindTool(ctx),
     createProposeLeadTool(ctx),
+    createResolveContactTool(ctx),
+    createOpenReferralLeadTool(ctx),
     createIngestChatExportTool(ctx),
     createListListenerInboxTool(ctx),
     createGetInboxThreadTool(ctx),

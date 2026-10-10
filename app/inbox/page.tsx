@@ -221,15 +221,14 @@ function InboxContent() {
   }, [leadsList, activeTab, sourceFilter, statusFilter, searchQuery])
 
   const selected =
-    filteredLeads.find((lead) => lead.id === selectedId) ?? filteredLeads[0] ?? null
+    (selectedId ? leadsList.find((lead) => lead.id === selectedId) : null) ??
+    filteredLeads[0] ??
+    null
 
   useEffect(() => {
-    if (!selected) {
-      setSelectedId(null)
-      return
-    }
-    if (selectedId !== selected.id) setSelectedId(selected.id)
-  }, [filteredLeads, selected, selectedId])
+    if (selectedId && leadsList.some((lead) => lead.id === selectedId)) return
+    setSelectedId(filteredLeads[0]?.id ?? null)
+  }, [filteredLeads, leadsList, selectedId])
 
   useEffect(() => {
     if (selected) {
@@ -245,6 +244,16 @@ function InboxContent() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [selected?.id, selected?.messages?.length])
+
+  function openLeadById(leadId: string) {
+    const lead = leadsList.find((row) => row.id === leadId)
+    if (!lead) return
+    const tab = (lead.inboxStatus ?? 'needs-reply') as InboxFilterTab
+    if (tab !== activeTab) {
+      router.push(`/inbox?tab=${tab}`)
+    }
+    void selectLead(lead)
+  }
 
   async function selectLead(lead: LeadRow) {
     setSelectedId(lead.id)
@@ -864,7 +873,11 @@ function InboxContent() {
                   />
                 ) : (
                   (selected.messages ?? []).map((message) => (
-                    <ThreadBubble key={message.id} message={message} />
+                    <ThreadBubble
+                      key={message.id}
+                      message={message}
+                      onOpenRelatedLead={openLeadById}
+                    />
                   ))
                 )}
                 <div ref={messagesEndRef} />

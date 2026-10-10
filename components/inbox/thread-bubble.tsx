@@ -1,3 +1,5 @@
+'use client'
+
 import { Check, CheckCheck } from 'lucide-react'
 import { classNames } from '@/components/signalroom/ui'
 
@@ -8,21 +10,52 @@ export type ThreadBubbleMessage = {
   time: string
   status?: string
   deletedAt?: string
+  systemKind?: string
+  relatedLeadId?: string
+  relatedLeadName?: string
 }
 
 /**
  * Inbox chat bubble — width fits content (capped), with delivery status ticks.
  */
-export function ThreadBubble({ message }: { message: ThreadBubbleMessage }) {
+export function ThreadBubble({
+  message,
+  onOpenRelatedLead,
+}: {
+  message: ThreadBubbleMessage
+  onOpenRelatedLead?: (leadId: string) => void
+}) {
   const mine = message.sender === 'me' || message.sender === 'agent' || message.sender === 'system'
   const deleted = Boolean(message.deletedAt)
 
   if (message.sender === 'system' && !deleted) {
+    const clickable = Boolean(message.relatedLeadId && onOpenRelatedLead)
+    const chipClass = classNames(
+      'inline-flex max-w-[min(28rem,90%)] items-center gap-1.5 rounded-full bg-[#f0fadf] px-3 py-0.5 text-[10px] font-bold text-[#356e18] dark:bg-[#122818] dark:text-[#86efac]',
+      clickable &&
+        'cursor-pointer transition-colors hover:bg-[#e4f5c8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356e18] dark:hover:bg-[#1a3820]',
+    )
+    const label = (
+      <>
+        <Check size={11} /> {message.text} · {formatTime(message.time)}
+      </>
+    )
     return (
       <div className="flex justify-center my-1.5">
-        <span className="inline-flex max-w-[min(28rem,90%)] items-center gap-1.5 rounded-full bg-[#f0fadf] px-3 py-0.5 text-[10px] font-bold text-[#356e18] dark:bg-[#122818] dark:text-[#86efac]">
-          <Check size={11} /> {message.text} · {formatTime(message.time)}
-        </span>
+        {clickable ? (
+          <button
+            type="button"
+            className={chipClass}
+            title="Open related thread"
+            onClick={() => {
+              if (message.relatedLeadId) onOpenRelatedLead?.(message.relatedLeadId)
+            }}
+          >
+            {label}
+          </button>
+        ) : (
+          <span className={chipClass}>{label}</span>
+        )}
       </div>
     )
   }

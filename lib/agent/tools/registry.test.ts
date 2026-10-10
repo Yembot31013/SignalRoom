@@ -76,6 +76,8 @@ describe('registries', () => {
     expect(getAgentTool('evaluateMembers', ctx)?.name).toBe('evaluateMembers')
     expect(getAgentTool('addToMind', ctx)?.name).toBe('addToMind')
     expect(getAgentTool('proposeLead', ctx)?.name).toBe('proposeLead')
+    expect(getAgentTool('resolveContact', ctx)?.name).toBe('resolveContact')
+    expect(getAgentTool('openReferralLead', ctx)?.name).toBe('openReferralLead')
     expect(getAgentTool('ingestChatExport', ctx)?.name).toBe('ingestChatExport')
     expect(getAgentTool('setThreadStrategy', ctx)?.name).toBe('setThreadStrategy')
     expect(getAgentTool('listScheduledSends', ctx)?.name).toBe('listScheduledSends')

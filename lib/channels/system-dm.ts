@@ -5,11 +5,9 @@ import { resolveThreadLabelAfterOutbound } from '@/lib/inbox/classify-reply'
 import { jidToHandle } from '@/lib/channels/wassender-parse'
 import { nowIso, type Lead, type ThreadMessage } from '@/lib/schemas'
 
-const SYSTEM_SENDERS = new Set(['agent', 'system'])
-
-/** True when the thread has at least one SignalRoom-sent 1:1 (not phone "me"). */
+/** True when the thread has at least one SignalRoom-sent 1:1 (not phone "me", not system badges). */
 export function wasInitiatedBySystem(lead: Lead): boolean {
-  return lead.messages.some((item) => SYSTEM_SENDERS.has(item.sender))
+  return lead.messages.some((item) => item.sender === 'agent')
 }
 
 export async function hasSystemInitiatedDm(

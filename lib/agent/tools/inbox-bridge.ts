@@ -15,8 +15,8 @@ function deliveryState(lead: {
   messageCount: number
 } {
   const messageCount = lead.messages.length
-  const hasOutbound = lead.messages.some((row) =>
-    row.sender === 'agent' || row.sender === 'system' || row.sender === 'me',
+  const hasOutbound = lead.messages.some(
+    (row) => row.sender === 'agent' || row.sender === 'me',
   )
   if (hasOutbound) {
     return { deliveryState: 'delivered', messageCount }

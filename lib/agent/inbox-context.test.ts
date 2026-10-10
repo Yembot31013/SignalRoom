@@ -68,4 +68,11 @@ describe('buildInboxThreadContext', () => {
     expect(text).toContain('Ops')
     expect(text).toContain('Fleet Co')
   })
+
+  it('mentions thanking shared contacts and deduping schedule/sent', () => {
+    const text = buildInboxThreadContext(lead())
+    expect(text).toMatch(/thank them/i)
+    expect(text).toMatch(/resolveContact|openReferralLead/)
+    expect(text).toMatch(/scheduled\/sent|already scheduled/i)
+  })
 })

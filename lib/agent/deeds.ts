@@ -97,6 +97,16 @@ const DEED_COPY: Record<string, { running: string; done: string; error: string }
     done: 'Lead proposed',
     error: 'Propose lead failed',
   },
+  resolveContact: {
+    running: 'Checking contact…',
+    done: 'Contact checked',
+    error: 'Contact lookup failed',
+  },
+  openReferralLead: {
+    running: 'Opening referral thread…',
+    done: 'Referral thread ready',
+    error: 'Referral open failed',
+  },
   ingestChatExport: {
     running: 'Ingesting chat export…',
     done: 'Chat export ingested',

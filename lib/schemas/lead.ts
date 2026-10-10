@@ -15,6 +15,8 @@ export const threadLabelSchema = z.enum([
 
 export const threadSenderSchema = z.enum(['lead', 'me', 'agent', 'note', 'system'])
 
+export const threadSystemKindSchema = z.enum(['referral_opened', 'referral_existing'])
+
 export const threadMessageSchema = z.object({
   id: z.string().min(1),
   sender: threadSenderSchema,
@@ -23,6 +25,10 @@ export const threadMessageSchema = z.object({
   status: z.enum(['queued', 'sending', 'sent', 'delivered', 'read', 'failed']).optional(),
   deletedAt: isoDateSchema.optional(),
   authorName: z.string().optional(),
+  /** Clickable system badge (e.g. referral handoff). */
+  systemKind: threadSystemKindSchema.optional(),
+  relatedLeadId: z.string().min(1).optional(),
+  relatedLeadName: z.string().optional(),
 })
 
 export const leadNoteSchema = z.object({
