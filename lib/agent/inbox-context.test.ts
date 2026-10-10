@@ -56,13 +56,15 @@ describe('buildInboxThreadContext', () => {
     expect(text).toContain('https://cal.example/demo')
   })
 
-  it('carries Explee-style reply energy and thread label into inbox context', () => {
+  it('defines reply rules by thread label without brand shorthand', () => {
     const text = buildInboxThreadContext(
       lead({ threadLabel: 'Hot', flaggedAsHot: true, role: 'Ops', company: 'Fleet Co' }),
     )
     expect(text).toMatch(/Thread label: Hot/i)
-    expect(text).toMatch(/Explee-energy/i)
-    expect(text).toMatch(/soft cta/i)
+    expect(text).toMatch(/Reply rules for THIS thread/i)
+    expect(text).toMatch(/Hot: answer their question/i)
+    expect(text).toMatch(/soft CTA/i)
+    expect(text).not.toMatch(/explee/i)
     expect(text).toContain('Ops')
     expect(text).toContain('Fleet Co')
   })

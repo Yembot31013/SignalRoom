@@ -942,7 +942,7 @@ function InboxContent() {
             <EmptyState
               icon={<Inbox size={22} strokeWidth={1.75} />}
               title="Pick a thread"
-              body="Select a conversation from the left to open the Explee-style inbox."
+              body="Select a conversation from the left to open the thread."
               accent="warm"
             />
           </div>

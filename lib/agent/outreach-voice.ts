@@ -1,6 +1,6 @@
 /**
  * Shared outreach voice for WhatsApp / Telegram 1:1 drafts.
- * Pattern: Explee-style short clean pitches — personal hook, one value line, soft CTA.
+ * Pattern: short clean pitches — personal hook, one value line, soft CTA.
  */
 
 export type OutreachStage = 'first' | 'followup' | 'reply'
@@ -24,17 +24,17 @@ export type OutreachDraftInput = {
 export function outreachVoiceInstructions(channel: 'whatsapp' | 'telegram' = 'whatsapp'): string {
   const label = channel === 'telegram' ? 'Telegram' : 'WhatsApp'
   return [
-    `${label} 1:1 voice (Explee-style: short, clean, human — not email):`,
+    `${label} 1:1 voice (short, clean, human chat — never email prose):`,
     '- Length: first DM 2–4 short lines; follow-up 2–3; reply after interest can be slightly longer but still scannable.',
-    '- Structure: (1) personal hook from their role/company/signal, (2) one clear value line, (3) one soft CTA.',
-    '- Soft CTAs only: "Reply and I will send…", "Worth a quick reply?", "Happy to share a short one-pager." Never hard-sell.',
+    '- Structure every draft as: (1) personal hook from their role, company, or signal, (2) one clear value line, (3) one soft CTA.',
+    '- Soft CTAs only, e.g. "Reply and I will send…", "Worth a quick reply?", "Happy to share a short one-pager." Never hard-sell or urgency tricks.',
     '- Sound like a sharp peer on chat. Prefer concrete ops language over buzzwords.',
-    '- Too much copy kills replies. No walls of text, no "Dear…", no "Best regards", no pitch decks.',
+    '- Too much copy kills replies. No walls of text, no "Dear…", no "Best regards", no pitch decks, no multi-paragraph essays.',
     '- Skip em dashes and double hyphens. Use commas or a new line.',
     '- Never pitch in the group. Never invent prices, customers, or calendar URLs.',
-    '- First DM: cite a real detail (role, company, or their signal), one value line, soft ask. Do NOT drop the calendar link yet.',
+    '- First DM: cite a real detail (role, company, or their signal), one value line, soft ask. Do NOT include a calendar/booking link.',
     '- Follow-up (after quiet days): shorter bump that re-anchors the same pain; invite a yes or a clear no — still no calendar.',
-    '- After they show interest ("interested", "share more", questions, yes): answer briefly, offer ideas/details, THEN booking link if one exists in the brief.',
+    '- After clear interest (e.g. "interested", "share more", pricing questions, yes): answer briefly, offer ideas or details, THEN include booking link only if one exists in the brief.',
     '- Use workspace First DM / Do say / Never say / Booking fields when present. Personalize with grounded company/role/city — never invent facts.',
   ].join('\n')
 }

@@ -1,5 +1,5 @@
 /**
- * Explee-style in-room search wave: a few keyword angles over the durable archive,
+ * In-room search wave: a few keyword angles over the durable archive,
  * deduped speakers, bounded hits — like a hired researcher, not a full-history dump.
  */
 

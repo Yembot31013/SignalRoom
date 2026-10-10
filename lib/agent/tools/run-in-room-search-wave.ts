@@ -20,7 +20,7 @@ const inputSchema = z.object({
 })
 
 /**
- * One efficient Explee-like wave over the durable archive: plan angles → search → assemble speakers.
+ * One efficient multi-angle wave over the durable archive: plan angles → search → assemble speakers.
  * Does not dump the group; does not call live Telegram unless the operator follows up.
  */
 export function createRunInRoomSearchWaveTool(ctx: AgentToolContext) {

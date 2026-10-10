@@ -3,8 +3,8 @@
  * Not money — a depth ceiling so one turn can hunt deeply without running forever.
  *
  * Tuned for large WhatsApp/Telegram rooms: multi-beat hunt (pulse → wave →
- * promote → evaluate → propose) with narration between tools, similar spirit to
- * Explee campaign waves but scoped to one connected group.
+ * promote → evaluate → propose) with narration between tools, scoped to one
+ * connected group.
  */
 export const LISTENER_AGENT_MAX_STEPS = 20
 

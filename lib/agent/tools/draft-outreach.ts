@@ -88,7 +88,7 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
               outreachVoiceInstructions(channel),
               'Return ONLY the message body the operator would send 1:1. No quotes, no markdown fences, no commentary.',
               'Ground on the brief. Do not invent customers, prices, or booking URLs.',
-              'Match Explee quality: short, scannable, one soft CTA. Prefer "Reply and I will send…" over hard asks.',
+              'Quality bar: short, scannable, one soft CTA. Prefer "Reply and I will send…" over hard asks. No email prose.',
               stage === 'reply' && bookingLink
                 ? `Booking link available (use only because stage=reply): ${bookingLink}`
                 : 'Do not include a calendar/booking link in this draft.',

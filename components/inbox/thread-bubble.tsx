@@ -11,7 +11,7 @@ export type ThreadBubbleMessage = {
 }
 
 /**
- * Inbox chat bubble — width fits content (capped), Explee-style status ticks.
+ * Inbox chat bubble — width fits content (capped), with delivery status ticks.
  */
 export function ThreadBubble({ message }: { message: ThreadBubbleMessage }) {
   const mine = message.sender === 'me' || message.sender === 'agent' || message.sender === 'system'

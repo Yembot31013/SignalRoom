@@ -3,7 +3,7 @@ import type { ThreadLabel } from '@/lib/schemas'
 export type ReplyClass = 'hot' | 'not_interested' | 'out_of_office' | 'email_changed' | 'neutral'
 
 /**
- * Classify an inbound lead reply the way Explee labels threads:
+ * Classify an inbound lead reply into ops labels:
  * Hot (interest), Not interested, Out of office, email-changed, or neutral.
  */
 export function classifyLeadReply(text: string): ReplyClass {
@@ -92,7 +92,7 @@ export function labelForReplyClass(kind: ReplyClass): {
 
 const PROTECTED_LABELS = new Set<ThreadLabel>(['Demo Booked', 'Reply scheduled'])
 
-/** Labels that should stick across our outbound sends (Explee keeps Hot/OOO/Not interested). */
+/** Labels that should stick across our outbound sends (Hot / OOO / Not interested). */
 const STICKY_LABELS = new Set<ThreadLabel>([
   'Demo Booked',
   'Reply scheduled',
