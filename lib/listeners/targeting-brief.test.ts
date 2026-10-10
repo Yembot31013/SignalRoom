@@ -6,6 +6,7 @@ import {
   deriveSectionModes,
   setAllSectionModes,
   toBriefValues,
+  uniqueStrings,
   type TargetingBriefSource,
 } from '@/lib/listeners/targeting-brief'
 import { targetingScopeSchema } from '@/lib/schemas'
@@ -33,6 +34,21 @@ const project = source({
   painTriggers: { selected: ['Late POD'], description: '', suggestions: [] },
   positiveCriteria: ['Owns fleet'],
   exampleClients: ['Acme'],
+})
+
+describe('uniqueStrings', () => {
+  it('trims, collapses whitespace, and drops duplicates', () => {
+    expect(
+      uniqueStrings([
+        '  Foo  bar ',
+        'Foo bar',
+        'Baz',
+        '',
+        '  ',
+        'Baz',
+      ]),
+    ).toEqual(['Foo bar', 'Baz'])
+  })
 })
 
 describe('deriveSectionModes', () => {

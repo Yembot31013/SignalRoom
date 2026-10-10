@@ -22,6 +22,7 @@ import { Shell } from '@/components/signalroom/shell'
 import { WhatsAppIcon, TelegramIcon } from '@/components/signalroom/channel-icons'
 import { Switch } from '@/components/ui/switch'
 import { readApiEnvelope } from '@/lib/http/envelope'
+import { uniqueStrings } from '@/lib/listeners/targeting-brief'
 import type { TargetingScope } from '@/lib/schemas'
 
 type DimensionKey =
@@ -618,9 +619,9 @@ function DimensionCard({
       ) : null}
 
       <div className="flex flex-wrap items-center gap-1.5 pt-1">
-        {selected.map((item) => (
+        {uniqueStrings(selected).map((item, index) => (
           <span
-            key={item}
+            key={`chip-${index}`}
             className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${pill}`}
           >
             <span>{item}</span>

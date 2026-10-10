@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Plus, X, type LucideIcon } from 'lucide-react'
 import { classNames } from '@/components/signalroom/ui'
-import type { SectionMode } from '@/lib/listeners/targeting-brief'
+import { uniqueStrings, type SectionMode } from '@/lib/listeners/targeting-brief'
 
 const MUTED = 'text-[var(--muted)] dark:text-[#8c8c9a]'
 
@@ -200,6 +200,8 @@ export function ChipEditor({
 }) {
   const [adding, setAdding] = useState(false)
   const [draft, setDraft] = useState('')
+  // Scopes can carry near-duplicate chips (whitespace / NFC) — normalize + index keys.
+  const uniqueValues = uniqueStrings(values)
 
   const closeAdd = () => {
     setDraft('')
@@ -209,19 +211,19 @@ export function ChipEditor({
   const commit = () => {
     const next = draft.trim()
     if (!next) return
-    onChange([...new Set([...values, next])])
+    onChange(uniqueStrings([...uniqueValues, next]))
     closeAdd()
   }
 
   return (
     <div className="flex flex-wrap items-center gap-1.5 pt-1">
-      {values.length === 0 && !editable ? (
+      {uniqueValues.length === 0 && !editable ? (
         <span className={classNames('text-xs italic', MUTED)}>{emptyLabel}</span>
       ) : null}
 
-      {values.map((value) => (
+      {uniqueValues.map((value, index) => (
         <span
-          key={value}
+          key={`chip-${index}`}
           className={classNames(
             'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold shadow-2xs transition',
             editable ? CHIP_CUSTOM_TONE[tone] : CHIP_PROJECT_TONE,
@@ -232,7 +234,7 @@ export function ChipEditor({
             <button
               type="button"
               aria-label={`Remove ${value}`}
-              onClick={() => onChange(values.filter((item) => item !== value))}
+              onClick={() => onChange(uniqueValues.filter((item) => item !== value))}
               className={REMOVE_BUTTON_CLASS}
             >
               <X size={10} />
@@ -298,19 +300,21 @@ export function CriteriaEditor({
   const commit = () => {
     const next = draft.trim()
     if (!next) return
-    onChange([...values, next])
+    onChange(uniqueStrings([...values, next]))
     closeAdd()
   }
 
+  const uniqueValues = uniqueStrings(values)
+
   return (
     <div className="space-y-1.5 pt-1">
-      {values.length === 0 && !editable ? (
+      {uniqueValues.length === 0 && !editable ? (
         <span className={classNames('text-xs italic', MUTED)}>None set</span>
       ) : null}
 
-      {values.map((criterion, index) => (
+      {uniqueValues.map((criterion, index) => (
         <div
-          key={`${criterion}-${index}`}
+          key={`criterion-${index}`}
           className="flex items-start justify-between gap-2 rounded-xl border border-[var(--border)] bg-[#fffdf9] p-3 text-xs text-[#3b362f] shadow-2xs dark:border-[#26262b] dark:bg-[#131316] dark:text-zinc-200"
         >
           <div className="flex items-start gap-2">
@@ -321,7 +325,7 @@ export function CriteriaEditor({
             <button
               type="button"
               aria-label={`Remove criterion: ${criterion}`}
-              onClick={() => onChange(values.filter((_, i) => i !== index))}
+              onClick={() => onChange(uniqueValues.filter((item) => item !== criterion))}
               className="shrink-0 text-[var(--muted)] hover:text-red-600 dark:text-[#8c8c9a]"
             >
               <X size={11} />

@@ -57,18 +57,32 @@ const DIMENSION_KEYS: readonly DimensionKey[] = [
   'negativeExclusions',
 ]
 
+/** Trim / collapse whitespace and drop duplicates so chip keys and saves stay stable. */
+export function uniqueStrings(values: readonly string[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of values) {
+    if (typeof raw !== 'string') continue
+    const normalized = raw.normalize('NFC').trim().replace(/\s+/g, ' ')
+    if (!normalized || seen.has(normalized)) continue
+    seen.add(normalized)
+    out.push(normalized)
+  }
+  return out
+}
+
 export function toBriefValues(source: TargetingBriefSource | null | undefined): BriefValues {
   return {
     bookingLink: source?.bookingLink?.trim() ?? '',
     offer: source?.offer?.trim() ?? '',
     customerProblem: source?.customerProblem?.trim() ?? '',
-    geography: [...(source?.geography.selected ?? [])],
-    companySize: [...(source?.companySize.selected ?? [])],
-    decisionMakers: [...(source?.decisionMakers.selected ?? [])],
-    painTriggers: [...(source?.painTriggers.selected ?? [])],
-    negativeExclusions: [...(source?.negativeExclusions.selected ?? [])],
-    positiveCriteria: [...(source?.positiveCriteria ?? [])],
-    exampleClients: [...(source?.exampleClients ?? [])],
+    geography: uniqueStrings(source?.geography.selected ?? []),
+    companySize: uniqueStrings(source?.companySize.selected ?? []),
+    decisionMakers: uniqueStrings(source?.decisionMakers.selected ?? []),
+    painTriggers: uniqueStrings(source?.painTriggers.selected ?? []),
+    negativeExclusions: uniqueStrings(source?.negativeExclusions.selected ?? []),
+    positiveCriteria: uniqueStrings(source?.positiveCriteria ?? []),
+    exampleClients: uniqueStrings(source?.exampleClients ?? []),
   }
 }
 
