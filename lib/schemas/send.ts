@@ -23,6 +23,10 @@ export const scheduledSendSchema = z.object({
   /** Vercel Workflow run id when driven by outreachLeadWorkflow. */
   workflowRunId: z.string().optional(),
   createdAt: isoDateSchema,
+  /** Last status transition (sending / sent / failed). Used for stuck-send recovery. */
+  updatedAt: isoDateSchema.optional(),
+  /** When channel accepted the DM (status became sent). */
+  sentAt: isoDateSchema.optional(),
 })
 
 export const conversationSchema = z.object({

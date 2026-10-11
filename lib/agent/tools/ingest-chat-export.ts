@@ -6,6 +6,7 @@ import {
   ingestChatExportToArchive,
   mergeLeanRosterMessages,
 } from '@/lib/channels/ingest-export-archive'
+import { isWaSendableHandle } from '@/lib/channels/sendable-handle'
 import { getArtifact, getListener, getMember, listMembers, saveMember } from '@/lib/repos'
 import { defineTool } from './types'
 import type { AgentToolContext } from './context'
@@ -15,8 +16,15 @@ const inputSchema = z.object({
   evaluateMatched: z
     .boolean()
     .optional()
-    .describe('If true, run one holistic evaluate per matched roster member.'),
-  addToMind: z.boolean().optional(),
+    .describe(
+      'Default true. Run holistic evaluate on the busiest matched roster speakers after ingest.',
+    ),
+  addToMind: z
+    .boolean()
+    .optional()
+    .describe(
+      'If true, force every evaluated member onto AI Mind. If omitted, only high-intent / should-reach land on Mind automatically.',
+    ),
   /** Max roster members to patch/evaluate this call (archive still gets the full parse). */
   limit: z.number().int().min(1).max(40).optional(),
 })
@@ -43,7 +51,7 @@ export function createIngestChatExportTool(ctx: AgentToolContext) {
     name: 'ingestChatExport',
     label: 'Ingest chat export',
     description:
-      'Parse an attached WhatsApp .txt export into the durable message archive (searchable). Lean-patches known roster members only (last few msgs); unknown speakers stay archive-only until search → ensureArchiveMember. Optionally evaluate matched roster members once.',
+      'Parse an attached WhatsApp .txt into the durable archive, patch the busiest known roster speakers, evaluate them (default), and auto-add high-intent / should-reach to AI Mind. Then you should still run runInRoomSearchWave for more angles. Unknown senders stay archive-only until search → ensureArchiveMember.',
     inputSchema,
     outputSchema: z.object({
       parsedLines: z.number(),
@@ -99,8 +107,13 @@ export function createIngestChatExportTool(ctx: AgentToolContext) {
         avoidAdmins,
         keep: EXPORT_ROSTER_HISTORY_KEEP,
       })
-      const limit = input.limit ?? 25
-      const patches = allPatches.slice(0, limit)
+      // Busiest speakers first — more signal per evaluate slot after a big export.
+      const rankedPatches = [...allPatches].sort(
+        (a, b) => b.messages.length - a.messages.length,
+      )
+      const limit = input.limit ?? 30
+      const patches = rankedPatches.slice(0, limit)
+      const shouldEvaluate = input.evaluateMatched !== false
 
       for (const patch of patches) {
         const member = await getMember(patch.memberId)
@@ -114,7 +127,7 @@ export function createIngestChatExportTool(ctx: AgentToolContext) {
         await saveMember({
           ...member,
           messages: merged,
-          messagesCount: Math.max(member.messagesCount, ingested.archiveMessageCount > 0 ? merged.length : member.messagesCount),
+          messagesCount: Math.max(member.messagesCount, merged.length),
           lastSnippet: last?.text.slice(0, 280) ?? member.lastSnippet,
           lastActiveAt: last?.time ?? member.lastActiveAt,
           needsMindReview: true,
@@ -122,15 +135,31 @@ export function createIngestChatExportTool(ctx: AgentToolContext) {
       }
 
       let evaluated = 0
-      if (input.evaluateMatched) {
+      let addedToMind = 0
+      if (shouldEvaluate) {
         for (const patch of patches) {
           const member = await getMember(patch.memberId)
           if (!member) continue
           await evaluateMemberMind({
             member,
-            addToMind: input.addToMind,
+            addToMind: false,
           })
           evaluated += 1
+          const latest = await getMember(patch.memberId)
+          if (!latest) continue
+          const sendable =
+            listener.channel !== 'whatsapp' || isWaSendableHandle(latest.channelUserId)
+          const strong =
+            sendable &&
+            (latest.status === 'high-intent' ||
+              latest.aiMindCategory === 'should-reach' ||
+              (latest.intentScore ?? 0) >= 70)
+          if (sendable && (input.addToMind === true || strong)) {
+            if (!latest.inMind) {
+              await saveMember({ ...latest, inMind: true })
+            }
+            addedToMind += 1
+          }
         }
       }
 
@@ -153,13 +182,13 @@ export function createIngestChatExportTool(ctx: AgentToolContext) {
         memberIds: patches.map((row) => row.memberId),
         note: [
           `Archive +${ingested.archiveAppended} (skipped ${ingested.archiveSkipped} dupes); total ${ingested.archiveMessageCount}.`,
-          `Lean roster patched ${patches.length} member(s).`,
+          `Lean roster patched ${patches.length} busiest matched speaker(s).`,
           ingested.unknownSendersInArchive > 0
-            ? `${ingested.unknownSendersInArchive} unknown sender line(s) stay archive-only — searchGroupMessages → ensureArchiveMember.`
+            ? `${ingested.unknownSendersInArchive} unknown sender line(s) stay archive-only — runInRoomSearchWave → ensureArchiveMember on phone handles.`
             : 'All lines mapped to known roster senders.',
-          input.evaluateMatched
-            ? 'Matched members evaluated.'
-            : 'Call evaluateMembers / evaluateMember when ready.',
+          shouldEvaluate
+            ? `Evaluated ${evaluated}; ${addedToMind} on AI Mind (high-intent / should-reach). Next: runInRoomSearchWave for more angles, then evaluate + addToMind the best new speakers.`
+            : 'Evaluation skipped — call evaluateMembers when ready.',
         ].join(' '),
       }
     },

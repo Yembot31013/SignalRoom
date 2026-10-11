@@ -1,16 +1,26 @@
 import { z } from 'zod'
 import { requireUserId } from '@/lib/auth/session'
 import { AppError, errorResponse, ok } from '@/lib/errors'
-import { deleteListener, requireListener, setListenerStatus } from '@/lib/repos'
+import {
+  deleteListener,
+  renameListener,
+  requireListener,
+  setListenerStatus,
+} from '@/lib/repos'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
 
 export const maxDuration = 60
 
 type Params = { params: Promise<{ id: string }> }
 
-const patchSchema = z.object({
-  status: z.enum(['active', 'paused']),
-})
+const patchSchema = z
+  .object({
+    status: z.enum(['active', 'paused']).optional(),
+    name: z.string().min(1).max(120).optional(),
+  })
+  .refine((value) => value.status !== undefined || value.name !== undefined, {
+    message: 'Provide status and/or name.',
+  })
 
 async function requireOwnedListener(userId: string, listenerId: string) {
   const workspace = await requireCurrentWorkspace(userId)
@@ -28,9 +38,16 @@ export async function PATCH(request: Request, { params }: Params): Promise<Respo
     await requireOwnedListener(userId, id)
     const parsed = patchSchema.safeParse(await request.json())
     if (!parsed.success) {
-      throw new AppError('validation', 'status must be active or paused.')
+      throw new AppError('validation', 'Provide a valid status and/or name.')
     }
-    const listener = await setListenerStatus(id, parsed.data.status)
+
+    let listener = await requireListener(id)
+    if (parsed.data.name !== undefined) {
+      listener = await renameListener(id, parsed.data.name)
+    }
+    if (parsed.data.status !== undefined) {
+      listener = await setListenerStatus(id, parsed.data.status)
+    }
     return ok({ listener })
   } catch (error) {
     return errorResponse(error)

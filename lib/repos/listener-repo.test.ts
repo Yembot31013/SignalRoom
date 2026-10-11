@@ -11,6 +11,7 @@ import {
   listActiveListenersByGroup,
   listListeners,
   listMembers,
+  renameListener,
   saveMember,
   setListenerStatus,
 } from '@/lib/repos'
@@ -78,6 +79,22 @@ describe('listener pause and delete', () => {
   it('rejects invalid status values', async () => {
     const { listener } = await seed()
     await expect(setListenerStatus(listener.id, 'draft')).rejects.toThrow(/status/i)
+  })
+
+  it('renames display name without changing slug', async () => {
+    const { workspace, listener } = await seed()
+    const renamed = await renameListener(listener.id, '  Gofernets Jobs  ')
+    expect(renamed.name).toBe('Gofernets Jobs')
+    expect(renamed.slug).toBe(listener.slug)
+    expect(await getListenerBySlug(workspace.id, listener.slug)).toMatchObject({
+      id: listener.id,
+      name: 'Gofernets Jobs',
+    })
+  })
+
+  it('rejects too-short rename', async () => {
+    const { listener } = await seed()
+    await expect(renameListener(listener.id, 'x')).rejects.toThrow(/at least 2/i)
   })
 
   it('deletes listener roster indexes and members', async () => {

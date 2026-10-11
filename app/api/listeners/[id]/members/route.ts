@@ -25,7 +25,11 @@ export async function GET(_request: Request, { params }: Params): Promise<Respon
       throw new AppError('forbidden', 'Listener is not in this workspace.')
     }
     const members = await listMembers(listener.id)
-    members.sort((a, b) => (b.messagesCount ?? 0) - (a.messagesCount ?? 0))
+    members.sort((a, b) => {
+      const byCount = (b.messagesCount ?? 0) - (a.messagesCount ?? 0)
+      if (byCount !== 0) return byCount
+      return a.id.localeCompare(b.id)
+    })
     const sync =
       listener.channel === 'telegram' ? await resolveTelegramSyncStatus(listener.id) : null
     // Archive exists for Telegram backfill and WhatsApp live capture alike.
@@ -79,7 +83,9 @@ export async function GET(_request: Request, { params }: Params): Promise<Respon
         ? {
             messageCount: archive.messageCount,
             senderCount: archive.senderCount,
-            backfillDone: archive.backfill.done,
+            // WhatsApp has no Telegram-style cursor backfill — never report incomplete.
+            backfillDone:
+              listener.channel === 'whatsapp' ? true : archive.backfill.done,
             chunkCount: archive.chunkCount,
           }
         : null,

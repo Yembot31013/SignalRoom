@@ -20,7 +20,7 @@ export function createSearchMembersTool(ctx: AgentToolContext) {
     name: 'searchMembers',
     label: 'Search roster',
     description:
-      'Search/filter this listener’s roster (query, speaking, status, needsMindReview, inMind). Use before evaluate/addToMind. Does not change Mind.',
+      'Search/filter this listener’s roster by name, phone digits, or message text (fuzzy/partial — not exact-only). Prefer this when the operator asks for a person. Use before evaluate/addToMind. Does not change Mind.',
     inputSchema,
     outputSchema: z.object({
       totalMatched: z.number(),

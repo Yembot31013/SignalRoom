@@ -28,6 +28,20 @@ describe('memberMatchesSearch', () => {
     expect(memberMatchesSearch(member(), { query: 'fleet' })).toBe(false)
   })
 
+  it('matches phone digits and fuzzy name stems', () => {
+    const phoneMember = member({
+      channelUserId: '2349152696470',
+      name: '2349152696470',
+      lastSnippet: 'ibeju-lekki jobs',
+    })
+    expect(memberMatchesSearch(phoneMember, { query: '2349152696470' })).toBe(true)
+    expect(memberMatchesSearch(phoneMember, { query: '+234 915 269 6470' })).toBe(true)
+    expect(memberMatchesSearch(phoneMember, { query: 'ibeju' })).toBe(true)
+    expect(
+      memberMatchesSearch(member({ name: 'Clemento Logistics' }), { query: 'clement' }),
+    ).toBe(true)
+  })
+
   it('filters needsMindReview and inMind', () => {
     expect(memberMatchesSearch(member({ needsMindReview: true }), { needsMindReview: true })).toBe(
       true,

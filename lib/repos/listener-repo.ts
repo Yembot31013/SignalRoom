@@ -139,6 +139,20 @@ export async function setListenerStatus(
   return saveListener({ ...listener, status })
 }
 
+/** Display name only — slug / URL stay the same. */
+export async function renameListener(listenerId: string, name: string): Promise<Listener> {
+  const trimmed = name.trim().replace(/\s+/g, ' ')
+  if (trimmed.length < 2) {
+    throw new AppError('validation', 'Name must be at least 2 characters.')
+  }
+  if (trimmed.length > 80) {
+    throw new AppError('validation', 'Name must be 80 characters or fewer.')
+  }
+  const listener = await requireListener(listenerId)
+  if (listener.name === trimmed) return listener
+  return saveListener({ ...listener, name: trimmed })
+}
+
 const DELETE_BATCH = 40
 
 /** Remove a listener and its roster / conversation / artifacts / owned targeting. */

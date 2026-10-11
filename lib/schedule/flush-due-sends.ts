@@ -15,6 +15,7 @@ import {
   explainQuietWorkflowStart,
 } from '@/lib/schedule/cron-trace'
 import { deliverScheduledSend } from '@/lib/schedule/deliver-send'
+import { isCronDeliverable } from '@/lib/schedule/due-send-policy'
 import { nextSendSlot } from '@/lib/schedule/next-slot'
 import {
   buildFollowUpDraft,
@@ -49,31 +50,32 @@ export async function flushDueSends(limit = 40): Promise<{
     { limit },
   )
 
+  const nowMs = Date.now()
   const due = await listDueSends(limit * 2)
-  const withWorkflow = due.filter((row) => Boolean(row.workflowRunId))
-  const orphans = due.filter((row) => !row.workflowRunId).slice(0, limit)
+  const deliverable = due.filter((row) => isCronDeliverable(row, nowMs)).slice(0, limit)
+  const skippedWithWorkflow = due.filter((row) => !isCronDeliverable(row, nowMs))
 
   logger.info(
     SCOPE,
     explainDueScanDecision({
       dueTotal: due.length,
-      orphans: orphans.length,
-      skippedWithWorkflow: withWorkflow.length,
+      orphans: deliverable.length,
+      skippedWithWorkflow: skippedWithWorkflow.length,
       limit,
     }),
     {
       dueTotal: due.length,
-      orphans: orphans.length,
-      skippedWithWorkflow: withWorkflow.length,
-      sampleOrphanIds: orphans.slice(0, 5).map((row) => row.id),
-      sampleWorkflowIds: withWorkflow.slice(0, 5).map((row) => row.workflowRunId),
+      orphans: deliverable.length,
+      skippedWithWorkflow: skippedWithWorkflow.length,
+      sampleOrphanIds: deliverable.slice(0, 5).map((row) => row.id),
+      sampleWorkflowIds: skippedWithWorkflow.slice(0, 5).map((row) => row.workflowRunId),
     },
   )
 
-  for (const row of withWorkflow.slice(0, 5)) {
+  for (const row of skippedWithWorkflow.slice(0, 5)) {
     logger.info(
       SCOPE,
-      `Due send SKIPPED — Workflow already owns this row (workflowRunId=${row.workflowRunId}). Cron will not deliver. sendId=${row.id}; leadId=${row.leadId}; purpose=${row.purpose}.`,
+      `Due send SKIPPED — Workflow still owns this row within grace (workflowRunId=${row.workflowRunId}). Cron will not deliver yet. sendId=${row.id}; leadId=${row.leadId}; purpose=${row.purpose}.`,
       {
         sendId: row.id,
         leadId: row.leadId,
@@ -82,10 +84,10 @@ export async function flushDueSends(limit = 40): Promise<{
       },
     )
   }
-  if (withWorkflow.length > 5) {
+  if (skippedWithWorkflow.length > 5) {
     logger.info(
       SCOPE,
-      `Due send SKIPPED — ${withWorkflow.length - 5} more workflow-owned send(s) omitted from per-row logs (same reason).`,
+      `Due send SKIPPED — ${skippedWithWorkflow.length - 5} more workflow-owned send(s) omitted from per-row logs (same reason).`,
     )
   }
 
@@ -94,10 +96,10 @@ export async function flushDueSends(limit = 40): Promise<{
   let cancelled = 0
   let missing = 0
 
-  for (const row of orphans) {
+  for (const row of deliverable) {
     logger.info(
       SCOPE,
-      `Deliver ATTEMPT — orphan send has no workflowRunId, so cron is delivering. sendId=${row.id}; leadId=${row.leadId}; purpose=${row.purpose}; channel=${row.channel}; to=${row.to}; notBefore=${row.notBefore}.`,
+      `Deliver ATTEMPT — safety-net delivering (orphan or stale workflow-owned). sendId=${row.id}; leadId=${row.leadId}; purpose=${row.purpose}; channel=${row.channel}; to=${row.to}; notBefore=${row.notBefore}; status=${row.status}; workflowRunId=${row.workflowRunId ?? 'none'}.`,
       {
         sendId: row.id,
         leadId: row.leadId,
@@ -105,6 +107,8 @@ export async function flushDueSends(limit = 40): Promise<{
         channel: row.channel,
         to: row.to,
         notBefore: row.notBefore,
+        status: row.status,
+        workflowRunId: row.workflowRunId,
         reason: row.reason,
       },
     )
@@ -147,12 +151,12 @@ export async function flushDueSends(limit = 40): Promise<{
   const durationMs = Date.now() - startedAt
 
   const summary = {
-    processed: orphans.length,
+    processed: deliverable.length,
     sent,
     failed,
     cancelled,
     missing,
-    skippedWithWorkflow: withWorkflow.length,
+    skippedWithWorkflow: skippedWithWorkflow.length,
     dueTotal: due.length,
     workflowsStarted: quiet.started,
     workflowStartFailures: quiet.failures,

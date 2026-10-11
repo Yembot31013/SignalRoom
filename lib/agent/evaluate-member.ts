@@ -5,9 +5,16 @@ import {
   composeHeuristicOutreachDraft,
   outreachVoiceInstructions,
 } from '@/lib/agent/outreach-voice'
+import {
+  classifySignalRole,
+  draftAngleForRole,
+  signalRoleInstructions,
+} from '@/lib/agent/signal-role'
+import { isWaSendableHandle } from '@/lib/channels/sendable-handle'
 import { projectBrief } from '@/lib/docs/brief'
 import { getListener, getTargetingScope, getWorkspace, saveMember } from '@/lib/repos'
 import { nowIso, type AiMindCategory, type GroupMember, type MemberStatus } from '@/lib/schemas'
+import { expandQueryVariants, textMatchesQuery } from '@/lib/search/query-match'
 
 const evaluateOutputSchema = z.object({
   aiMindCategory: z.enum([
@@ -94,7 +101,11 @@ export async function evaluateMemberMind(input: {
     workspace?.docs.positioning.oneLiner.value?.trim() ||
     workspace?.docs.positioning.solution.value?.trim() ||
     undefined
-  const heuristic = heuristicEvaluate(member, offerLine)
+  const signalRole = classifySignalRole([
+    member.lastSnippet,
+    ...member.messages.map((row) => row.text),
+  ])
+  const heuristic = heuristicEvaluate(member, offerLine, signalRole)
   let judgment = heuristic
 
   if (hasAnyAiKey() && pickConfiguredModelId() && (history.trim() || member.lastSnippet.trim())) {
@@ -107,9 +118,10 @@ export async function evaluateMemberMind(input: {
           'Never invent quotes. Ground only on their message history + the listener purpose/brief.',
           'If history is thin or no pain signal: cant-reach-yet / passive — do not force outreach.',
           'should-reach + high-intent only when a clear pain or buying signal appears.',
-          'proposedDraft: natural WhatsApp/Telegram first DM (never a group post, never a formal email).',
-          'outreachDirection: who + pain cited + first-DM angle (operator-facing, not the message body).',
-          'aiMindThought: one plain operator-facing paragraph on what you think right now and why reach or wait.',
+          signalRoleInstructions(),
+          'proposedDraft: natural WhatsApp/Telegram first DM (never a group post, never a formal email). Match the signal role.',
+          'outreachDirection: who + role (fleet|shipper) + pain cited + first-DM angle (operator-facing, not the message body).',
+          'aiMindThought: one plain operator-facing paragraph — name the role (fleet vs shipper), what you think, and why reach or wait.',
           outreachVoiceInstructions(listener.channel === 'telegram' ? 'telegram' : 'whatsapp'),
         ].join('\n'),
         prompt: [
@@ -127,6 +139,7 @@ export async function evaluateMemberMind(input: {
               ? `Booking link (do NOT put in proposedDraft first DM): ${workspace.docs.commercial.calendarLink.value}`
               : '',
           `Member: ${member.name} (${member.channelUserId})`,
+          `Heuristic signal role: ${signalRole} — ${draftAngleForRole(signalRole)}`,
           `Messages count: ${member.messagesCount}`,
           `Last snippet: ${member.lastSnippet || '(none)'}`,
           'History:',
@@ -142,6 +155,10 @@ export async function evaluateMemberMind(input: {
     }
   }
 
+  const canMindOnWhatsApp =
+    listener.channel !== 'whatsapp' || isWaSendableHandle(member.channelUserId)
+  const shouldAddToMind = Boolean(input.addToMind) && canMindOnWhatsApp
+
   const next = await saveMember({
     ...member,
     status: judgment.status,
@@ -153,7 +170,8 @@ export async function evaluateMemberMind(input: {
     ...(judgment.outreachDirection ? { outreachDirection: judgment.outreachDirection } : {}),
     aiMindUpdatedAt: nowIso(),
     needsMindReview: false,
-    ...(input.addToMind ? { inMind: true } : {}),
+    ...(shouldAddToMind ? { inMind: true } : {}),
+    ...(!canMindOnWhatsApp && member.inMind ? { inMind: false } : {}),
   })
 
   return {
@@ -171,10 +189,23 @@ export async function evaluateMemberMind(input: {
 function heuristicEvaluate(
   member: GroupMember,
   offerLine?: string,
+  signalRole: ReturnType<typeof classifySignalRole> = 'unclear',
 ): z.infer<typeof evaluateOutputSchema> {
   const blob = `${member.lastSnippet}\n${member.messages.map((m) => m.text).join('\n')}`.toLowerCase()
-  const painHints = ['price', 'cost', 'help', 'need', 'looking for', 'anyone', 'recommend', 'stuck', 'issue']
-  const hit = painHints.some((word) => blob.includes(word))
+  const painHints = [
+    'price',
+    'cost',
+    'help',
+    'need',
+    'looking for',
+    'anyone',
+    'recommend',
+    'stuck',
+    'issue',
+    'rider',
+    'deliver',
+  ]
+  const hit = painHints.some((word) => blob.includes(word)) || signalRole !== 'unclear'
   if (!member.messagesCount || !member.lastSnippet.trim()) {
     return {
       aiMindCategory: 'cant-reach-yet',
@@ -186,13 +217,20 @@ function heuristicEvaluate(
   }
   if (hit) {
     const pain = member.lastSnippet.slice(0, 90)
+    const roleLabel =
+      signalRole === 'fleet' ? 'fleet/ops' : signalRole === 'shipper' ? 'shipper' : 'unclear role'
+    const shipperOffer =
+      'we help people who need reliable couriers get drama-free same-day moves'
+    const fleetOffer =
+      offerLine ||
+      'we help courier fleets run cleaner dispatch and rider assignment'
     return {
       aiMindCategory: 'should-reach',
       status: 'high-intent',
-      aiMindThought: `Recent messages suggest a possible pain signal worth a careful 1:1. Latest: “${member.lastSnippet.slice(0, 120)}”`,
-      reasoning: 'Keyword pain heuristics matched.',
-      intentScore: 72,
-      outreachDirection: `Cite their recent group note (“${pain}”) and open a light 1:1 — personal hook, one value line, soft CTA. No calendar yet.`,
+      aiMindThought: `Signal looks like a ${roleLabel}. Latest: “${member.lastSnippet.slice(0, 120)}”. ${draftAngleForRole(signalRole)}`,
+      reasoning: `Heuristic matched (${roleLabel}).`,
+      intentScore: signalRole === 'fleet' ? 82 : signalRole === 'shipper' ? 74 : 68,
+      outreachDirection: `${draftAngleForRole(signalRole)} Cite (“${pain}”). Soft CTA, no calendar.`,
       proposedDraft: composeHeuristicOutreachDraft({
         memberName: member.name,
         pain,
@@ -200,7 +238,7 @@ function heuristicEvaluate(
         company: member.company,
         role: member.role,
         stage: 'first',
-        offerLine,
+        offerLine: signalRole === 'shipper' ? shipperOffer : fleetOffer,
       }),
     }
   }
@@ -247,7 +285,7 @@ export function memberMatchesSearch(
   const msgs = member.messagesCount ?? 0
   if (opts.speaking === 'speaking' && msgs <= 0) return false
   if (opts.speaking === 'silent' && msgs > 0) return false
-  const needle = (opts.query ?? '').trim().toLowerCase()
+  const needle = (opts.query ?? '').trim()
   if (!needle) return true
   const hay = [
     member.name,
@@ -260,6 +298,5 @@ export function memberMatchesSearch(
   ]
     .filter(Boolean)
     .join(' ')
-    .toLowerCase()
-  return hay.includes(needle)
+  return expandQueryVariants(needle).some((variant) => textMatchesQuery(hay, variant))
 }

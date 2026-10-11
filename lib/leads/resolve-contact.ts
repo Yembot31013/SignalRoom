@@ -1,8 +1,9 @@
 import { wasInitiatedBySystem, hasSystemInitiatedDm } from '@/lib/channels/system-dm'
 import { jidToHandle } from '@/lib/channels/wassender-parse'
 import { extractPhoneCandidates, normalizePhoneHandle } from '@/lib/leads/extract-phone'
-import { getLeadByHandle, getListener } from '@/lib/repos'
+import { getLeadByHandle, getListener, listMembers } from '@/lib/repos'
 import { listWorkspaceSends } from '@/lib/repos/send-repo'
+import { phonesMatch } from '@/lib/search/query-match'
 import type { Lead, ScheduledSend } from '@/lib/schemas'
 
 const PENDING = new Set(['queued', 'sending', 'deferred'])
@@ -17,13 +18,18 @@ export type ContactSendSummary = {
 
 export type ContactResolution = {
   handle: string
-  status: 'unknown' | 'existing_lead' | 'scheduled' | 'already_sent'
+  status: 'unknown' | 'existing_lead' | 'scheduled' | 'already_sent' | 'on_roster'
   leadId?: string
   leadName?: string
   leadApproval?: Lead['leadApproval']
   threadLabel?: Lead['threadLabel']
   inboxStatus?: Lead['inboxStatus']
   flaggedAsHot?: boolean
+  /** Present when the number is on this listener’s roster (even with no inbox lead). */
+  rosterMemberId?: string
+  rosterName?: string
+  rosterStatus?: string
+  rosterMessagesCount?: number
   systemDmInitiated: boolean
   pendingSends: ContactSendSummary[]
   sentSends: ContactSendSummary[]
@@ -114,13 +120,30 @@ export async function resolveContact(input: ResolveContactInput): Promise<Contac
     }
   }
 
+  const roster = await listMembers(input.listenerId)
+  const onRoster = roster.find((member) => phonesMatch(member.channelUserId, handle))
+  if (onRoster) {
+    return {
+      handle,
+      status: 'on_roster',
+      rosterMemberId: onRoster.id,
+      rosterName: onRoster.name,
+      rosterStatus: onRoster.status,
+      rosterMessagesCount: onRoster.messagesCount,
+      systemDmInitiated: false,
+      pendingSends: [],
+      sentSends: [],
+      note: `${handle} is on this listener’s roster (${onRoster.name || handle}, status=${onRoster.status}, ${onRoster.messagesCount} msgs on card) but has no inbox lead yet. Use getMemberHistory / evaluateMember / searchGroupMessages — do not say they are unknown to the system.`,
+    }
+  }
+
   return {
     handle,
     status: 'unknown',
     systemDmInitiated: false,
     pendingSends: [],
     sentSends: [],
-    note: `${handle} is new for this listener — safe to open a referral thread if the share is real.`,
+    note: `${handle} is not on this roster and has no inbox lead — safe to open a referral thread if the share is real.`,
   }
 }
 

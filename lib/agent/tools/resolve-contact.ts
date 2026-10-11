@@ -23,13 +23,17 @@ const sendSchema = z.object({
 
 const outputSchema = z.object({
   handle: z.string(),
-  status: z.enum(['unknown', 'existing_lead', 'scheduled', 'already_sent']),
+  status: z.enum(['unknown', 'existing_lead', 'scheduled', 'already_sent', 'on_roster']),
   leadId: z.string().optional(),
   leadName: z.string().optional(),
   leadApproval: z.string().optional(),
   threadLabel: z.string().optional(),
   inboxStatus: z.string().optional(),
   flaggedAsHot: z.boolean().optional(),
+  rosterMemberId: z.string().optional(),
+  rosterName: z.string().optional(),
+  rosterStatus: z.string().optional(),
+  rosterMessagesCount: z.number().optional(),
   systemDmInitiated: z.boolean(),
   pendingSends: z.array(sendSchema),
   sentSends: z.array(sendSchema),
@@ -41,7 +45,7 @@ export function createResolveContactTool(ctx: AgentToolContext) {
     name: 'resolveContact',
     label: 'Resolve contact',
     description:
-      'Check whether a phone/handle is already an inbox lead, queued on the outbound schedule, or already messaged by SignalRoom for this listener. Call before claiming someone is new, already contacted, or before opening a referral thread.',
+      'Check a phone/handle against inbox leads, outbound schedule, AND this listener’s roster. status=on_roster means they are in the group roster but not an inbox lead yet — never say “unknown to the system” in that case. Call before claiming someone is new or already contacted.',
     inputSchema,
     outputSchema,
     ui: {

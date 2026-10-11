@@ -2,7 +2,7 @@ export type SendEtaKind = 'future' | 'due' | 'invalid'
 
 export type SendEta = {
   kind: SendEtaKind
-  /** Chip / badge: "Sends in 2h", "Sending now…" */
+  /** Chip / badge: "Sends in 2h", "Due now", "Due — retrying" */
   shortLabel: string
   /** Sentence: "Sends in about 2 hours (Tue, 9:00 AM)" */
   label: string
@@ -63,10 +63,21 @@ export function formatSendEta(iso: string, now: Date = new Date()): SendEta {
   const msUntil = atMs - now.getTime()
 
   if (msUntil <= 0) {
+    // Overdue by more than a few minutes → do not pretend it already went out.
+    const overdueMs = -msUntil
+    if (overdueMs > 5 * MINUTE) {
+      return {
+        kind: 'due',
+        shortLabel: 'Due — retrying',
+        label: `Due since ${absolute} — waiting for the send worker (not delivered yet)`,
+        absolute,
+        msUntil,
+      }
+    }
     return {
       kind: 'due',
-      shortLabel: 'Sending now…',
-      label: `Sending now — window opened ${absolute}`,
+      shortLabel: 'Due now',
+      label: `Due now — window opened ${absolute} (not delivered until the send worker succeeds)`,
       absolute,
       msUntil,
     }

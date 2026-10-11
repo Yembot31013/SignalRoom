@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { resolveContact } from '@/lib/leads/resolve-contact'
 import { resetEnvCache } from '@/lib/env'
 import { resetKvForTests } from '@/lib/kv'
-import { keys, saveLead, saveListener, saveScheduledSend } from '@/lib/repos'
+import { keys, saveLead, saveListener, saveMember, saveScheduledSend } from '@/lib/repos'
 import { getKv } from '@/lib/kv'
 import type { Lead } from '@/lib/schemas'
+import { nowIso } from '@/lib/schemas'
 
 function lead(overrides: Partial<Lead> = {}): Lead {
   return {
@@ -73,6 +74,34 @@ describe('resolveContact', () => {
     })
     expect(result.handle).toBe('2348011112222')
     expect(result.status).toBe('unknown')
+  })
+
+  it('returns on_roster when the number is on the listener roster but not an inbox lead', async () => {
+    await saveMember({
+      id: 'mem_clement',
+      workspaceId: 'ws_1',
+      listenerId: 'lsn_1',
+      channelUserId: '2349152696470',
+      name: '2349152696470',
+      company: '',
+      messagesCount: 3,
+      status: 'passive',
+      aiMindCategory: 'passive',
+      aiMindThought: '',
+      lastSnippet: 'ibeju-lekki jobs',
+      reasoning: '',
+      messages: [],
+      lastActiveAt: nowIso(),
+    })
+    const result = await resolveContact({
+      workspaceId: 'ws_1',
+      listenerId: 'lsn_1',
+      phoneOrText: '2349152696470',
+    })
+    expect(result.status).toBe('on_roster')
+    expect(result.rosterMemberId).toBe('mem_clement')
+    expect(result.note).toMatch(/roster/i)
+    expect(result.note).not.toMatch(/safe to open a referral/i)
   })
 
   it('finds an existing lead and scheduled outbound', async () => {

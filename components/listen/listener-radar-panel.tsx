@@ -26,6 +26,7 @@ import { ProfileAvatar } from '@/components/ui/profile-avatar'
 import { SendEtaChip, SendEtaLine } from '@/components/schedule/send-eta-chip'
 import { PROFILE_PAGE_SIZE, needsProfileRefresh } from '@/lib/channels/profile-freshness'
 import { displayHandle, memberDisplayName } from '@/lib/channels/display-handle'
+import { isWaSendableHandle, waSendableHandle } from '@/lib/channels/sendable-handle'
 import type { TargetingBriefSource } from '@/lib/listeners/targeting-brief'
 
 export type RadarMember = {
@@ -172,7 +173,11 @@ export function ListenerRadarPanel({
           .toLowerCase()
         return hay.includes(needle)
       })
-      .sort((a, b) => (b.messagesCount ?? 0) - (a.messagesCount ?? 0))
+      .sort((a, b) => {
+        const byCount = (b.messagesCount ?? 0) - (a.messagesCount ?? 0)
+        if (byCount !== 0) return byCount
+        return a.id.localeCompare(b.id)
+      })
   }, [members, query, statusFilter, activityFilter])
 
   const mindFeedAll = useMemo(
@@ -192,8 +197,15 @@ export function ListenerRadarPanel({
     [mindFeedAll, mindReadyOnly],
   )
   const pendingApproveCount = useMemo(
-    () => mindFeedAll.filter((member) => isReadyToApprove(member)).length,
-    [mindFeedAll],
+    () =>
+      mindFeedAll.filter((member) => {
+        if (!isReadyToApprove(member)) return false
+        if (channel === 'whatsapp' && !isWaSendableHandle(member.channelUserId || '')) {
+          return false
+        }
+        return true
+      }).length,
+    [mindFeedAll, channel],
   )
 
   useEffect(() => {
@@ -510,7 +522,16 @@ export function ListenerRadarPanel({
                       setBulkBusy(true)
                       setBulkError(null)
                       const ids = mindFeedAll
-                        .filter((member) => isReadyToApprove(member))
+                        .filter((member) => {
+                          if (!isReadyToApprove(member)) return false
+                          if (
+                            channel === 'whatsapp' &&
+                            !isWaSendableHandle(member.channelUserId || '')
+                          ) {
+                            return false
+                          }
+                          return true
+                        })
                         .map((member) => member.id)
                         .slice(0, 40)
                       void (async () => {
@@ -931,9 +952,14 @@ function MindFeed({
       ) : null}
       <ul className="space-y-3">
         {members.map((member) => {
-          const phone = displayHandle(member.channelUserId || member.name)
-          const label = memberDisplayName(member.name, member.channelUserId || member.name)
-          const ready = isReadyToApprove(member)
+          const rawHandle = member.channelUserId || member.name
+          const sendable =
+            channel === 'whatsapp' ? waSendableHandle(rawHandle) : displayHandle(rawHandle)
+          const phone = sendable || displayHandle(rawHandle)
+          const label = memberDisplayName(member.name, rawHandle)
+          const canDm =
+            channel !== 'whatsapp' || isWaSendableHandle(rawHandle)
+          const ready = isReadyToApprove(member) && canDm
           const scheduled = Boolean(member.outboundScheduledAt)
           const reached =
             member.status === 'reached-out' || member.aiMindCategory === 'already-reached'
@@ -953,9 +979,14 @@ function MindFeed({
                   <div className="min-w-0">
                     <p className="font-mono text-xs font-black">{phone}</p>
                     <p className="text-[11px] text-[var(--muted)]">
-                      {label}
-                      {channel === 'whatsapp' ? ' · WA' : ' · TG'}
+                      {label !== phone ? `${label} · ` : ''}
+                      {channel === 'whatsapp' ? 'WA' : 'TG'}
                     </p>
+                    {channel === 'whatsapp' && !canDm ? (
+                      <p className="mt-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400">
+                        No WhatsApp number — cannot DM (archive name-only card)
+                      </p>
+                    ) : null}
                     {member.profileAbout ? (
                       <p className="mt-0.5 line-clamp-1 text-[10px] text-[var(--muted)]">
                         {member.profileAbout}

@@ -4,6 +4,7 @@ import {
   listArchiveMessagesBySender,
 } from '@/lib/channels/message-archive'
 import { shouldExcludeChannelRole } from '@/lib/channels/member-roles'
+import { waSendableHandle } from '@/lib/channels/sendable-handle'
 import { createId } from '@/lib/ids'
 import { getListener, getMemberByHandle, saveMember } from '@/lib/repos'
 import { nowIso } from '@/lib/schemas'
@@ -65,18 +66,26 @@ export function createEnsureArchiveMemberTool(ctx: AgentToolContext) {
         }
       }
 
-      const displayName = name || rows[0]?.senderName || handle
+      // WhatsApp: never store `export:Name` as the DM handle — Wassender needs digits.
+      const sendable =
+        listener.channel === 'whatsapp' ? waSendableHandle(handle) : null
+      const rosterHandle = sendable ?? handle
+      const displayName = name || rows[0]?.senderName || sendable || handle
       const role = shouldExcludeChannelRole(
         { isBot: member?.isBot, isAdmin: member?.isAdmin },
         { avoidAdmins: listener.avoidAdmins },
       )
+
+      if (!member && sendable) {
+        member = await getMemberByHandle(ctx.listenerId, sendable)
+      }
 
       if (!member) {
         member = await saveMember({
           id: createId('mem'),
           workspaceId: listener.workspaceId,
           listenerId: listener.id,
-          channelUserId: handle,
+          channelUserId: rosterHandle,
           name: displayName,
           company: '',
           messagesCount: rows.length,
@@ -155,6 +164,11 @@ export function createEnsureArchiveMemberTool(ctx: AgentToolContext) {
         }
       }
 
+      const sendableNote =
+        listener.channel === 'whatsapp' && !waSendableHandle(member.channelUserId)
+          ? ' Handle is not a WhatsApp phone — do not proposeLead / approve until you have a real number.'
+          : ''
+
       return {
         found: true,
         memberId: member.id,
@@ -162,7 +176,7 @@ export function createEnsureArchiveMemberTool(ctx: AgentToolContext) {
         handle: member.channelUserId,
         messagesLoaded: member.messages.length,
         status: member.status,
-        note: `Roster card ready for ${member.name}. Next: getMemberHistory or evaluateMember (${reason}).`,
+        note: `Roster card ready for ${member.name} (${member.channelUserId}). Next: getMemberHistory or evaluateMember (${reason}).${sendableNote}`,
       }
     },
   })

@@ -3,6 +3,7 @@ import {
   appendArchiveMessages,
   emptyMessageArchive,
   getMessageArchive,
+  saveMessageArchive,
   type ArchiveMessage,
   type MessageArchiveIndex,
 } from '@/lib/channels/message-archive'
@@ -173,6 +174,18 @@ export async function ingestChatExportToArchive(input: {
     index = written.index
     archiveAppended += written.appended
     archiveSkipped += written.skipped
+  }
+
+  // WhatsApp history is export/live — mark complete so the UI does not treat it as TG backfill.
+  if (input.listener.channel !== 'telegram' && !index.backfill.done) {
+    index = await saveMessageArchive({
+      ...index,
+      backfill: {
+        ...index.backfill,
+        done: true,
+        stopReason: 'whatsapp-export',
+      },
+    })
   }
 
   return {

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { evaluateMemberMind } from '@/lib/agent/evaluate-member'
-import { getMember, listMembers, saveMember } from '@/lib/repos'
+import { isWaSendableHandle } from '@/lib/channels/sendable-handle'
+import { getListener, getMember, listMembers, saveMember } from '@/lib/repos'
 import { nowIso } from '@/lib/schemas'
 import { defineTool } from './types'
 import type { AgentToolContext } from './context'
@@ -181,6 +182,18 @@ export function createAddToMindTool(ctx: AgentToolContext) {
       const member = await getMember(memberId)
       if (!member || member.listenerId !== ctx.listenerId) {
         return { ok: false, memberId, inMind: false, note: 'Member not found.' }
+      }
+      const listener = await getListener(ctx.listenerId)
+      if (
+        listener?.channel === 'whatsapp' &&
+        !isWaSendableHandle(member.channelUserId)
+      ) {
+        return {
+          ok: false,
+          memberId,
+          inMind: false,
+          note: `Skipped Mind — “${member.channelUserId}” has no WhatsApp phone to DM. Find the real number first.`,
+        }
       }
       await saveMember({
         ...member,

@@ -46,6 +46,7 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
       await saveScheduledSend({
         ...row,
         status: 'blocked',
+        updatedAt: nowIso(),
         reason:
           reason === 'lead_replied'
             ? 'Cancelled — lead already replied'
@@ -58,7 +59,8 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
     }
   }
 
-  await saveScheduledSend({ ...row, status: 'sending' })
+  const stamped = nowIso()
+  await saveScheduledSend({ ...row, status: 'sending', updatedAt: stamped })
   try {
     ensureChannelAdapters()
     const adapter = getChannelAdapter(row.channel)
@@ -80,6 +82,7 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
           )
     }
 
+    const sentAt = nowIso()
     let freshLead: Lead | undefined
     if (row.leadId) {
       await recordSystemDirectSend({
@@ -87,7 +90,7 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
         leadId: row.leadId,
         externalId,
         text: row.body,
-        sentAt: nowIso(),
+        sentAt,
         status: 'sent',
       })
       const lead = await getLead(row.leadId)
@@ -128,7 +131,12 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
       }
     }
 
-    await saveScheduledSend({ ...row, status: 'sent' })
+    await saveScheduledSend({
+      ...row,
+      status: 'sent',
+      updatedAt: sentAt,
+      sentAt,
+    })
     return {
       status: 'sent',
       sendId,
@@ -136,16 +144,53 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
       ...(freshLead ? { lead: freshLead } : {}),
     }
   } catch (error) {
+    const failedAt = nowIso()
+    const message = error instanceof Error ? error.message : 'Send failed'
     await saveScheduledSend({
       ...row,
       status: 'failed',
-      reason: error instanceof Error ? error.message : row.reason || 'Send failed',
+      updatedAt: failedAt,
+      reason: message,
     })
+
+    // Clear "scheduled" UI so we never look delivered after a channel failure.
+    if (row.leadId) {
+      const lead = await getLead(row.leadId)
+      if (lead) {
+        await saveLead({
+          ...lead,
+          autoReply: undefined,
+          threadLabel: 'Needs reply',
+          notes: [
+            ...lead.notes,
+            {
+              id: createId('note'),
+              author: 'system',
+              text: `First DM failed to send (${message}). Re-approve when the channel is ready — nothing was delivered.`,
+              time: failedAt,
+            },
+          ].slice(-40),
+        })
+      }
+    }
+    if (row.memberId) {
+      const member = await getMember(row.memberId)
+      if (member) {
+        const { outboundScheduledAt: _cleared, ...rest } = member
+        await saveMember({
+          ...rest,
+          reasoning: `Outbound send failed: ${message}`,
+          needsMindReview: true,
+          aiMindUpdatedAt: failedAt,
+        })
+      }
+    }
+
     return {
       status: 'failed',
       sendId,
       reason: 'channel_error',
-      error: error instanceof Error ? error.message : 'Send failed',
+      error: message,
     }
   }
 }

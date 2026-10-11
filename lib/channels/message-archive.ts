@@ -3,6 +3,12 @@ import { storeTextBlob } from '@/lib/blob'
 import { getKv } from '@/lib/kv'
 import { keys } from '@/lib/repos/keys'
 import { nowIso } from '@/lib/schemas'
+import {
+  digitsOnly,
+  expandQueryVariants,
+  phonesMatch,
+  textMatchesQuery,
+} from '@/lib/search/query-match'
 
 /** One group message row stored in JSONL archive chunks (blob or memory). */
 export type ArchiveMessage = {
@@ -203,17 +209,26 @@ export async function searchMessageArchive(
   query: string,
   options?: { limit?: number },
 ): Promise<ArchiveSearchHit[]> {
-  const needle = query.trim().toLowerCase()
-  if (!needle) return []
+  const variants = expandQueryVariants(query)
+  if (variants.length === 0) return []
   const limit = Math.max(1, Math.min(options?.limit ?? 20, 40))
   const hits: ArchiveSearchHit[] = []
+  const seen = new Set<string>()
   const chunksNewestFirst = [...index.chunks].reverse().slice(0, MAX_SEARCH_CHUNKS)
+  const phoneNeedle = digitsOnly(query)
+  const lookingForPhone = phoneNeedle.length >= 7
 
   for (const chunk of chunksNewestFirst) {
     const rows = await readArchiveChunk(chunk)
     for (let i = rows.length - 1; i >= 0; i -= 1) {
       const row = rows[i]!
-      if (!row.text.toLowerCase().includes(needle)) continue
+      const hay = `${row.text}\n${row.senderName}\n${row.senderId}`
+      const matched =
+        variants.some((variant) => textMatchesQuery(hay, variant)) ||
+        (lookingForPhone && phonesMatch(row.senderId, phoneNeedle))
+      if (!matched) continue
+      if (seen.has(row.id)) continue
+      seen.add(row.id)
       hits.push({ ...row, chunkIndex: chunk.index })
       if (hits.length >= limit) return hits
     }
@@ -252,7 +267,7 @@ export async function listArchiveMessagesBySender(
     const rows = await readArchiveChunk(chunk)
     for (let i = rows.length - 1; i >= 0; i -= 1) {
       const row = rows[i]!
-      if (row.senderId !== handle) continue
+      if (row.senderId !== handle && !phonesMatch(row.senderId, handle)) continue
       out.push(row)
       if (out.length >= limit) return out
     }

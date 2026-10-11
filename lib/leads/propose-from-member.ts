@@ -1,3 +1,4 @@
+import { waSendableHandle } from '@/lib/channels/sendable-handle'
 import { createId } from '@/lib/ids'
 import { getLead, getListener, getMember, saveLead, saveMember } from '@/lib/repos'
 import { nowIso } from '@/lib/schemas'
@@ -58,15 +59,23 @@ function buildLeadProfile(input: {
     ),
   ).slice(0, 8)
 
+  const sendable =
+    listener.channel === 'whatsapp'
+      ? waSendableHandle(member.channelUserId)
+      : member.channelUserId.trim()
+  if (!sendable) {
+    throw new Error('Member has no sendable WhatsApp number')
+  }
+
   return {
-    name: member.name.trim() || member.channelUserId,
+    name: member.name.trim() || sendable,
     role,
     company,
     bio,
     source: listener.groupName || listener.name,
     listenerName: listener.name,
-    phone: member.channelUserId,
-    handle: member.channelUserId,
+    phone: sendable,
+    handle: sendable,
     preview: draft.slice(0, 180),
     intentScore: member.intentScore ?? 50,
     dealEstimate: '',
@@ -94,6 +103,14 @@ export async function proposeFromMember(
   const listener = await getListener(input.listenerId)
   if (!listener || listener.workspaceId !== input.workspaceId) {
     return { ok: false, memberId: input.memberId, note: 'Listener missing.' }
+  }
+
+  if (listener.channel === 'whatsapp' && !waSendableHandle(member.channelUserId)) {
+    return {
+      ok: false,
+      memberId: input.memberId,
+      note: `Cannot propose — roster handle “${member.channelUserId}” is not a WhatsApp phone Wassender can DM. Find the real number (searchMembers / resolveContact) first.`,
+    }
   }
 
   const draft = input.draft.trim()

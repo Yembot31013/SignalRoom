@@ -1,3 +1,4 @@
+import { waSendableHandle } from '@/lib/channels/sendable-handle'
 import { AppError } from '@/lib/errors'
 import { createId } from '@/lib/ids'
 import { requireWorkspaceSchedule } from '@/lib/repos/schedule-repo'
@@ -61,7 +62,15 @@ export async function applyLeadApproval(input: {
   }
 
   const schedule = await requireWorkspaceSchedule(input.workspaceId)
-  const to = input.lead.phone.trim() || input.lead.handle.trim()
+  const rawTo = input.lead.phone.trim() || input.lead.handle.trim()
+  const to =
+    input.lead.channel === 'whatsapp' ? waSendableHandle(rawTo) : rawTo.trim() || null
+  if (!to) {
+    throw new AppError(
+      'validation',
+      'This lead has no valid WhatsApp number to send to. Fix the phone/handle before approving.',
+    )
+  }
   const staggerMs =
     (input.staggerIndex ?? 0) * Math.max(0, schedule.staggerMinutes) * 60_000
   const notBefore = nextSendSlot({
@@ -102,6 +111,8 @@ export async function applyLeadApproval(input: {
     console.error('Failed to start outreach workflow', error)
   }
 
+  // inboxStatus "sent" = approved outbound lane (tab). threadLabel stays
+  // "Reply scheduled" until deliverScheduledSend succeeds — never claim delivered here.
   const next = await saveLead({
     ...input.lead,
     leadApproval: 'approved',
@@ -113,6 +124,8 @@ export async function applyLeadApproval(input: {
     preview: draft.slice(0, 180),
     timestamp: nowIso(),
     unread: false,
+    // No outbound messages yet — autoReply is the scheduled copy, not a sent bubble.
+    messages: input.lead.messages,
     autoReply: {
       scheduledAt: notBefore,
       draft,
@@ -123,8 +136,8 @@ export async function applyLeadApproval(input: {
         id: createId('note'),
         author: 'system',
         text: workflowRunId
-          ? `First DM workflow ${workflowRunId} — send at ${notBefore}.`
-          : `First DM queued for ${notBefore} (${scheduledSend.id}); workflow start deferred.`,
+          ? `Queued — first DM will send at ${notBefore} (workflow ${workflowRunId}). Not delivered yet.`
+          : `Queued — first DM will send at ${notBefore} (${scheduledSend.id}). Cron safety-net owns delivery if workflow is deferred. Not delivered yet.`,
         time: nowIso(),
       },
     ].slice(-40),
@@ -138,10 +151,9 @@ export async function applyLeadApproval(input: {
         status: member.status === 'reached-out' ? 'reached-out' : 'evaluating',
         aiMindCategory:
           member.aiMindCategory === 'already-reached' ? 'already-reached' : 'should-reach',
-        aiMindThought:
-          input.mindNote ||
-          `Approved — first DM scheduled for the local send window (${notBefore}).`,
-        reasoning: 'Queued after operator approval; durable workflow owns delivery + follow-ups.',
+        // Keep the evaluation thought; approval status lives on the lead/schedule.
+        ...(input.mindNote ? { aiMindThought: input.mindNote } : {}),
+        reasoning: `Approved — first DM scheduled for ${notBefore}. Durable workflow owns delivery + follow-ups.`,
         proposedDraft: draft,
         outreachDirection: direction,
         inboxLeadId: input.lead.id,

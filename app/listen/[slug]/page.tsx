@@ -128,16 +128,23 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
   const activity = roster?.activity ?? null
   const groupMemberTotal = roster?.groupMemberTotal ?? null
 
-  // Soft-refresh while a pass is in-flight or backfill is still incomplete (UI counts only).
+  // Soft-refresh only while Telegram sync/backfill is live. WhatsApp has no cursor cron —
+  // polling on archive.backfillDone forever was reshuffling the roster every 4s.
   useEffect(() => {
-    if (!listenerId) return
+    if (!listenerId || shell?.listener.channel !== 'telegram') return
     const busy = sync?.activelyRunning === true || (archive != null && !archive.backfillDone)
     if (!busy) return
     const id = window.setInterval(() => {
       void mutateMembers()
     }, 4000)
     return () => window.clearInterval(id)
-  }, [listenerId, sync?.activelyRunning, archive?.backfillDone, mutateMembers])
+  }, [
+    listenerId,
+    shell?.listener.channel,
+    sync?.activelyRunning,
+    archive?.backfillDone,
+    mutateMembers,
+  ])
   const applyProfilePatches = useCallback(
     (
       patches: Array<{
@@ -270,10 +277,16 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
                   ) : null}
                   <p className="mt-1 text-[10px] leading-relaxed text-[var(--muted)]/80">
                     Roster = speakers + sample (for Mind). Full history lives in the searchable
-                    message archive — Sync / cron resume from a cursor (never restart). Closing
-                    this tab does not wipe progress.
+                    message archive
+                    {shell.listener.channel === 'telegram'
+                      ? ' — Sync resumes from a cursor in the background (closing this tab does not wipe progress).'
+                      : ' — WhatsApp past chat needs a .txt export; new messages land as people chat.'}
                   </p>
-                  {sync?.redFlag || sync?.activelyRunning || sync?.warning || (archive && !archive.backfillDone) ? (
+                  {shell.listener.channel === 'telegram' &&
+                  (sync?.redFlag ||
+                    sync?.activelyRunning ||
+                    sync?.warning ||
+                    (archive && !archive.backfillDone)) ? (
                     <p
                       className={`mt-1.5 text-[11px] font-semibold ${
                         sync?.redFlag
@@ -288,7 +301,7 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
                         : sync?.activelyRunning
                           ? 'Sync pass running now (live). Archive count updates as pages land.'
                           : archive && !archive.backfillDone
-                            ? `Archive backfill incomplete (${archive.messageCount.toLocaleString()} stored). Cron continues from the cursor — not stuck spinning.`
+                            ? `Recent history still coming in (${archive.messageCount.toLocaleString()} stored). Keeps going in the background.`
                             : sync?.warning}
                     </p>
                   ) : null}
@@ -302,6 +315,18 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
                 syncState={sync?.state ?? null}
                 syncActivelyRunning={sync?.activelyRunning === true}
                 archiveBackfillDone={archive?.backfillDone ?? null}
+                onNameChange={(name) => {
+                  void mutateShell(
+                    (current) =>
+                      current
+                        ? {
+                            ...current,
+                            listener: { ...current.listener, name },
+                          }
+                        : current,
+                    { revalidate: false },
+                  )
+                }}
                 onStatusChange={(status) => {
                   void mutateShell(
                     (current) =>
