@@ -143,7 +143,7 @@ export function createSearchGroupMessagesTool(ctx: AgentToolContext) {
               handle: member.channelUserId,
               name: member.name,
               text: member.lastSnippet.slice(0, 280) || '(on roster — no lean messages cached)',
-              time: member.lastActiveAt,
+              time: member.lastActiveAt ?? member.aiMindUpdatedAt ?? '',
               senderMatch: true,
             })
           }

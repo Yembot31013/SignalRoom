@@ -91,7 +91,6 @@ describe('deliver-send helpers', () => {
 describe('deliverScheduledSend honesty', () => {
   beforeEach(() => {
     process.env.APP_MODE = 'demo'
-    process.env.NODE_ENV = 'test'
     resetEnvCache()
     resetKvForTests()
   })

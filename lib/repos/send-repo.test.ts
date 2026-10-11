@@ -8,7 +8,6 @@ import { STALE_SENDING_MS } from '@/lib/schedule/due-send-policy'
 describe('send-repo due index', () => {
   beforeEach(() => {
     process.env.APP_MODE = 'demo'
-    process.env.NODE_ENV = 'test'
     resetEnvCache()
     resetKvForTests()
   })

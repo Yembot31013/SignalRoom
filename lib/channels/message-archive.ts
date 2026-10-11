@@ -42,8 +42,8 @@ export type MessageArchiveIndex = {
     oldestTelegramId?: number
     newestTelegramId?: number
     done: boolean
-    /** budget = strategic cap; end_of_history = Telegram empty; forward_caught_up = live tip */
-    stopReason?: 'budget' | 'end_of_history' | 'forward_caught_up'
+    /** budget = strategic cap; end_of_history = Telegram empty; forward_caught_up = live tip; whatsapp-export = chat .txt ingest */
+    stopReason?: 'budget' | 'end_of_history' | 'forward_caught_up' | 'whatsapp-export'
     /** Soft cap for older-history walk (default TELEGRAM_ARCHIVE_BUDGET_MESSAGES). */
     budgetMaxMessages?: number
     lastError?: string
