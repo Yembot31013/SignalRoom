@@ -133,6 +133,15 @@ export function createGetInboxThreadTool(ctx: AgentToolContext) {
           currentDraft: z.string(),
           outreachDirection: z.string().optional(),
           strategyNotes: z.string().optional(),
+          internalNotes: z
+            .array(
+              z.object({
+                author: z.string(),
+                text: z.string(),
+                time: z.string(),
+              }),
+            )
+            .optional(),
           messages: z.array(
             z.object({
               sender: z.string(),
@@ -153,6 +162,11 @@ export function createGetInboxThreadTool(ctx: AgentToolContext) {
         return { found: false, note: `Thread not on this listener (${reason}).` }
       }
       const delivery = deliveryState(lead)
+      const internalNotes = lead.notes.slice(-12).map((row) => ({
+        author: row.author,
+        text: row.text.slice(0, 500),
+        time: row.time,
+      }))
       return {
         found: true,
         note:
@@ -169,6 +183,7 @@ export function createGetInboxThreadTool(ctx: AgentToolContext) {
           currentDraft: lead.currentDraft,
           ...(lead.outreachDirection ? { outreachDirection: lead.outreachDirection } : {}),
           ...(lead.strategyNotes ? { strategyNotes: lead.strategyNotes } : {}),
+          ...(internalNotes.length > 0 ? { internalNotes } : {}),
           messages: lead.messages.slice(-40).map((row) => ({
             sender: row.sender,
             text: row.text,

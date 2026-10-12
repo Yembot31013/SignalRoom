@@ -157,11 +157,13 @@ async function composeReplyDraft(lead: Lead): Promise<string> {
             : '',
           lead.outreachDirection ? `Outreach direction: ${lead.outreachDirection}` : '',
           lead.strategyNotes ? `Strategy: ${lead.strategyNotes}` : '',
+          formatInternalNotesForDraft(lead),
           `Lead: ${lead.name}`,
           lead.company ? `Company: ${lead.company}` : '',
           lead.role ? `Role: ${lead.role}` : '',
           `Their latest reply: ${lastLeadText}`,
           `Angle / pain: ${pain}`,
+          'Use Internal notes for angle/facts only — never paste them into the outbound message.',
         ]
           .filter(Boolean)
           .join('\n'),
@@ -176,4 +178,17 @@ async function composeReplyDraft(lead: Lead): Promise<string> {
   }
 
   return draft
+}
+
+function formatInternalNotesForDraft(lead: Lead): string {
+  const rows = lead.notes
+    .slice(-8)
+    .map((note) => {
+      const text = note.text.replace(/\s+/g, ' ').trim()
+      if (!text) return ''
+      return `- ${note.author}: ${text.slice(0, 280)}`
+    })
+    .filter(Boolean)
+  if (rows.length === 0) return ''
+  return `Internal notes (team-only):\n${rows.join('\n')}`
 }

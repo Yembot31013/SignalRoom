@@ -180,6 +180,9 @@ function InboxContent() {
   const [draft, setDraft] = useState('')
   const [composerEditing, setComposerEditing] = useState(false)
   const [draftGenerating, setDraftGenerating] = useState(false)
+  const [suggestedSendAt, setSuggestedSendAt] = useState<string | null>(null)
+  const [sendBusy, setSendBusy] = useState(false)
+  const [sendError, setSendError] = useState<string | null>(null)
   const [noteText, setNoteText] = useState('')
   const [directionDraft, setDirectionDraft] = useState('')
   const [approveBusy, setApproveBusy] = useState(false)
@@ -265,11 +268,12 @@ function InboxContent() {
     setComposerTab('reply')
     setComposerEditing(false)
     setDraftGenerating(false)
+    setSendError(null)
+    setSuggestedSendAt(selected.autoReply?.scheduledAt ?? null)
 
     const needsOpenDraft =
       (selected.inboxStatus ?? 'needs-reply') === 'needs-reply' &&
       (selected.leadApproval ?? 'pending') === 'approved' &&
-      !existing.trim() &&
       (selected.messages ?? []).some((message) => message.sender === 'lead')
 
     if (!needsOpenDraft) return
@@ -277,7 +281,7 @@ function InboxContent() {
     const leadId = selected.id
     let cancelled = false
     let pollTimer: number | undefined
-    setDraftGenerating(true)
+    if (!existing.trim()) setDraftGenerating(true)
 
     // keepalive + server `after()` so leaving the thread / closing the tab still finishes.
     void fetch(`/api/leads/${leadId}/draft`, { method: 'POST', keepalive: true })
@@ -285,8 +289,15 @@ function InboxContent() {
         const envelope = readApiEnvelope(await response.json())
         const payload =
           envelope?.data && typeof envelope.data === 'object'
-            ? (envelope.data as { draft?: string; generating?: boolean })
+            ? (envelope.data as {
+                draft?: string
+                generating?: boolean
+                suggestedAt?: string | null
+              })
             : null
+        if (!cancelled && typeof payload?.suggestedAt === 'string' && payload.suggestedAt) {
+          setSuggestedSendAt(payload.suggestedAt)
+        }
         const nextDraft = typeof payload?.draft === 'string' ? payload.draft : ''
         if (nextDraft.trim()) {
           if (!cancelled) {
@@ -336,6 +347,19 @@ function InboxContent() {
       if (pollTimer) window.clearTimeout(pollTimer)
     }
   }, [selected?.id])
+
+  // Keep composer in sync when background draft generation lands via SWR.
+  useEffect(() => {
+    if (!selected || composerEditing) return
+    const fromServer = selected.autoReply?.draft || selected.currentDraft || ''
+    if (fromServer && fromServer !== draft) {
+      setDraft(fromServer)
+      setDraftGenerating(false)
+    }
+    if (selected.autoReply?.scheduledAt) {
+      setSuggestedSendAt(selected.autoReply.scheduledAt)
+    }
+  }, [selected?.id, selected?.currentDraft, selected?.autoReply?.draft, selected?.autoReply?.scheduledAt, composerEditing])
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -458,10 +482,15 @@ function InboxContent() {
       ? selected.autoReply.scheduledAt
       : undefined
   const selectedEta = selectedScheduledAt ? formatSendEta(selectedScheduledAt, now) : null
+  const suggestedEta =
+    !selectedScheduledAt && suggestedSendAt ? formatSendEta(suggestedSendAt, now) : null
+  const hasReplyDraftBody = Boolean(
+    draft.trim() || selected?.currentDraft?.trim() || selected?.autoReply?.draft?.trim(),
+  )
   const needsReplyDraft =
     !pendingApproval &&
     (selected?.inboxStatus ?? 'needs-reply') === 'needs-reply' &&
-    Boolean(draft.trim() || draftGenerating)
+    (hasReplyDraftBody || draftGenerating)
   const composerLocked = Boolean(
     draftGenerating ||
       ((hasQueuedAutoReply || needsReplyDraft) && !composerEditing && !pendingApproval),
@@ -469,6 +498,42 @@ function InboxContent() {
   const selectedGroupAvatar = selected?.listenerId
     ? listenersById.get(selected.listenerId)?.groupAvatarUrl
     : undefined
+
+  async function queueOrSendReply(mode: 'schedule' | 'now') {
+    if (!selected || sendBusy || draftGenerating) return
+    const body = draft.trim() || selected.currentDraft?.trim() || ''
+    if (body.length < 8) {
+      setSendError('Write a short reply before scheduling or sending.')
+      return
+    }
+    setSendBusy(true)
+    setSendError(null)
+    try {
+      const response = await fetch(`/api/leads/${selected.id}/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode, draft: body }),
+      })
+      const envelope = readApiEnvelope(await response.json())
+      if (!response.ok || !envelope?.success) {
+        throw new Error(envelope?.error ?? 'Could not queue the reply.')
+      }
+      const payload =
+        envelope.data && typeof envelope.data === 'object'
+          ? (envelope.data as { scheduledAt?: string })
+          : null
+      if (typeof payload?.scheduledAt === 'string') {
+        setSuggestedSendAt(payload.scheduledAt)
+      }
+      setComposerEditing(false)
+      await mutate()
+      await globalMutate('/api/workspace')
+    } catch (caught) {
+      setSendError(caught instanceof Error ? caught.message : 'Could not queue the reply.')
+    } finally {
+      setSendBusy(false)
+    }
+  }
 
   return (
     <div className="relative flex h-full w-full min-h-0 min-w-0 flex-1 overflow-hidden bg-[#fffdf8] text-[var(--ink)] dark:bg-[#0c0c0e] dark:text-[#f4f4f6]">
@@ -1048,6 +1113,9 @@ function InboxContent() {
                       <textarea
                         value={draft}
                         onChange={(event) => setDraft(event.target.value)}
+                        onFocus={() => {
+                          if (composerLocked && !draftGenerating) setComposerEditing(true)
+                        }}
                         rows={3}
                         readOnly={composerLocked}
                         placeholder={
@@ -1059,7 +1127,7 @@ function InboxContent() {
                         }
                         className={classNames(
                           'w-full resize-none bg-transparent px-2 text-xs outline-none',
-                          composerLocked ? 'opacity-80' : '',
+                          composerLocked ? 'cursor-pointer opacity-80' : '',
                         )}
                       />
                       {selectedEta && selectedScheduledAt ? (
@@ -1067,16 +1135,24 @@ function InboxContent() {
                           Sends {selectedEta.label}
                           {selectedEta.absolute ? ` · ${selectedEta.absolute}` : ''}
                         </p>
+                      ) : suggestedEta && suggestedSendAt ? (
+                        <p className="mt-1 px-2 text-[10px] font-semibold text-[#4527a0] dark:text-[#d8b4fe]">
+                          Next WhatsApp window {suggestedEta.label}
+                          {suggestedEta.absolute ? ` · ${suggestedEta.absolute}` : ''}
+                        </p>
                       ) : draftGenerating ? (
                         <p className="mt-1 px-2 text-[10px] text-[var(--muted)]">
                           Writing a reply from their latest message…
                         </p>
                       ) : (
                         <p className="mt-1 px-2 text-[10px] text-[var(--muted)]">
-                          First sends go through Approve &amp; schedule. Quiet follow-ups land in the
-                          send window after a few quiet days.
+                          Replies go out in your WhatsApp send window — schedule or send now when the
+                          draft looks right.
                         </p>
                       )}
+                      {sendError ? (
+                        <p className="mt-1 px-2 text-[10px] font-semibold text-red-600">{sendError}</p>
+                      ) : null}
                       {(hasQueuedAutoReply || needsReplyDraft) && !pendingApproval ? (
                         <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border)] pt-2 dark:border-[#242429]">
                           {composerEditing ? (
@@ -1095,7 +1171,7 @@ function InboxContent() {
                           ) : null}
                           <button
                             type="button"
-                            disabled={draftGenerating}
+                            disabled={draftGenerating || sendBusy}
                             onClick={() => {
                               if (composerEditing) {
                                 void (async () => {
@@ -1120,14 +1196,26 @@ function InboxContent() {
                           >
                             {composerEditing ? 'Done editing' : 'Edit'}
                           </button>
-                          <button
-                            type="button"
-                            disabled
-                            title="Send-now hooks into the outbound queue next"
-                            className="rounded-full bg-[var(--ink)] px-3 py-1.5 text-[11px] font-black text-white opacity-40 dark:bg-white dark:text-[#0c0c0e]"
-                          >
-                            Send now
-                          </button>
+                          {needsReplyDraft ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={draftGenerating || sendBusy || !hasReplyDraftBody}
+                                onClick={() => void queueOrSendReply('schedule')}
+                                className="rounded-full border border-[var(--border)] px-3 py-1.5 text-[11px] font-bold disabled:opacity-40 dark:border-[#333]"
+                              >
+                                {sendBusy ? 'Scheduling…' : 'Schedule reply'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={draftGenerating || sendBusy || !hasReplyDraftBody}
+                                onClick={() => void queueOrSendReply('now')}
+                                className="rounded-full bg-[var(--ink)] px-3 py-1.5 text-[11px] font-black text-white disabled:opacity-40 dark:bg-white dark:text-[#0c0c0e]"
+                              >
+                                {sendBusy ? 'Sending…' : 'Send now'}
+                              </button>
+                            </>
+                          ) : null}
                         </div>
                       ) : null}
                     </div>

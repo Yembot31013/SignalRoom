@@ -28,6 +28,7 @@ export function buildInboxThreadContext(
     lead.strategyNotes?.trim()
       ? `Strategy notes from listener agent:\n${lead.strategyNotes.trim()}`
       : 'Strategy notes: (none yet)',
+    formatOperatorNotes(lead),
     lead.signalQuote ? `Signal quote: ${lead.signalQuote}` : '',
     lead.currentDraft ? `Current draft: ${lead.currentDraft}` : '',
     '',
@@ -45,6 +46,7 @@ export function buildInboxThreadContext(
     '  • Wrong number: acknowledge and stop pitching this contact.',
     '  • Needs-reply lane with no semantic label: help the operator respond clearly to what they said.',
     '  • Sent lane: do not invent a reply unless the operator asks for a quiet follow-up draft.',
+    '- Honor operator Internal notes above — they are team-only guidance for angle, tone, and facts. Never paste them into the outbound draft.',
     '- If their latest message shows interest ("share more", "pricing", "interested", "tell me more") treat it as Hot even if the label has not updated yet.',
     '- Quiet follow-up drafts: re-anchor the same pain in 2–3 lines; invite a yes or a clear no; no calendar until they show interest.',
     '- When they needed a courier/package moved: ask if they got anyone yet. If yes, thank them and pull the contact/number for resolveContact / openReferralLead.',
@@ -63,4 +65,18 @@ export function buildInboxThreadContext(
     neverSay ? `Never say: ${neverSay}` : '',
   ]
   return lines.filter(Boolean).join('\n')
+}
+
+function formatOperatorNotes(lead: Lead): string {
+  const recent = lead.notes
+    .slice(-12)
+    .map((note) => {
+      const author = note.author?.trim() || 'team'
+      const text = note.text.replace(/\s+/g, ' ').trim()
+      if (!text) return ''
+      return `- [${note.time}] ${author}: ${text.slice(0, 400)}`
+    })
+    .filter(Boolean)
+  if (recent.length === 0) return 'Internal notes: (none yet)'
+  return `Internal notes (team-only — use for drafting, never send verbatim):\n${recent.join('\n')}`
 }

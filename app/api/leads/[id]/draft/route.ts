@@ -2,6 +2,7 @@ import { after } from 'next/server'
 import { requireUserId } from '@/lib/auth/session'
 import { AppError, errorResponse, ok } from '@/lib/errors'
 import { ensureLeadReplyDraft } from '@/lib/leads/ensure-reply-draft'
+import { previewReplySendSlot } from '@/lib/leads/schedule-reply'
 import { getLead } from '@/lib/repos'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
 
@@ -22,6 +23,11 @@ export async function POST(_request: Request, { params }: Params): Promise<Respo
       throw new AppError('not_found', 'Lead not found.')
     }
 
+    const suggestedAt = await previewReplySendSlot({
+      leadId: id,
+      workspaceId: workspace.id,
+    }).catch(() => null)
+
     const scheduled = lead.autoReply?.draft?.trim()
     const existing = scheduled || lead.currentDraft.trim()
     if (existing) {
@@ -31,6 +37,7 @@ export async function POST(_request: Request, { params }: Params): Promise<Respo
         generating: false,
         blocked: false,
         reasons: [],
+        suggestedAt,
         lead,
       })
     }
@@ -46,6 +53,7 @@ export async function POST(_request: Request, { params }: Params): Promise<Respo
         generating: false,
         blocked: false,
         reasons: [],
+        suggestedAt,
         lead,
       })
     }
@@ -60,6 +68,7 @@ export async function POST(_request: Request, { params }: Params): Promise<Respo
       generating: true,
       blocked: false,
       reasons: [],
+      suggestedAt,
       lead,
     })
   } catch (error) {

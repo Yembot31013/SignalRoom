@@ -45,6 +45,24 @@ describe('buildInboxThreadContext', () => {
     expect(text).toMatch(/Outreach direction|Strategy notes/i)
   })
 
+  it('includes operator internal notes for drafting and forbids sending them', () => {
+    const text = buildInboxThreadContext(
+      lead({
+        notes: [
+          {
+            id: 'note_1',
+            author: 'You',
+            text: 'Mention Abuja fleet capacity, not their courier pitch.',
+            time: '2026-10-12T10:00:00.000Z',
+          },
+        ],
+      }),
+    )
+    expect(text).toMatch(/Internal notes/i)
+    expect(text).toMatch(/Abuja fleet capacity/i)
+    expect(text).toMatch(/never paste them into the outbound draft/i)
+  })
+
   it('wires channel voice + cadence for follow-ups and booking timing', () => {
     const text = buildInboxThreadContext(lead(), {
       docs: {
