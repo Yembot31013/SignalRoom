@@ -3,23 +3,48 @@ export type ChatSegment =
   | { type: 'draft'; text: string; label: string }
   | { type: 'code'; text: string; lang?: string }
 
-/** Canonical fence the agent should use — UI always treats these as draft cards. */
-export const DRAFT_FENCE_LANGS = new Set(['', 'text', 'draft', 'dm', 'message', 'whatsapp', 'sms'])
+/**
+ * Explicit draft fence langs only. Bare ``` / ```text stay as code —
+ * models were stuffing status lines into empty fences.
+ */
+export const DRAFT_FENCE_LANGS = new Set(['draft', 'dm', 'message', 'whatsapp', 'sms'])
 
 const FENCE = /^```([a-zA-Z0-9_-]*)\s*$/
 const DOT_DELIM = /^\.{3,}$/
 const DASH_DELIM = /^-{3,}$/
 const TRIPLE_Q = /^("{3}|'{3})\s*$/
 const TRIPLE_Q_OPEN = /^("{3}|'{3})\s*(.*)$/
+/** Intro must lead the line — narrative “proposed draft for X” is not a draft card. */
 const DRAFT_INTRO =
-  /\b(here'?s a draft|here is a draft|draft for them|drafted (this|a|the)|first[- ]?dm draft|outreach draft|proposed draft)\b/i
+  /^(here'?s a draft|here is a draft|draft for them|i drafted (this|a|the)|first[- ]?dm draft|outreach draft)\b/i
 const OPERATOR_ASK =
   /^(would you like|want me to|shall i|should i|let me know if|ready for you to|approve (it|&)|i can propose)/i
 
 /**
+ * True when text looks like a sendable 1:1 DM — not agent status / Mind narration.
+ */
+export function looksLikeSendableDraft(text: string): boolean {
+  const t = text.trim()
+  if (!t) return false
+  if (/^\*{0,2}\s*Updating\s+mem_/i.test(t)) return false
+  if (
+    /\b(AI Mind|Mind thought|Mind note|storing (this|a) (crucial )?learning|doInstead)\b/i.test(t)
+  ) {
+    return false
+  }
+  if (/^(Alright[,.]?\s+I'?ve|I will now|My apologies|Finally[,.]?\s+I'?m)\b/i.test(t)) {
+    return false
+  }
+  if (/\bmem_[a-z0-9]{6,}\b/i.test(t) && !/^(hi|hey|hello|saw your)\b/i.test(t)) {
+    return false
+  }
+  return true
+}
+
+/**
  * Split assistant/user chat text into prose + draft/code cards.
  * Prefer ```dm fences (stable). Also accepts """ / ''' / ... / --- and
- * “Here’s a draft:” + following paragraphs.
+ * “Here’s a draft:” + following paragraphs — only when content looks sendable.
  */
 export function splitChatSegments(raw: string): ChatSegment[] {
   const lines = raw.replace(/\r\n/g, '\n').split('\n')
@@ -33,9 +58,14 @@ export function splitChatSegments(raw: string): ChatSegment[] {
     if (text) segments.push({ type: 'prose', text })
   }
 
-  const pushDraft = (text: string) => {
+  const pushDraftOrProse = (text: string) => {
     const trimmed = text.trim()
-    if (trimmed) segments.push({ type: 'draft', text: trimmed, label: 'Draft message' })
+    if (!trimmed) return
+    if (looksLikeSendableDraft(trimmed)) {
+      segments.push({ type: 'draft', text: trimmed, label: 'Draft message' })
+    } else {
+      segments.push({ type: 'prose', text: trimmed })
+    }
   }
 
   while (i < lines.length) {
@@ -55,7 +85,7 @@ export function splitChatSegments(raw: string): ChatSegment[] {
       if (i < lines.length) i += 1
       const text = body.join('\n').trim()
       if (text) {
-        if (DRAFT_FENCE_LANGS.has(lang)) pushDraft(text)
+        if (DRAFT_FENCE_LANGS.has(lang)) pushDraftOrProse(text)
         else segments.push({ type: 'code', text, lang: lang || undefined })
       }
       continue
@@ -68,7 +98,7 @@ export function splitChatSegments(raw: string): ChatSegment[] {
       // Closing on the same line: """message"""
       if (sameLine.endsWith(quote) && sameLine.length > quote.length) {
         flushProse()
-        pushDraft(sameLine.slice(0, -quote.length).trim())
+        pushDraftOrProse(sameLine.slice(0, -quote.length).trim())
         i += 1
         continue
       }
@@ -89,7 +119,7 @@ export function splitChatSegments(raw: string): ChatSegment[] {
           body.push(lines[i] ?? '')
           i += 1
         }
-        pushDraft(body.join('\n'))
+        pushDraftOrProse(body.join('\n'))
         continue
       }
     }
@@ -116,7 +146,7 @@ export function splitChatSegments(raw: string): ChatSegment[] {
       ) {
         i += 1
       }
-      pushDraft(body.join('\n'))
+      pushDraftOrProse(body.join('\n'))
       continue
     }
 
@@ -153,7 +183,7 @@ export function splitChatSegments(raw: string): ChatSegment[] {
           i += 1
         }
         while (body.length > 0 && !body[body.length - 1]?.trim()) body.pop()
-        pushDraft(body.join('\n'))
+        pushDraftOrProse(body.join('\n'))
         continue
       }
     }

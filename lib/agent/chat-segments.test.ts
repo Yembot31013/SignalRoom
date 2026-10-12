@@ -85,4 +85,48 @@ describe('splitChatSegments', () => {
       text: 'Would you like me to propose this as a lead?',
     })
   })
+
+  it('does not turn Mind-update status lines into draft cards', () => {
+    const segments = splitChatSegments(
+      [
+        'I will now correct the AI Mind thought and proposed draft for mem_a5bpv3gnmdvo.',
+        '```dm',
+        '**Updating mem_a5bpv3gnmdvo (2349134160589 - Shipper)**',
+        '```',
+        '```dm',
+        "Alright, I've updated the **AI Mind thought and proposed drafts**. Their new drafts focus on referrals.",
+        '```',
+      ].join('\n'),
+    )
+    expect(segments.every((s) => s.type !== 'draft')).toBe(true)
+    expect(segments.some((s) => s.type === 'prose' && s.text.includes('Updating mem_'))).toBe(true)
+    expect(segments.some((s) => s.type === 'prose' && s.text.includes("Alright, I've updated"))).toBe(
+      true,
+    )
+  })
+
+  it('does not treat narrative “proposed draft” as a draft intro', () => {
+    const segments = splitChatSegments(
+      [
+        'I will now correct the AI Mind thought and proposed draft for both members.',
+        '',
+        'Their angles were pitching software.',
+      ].join('\n'),
+    )
+    expect(segments).toEqual([
+      {
+        type: 'prose',
+        text: [
+          'I will now correct the AI Mind thought and proposed draft for both members.',
+          '',
+          'Their angles were pitching software.',
+        ].join('\n'),
+      },
+    ])
+  })
+
+  it('keeps bare ``` fences as code, not draft cards', () => {
+    const segments = splitChatSegments(['```', 'some notes', '```'].join('\n'))
+    expect(segments).toEqual([{ type: 'code', text: 'some notes', lang: undefined }])
+  })
 })

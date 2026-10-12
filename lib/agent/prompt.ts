@@ -181,6 +181,7 @@ export async function buildListenerInstructions(
     '```dm',
     'message text here',
     '```',
+    '- NEVER put status lines (“Updating mem_…”), Mind notes, learnings, or operator narration inside ```dm — that fence is ONLY for the exact WhatsApp/Telegram text they would send. Status stays as normal chat prose.',
     '- Never leave a draft as bare paragraphs. Do not use “...” or """ wrappers — always ```dm. The UI shows a Copy button on that card only.',
     '- Attachments arrive as <<<artifact id="…" name="…">>> markers — call readArtifact / ingestChatExport with that id; never invent file contents.',
     '',
