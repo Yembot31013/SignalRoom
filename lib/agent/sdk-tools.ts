@@ -13,6 +13,12 @@ import { createIngestChatExportTool } from './tools/ingest-chat-export'
 import { createListListenerPulseTool } from './tools/list-listener-pulse'
 import { createCancelScheduledSendTool } from './tools/cancel-scheduled-send'
 import { createEditScheduledSendTool } from './tools/edit-scheduled-send'
+import {
+  createArchiveLearningTool,
+  createListLearningsTool,
+  createStoreLearningTool,
+  createUpdateLearningTool,
+} from './tools/learnings'
 import { createListScheduledSendsTool } from './tools/list-scheduled-sends'
 import {
   createAddToMindTool,
@@ -61,6 +67,10 @@ export function createSdkTools(ctx: AgentToolContext) {
   const listScheduledSends = createListScheduledSendsTool(ctx)
   const editScheduledSend = createEditScheduledSendTool(ctx)
   const cancelScheduledSend = createCancelScheduledSendTool(ctx)
+  const storeLearning = createStoreLearningTool(ctx)
+  const listLearnings = createListLearningsTool(ctx)
+  const updateLearning = createUpdateLearningTool(ctx)
+  const archiveLearning = createArchiveLearningTool(ctx)
 
   return {
     listListenerPulse: tool({
@@ -202,6 +212,26 @@ export function createSdkTools(ctx: AgentToolContext) {
       description: cancelScheduledSend.description,
       inputSchema: cancelScheduledSend.inputSchema,
       execute: cancelScheduledSend.execute,
+    }),
+    storeLearning: tool({
+      description: storeLearning.description,
+      inputSchema: storeLearning.inputSchema,
+      execute: storeLearning.execute,
+    }),
+    listLearnings: tool({
+      description: listLearnings.description,
+      inputSchema: listLearnings.inputSchema,
+      execute: listLearnings.execute,
+    }),
+    updateLearning: tool({
+      description: updateLearning.description,
+      inputSchema: updateLearning.inputSchema,
+      execute: updateLearning.execute,
+    }),
+    archiveLearning: tool({
+      description: archiveLearning.description,
+      inputSchema: archiveLearning.inputSchema,
+      execute: archiveLearning.execute,
     }),
   }
 }

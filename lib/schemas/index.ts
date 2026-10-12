@@ -25,3 +25,16 @@ export { workspaceScheduleSchema, sendWindowSchema } from './schedule'
 export type { WorkspaceSchedule, SendWindow } from './schedule'
 export { listenerArtifactSchema, artifactKindSchema } from './artifact'
 export type { ListenerArtifact, ArtifactKind } from './artifact'
+export {
+  learningSchema,
+  learningKindSchema,
+  learningScopeSchema,
+  learningStatusSchema,
+  learningSourceSchema,
+} from './learning'
+export type {
+  Learning,
+  LearningKind,
+  LearningScope,
+  LearningStatus,
+} from './learning'

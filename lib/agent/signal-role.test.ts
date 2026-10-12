@@ -34,4 +34,13 @@ describe('classifySignalRole', () => {
     expect(classifySignalRole(["That's a great job"])).toBe('unclear')
     expect(classifySignalRole([])).toBe('unclear')
   })
+
+  it('does not treat bare logistics + rider ask as a fleet software ICP', () => {
+    expect(
+      classifySignalRole(['Need logistics rider Ajegunle to Mile 2']),
+    ).toBe('shipper')
+    expect(
+      classifySignalRole(['Need logistics rider', 'Ajegunle to Mile 2', 'Any rider please']),
+    ).toBe('shipper')
+  })
 })

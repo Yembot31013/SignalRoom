@@ -20,6 +20,7 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react'
+import { LearningsPanel } from '@/components/docs/learnings-panel'
 import {
   ChipEditor,
   CriteriaEditor,
@@ -91,6 +92,7 @@ export function ListenerTargetingBrief({
   listener,
   targetingScopeId,
   workspaceId,
+  listenerId,
   onSaved,
 }: {
   listenerName: string
@@ -99,6 +101,7 @@ export function ListenerTargetingBrief({
   /** When set (with `workspaceId`), Save & Attune persists via `PUT /api/targeting`. */
   targetingScopeId?: string
   workspaceId?: string
+  listenerId?: string
   onSaved?: () => void
 }) {
   const [projectValues] = useState<BriefValues>(() => toBriefValues(project))
@@ -398,6 +401,8 @@ export function ListenerTargetingBrief({
           </p>
         ) : null}
       </div>
+
+      <LearningsPanel listenerId={listenerId} compact />
 
       {renderBookingLinkSection()}
       {renderTextSection(

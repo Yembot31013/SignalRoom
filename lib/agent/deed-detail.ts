@@ -143,6 +143,22 @@ const TOOL_TITLES: Record<string, { title: string; subtitle: string }> = {
     title: 'Cancel scheduled send',
     subtitle: 'Stop a queued outbound DM',
   },
+  storeLearning: {
+    title: 'Learning saved',
+    subtitle: 'Durable operator correction for future judgments',
+  },
+  listLearnings: {
+    title: 'Learnings',
+    subtitle: 'Workspace + listener brain',
+  },
+  updateLearning: {
+    title: 'Learning updated',
+    subtitle: 'Edited a durable rule',
+  },
+  archiveLearning: {
+    title: 'Learning archived',
+    subtitle: 'Removed from the active brain',
+  },
   listListenerInbox: {
     title: 'Listener inbox',
     subtitle: 'Threads created from this listener',

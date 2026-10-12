@@ -132,6 +132,26 @@ const DEED_COPY: Record<string, { running: string; done: string; error: string }
     done: 'Scheduled send cancelled',
     error: 'Could not cancel scheduled send',
   },
+  storeLearning: {
+    running: 'Saving learning…',
+    done: 'Learning saved',
+    error: 'Could not save learning',
+  },
+  listLearnings: {
+    running: 'Checking learnings…',
+    done: 'Learnings checked',
+    error: 'Learnings lookup failed',
+  },
+  updateLearning: {
+    running: 'Updating learning…',
+    done: 'Learning updated',
+    error: 'Could not update learning',
+  },
+  archiveLearning: {
+    running: 'Archiving learning…',
+    done: 'Learning archived',
+    error: 'Could not archive learning',
+  },
   listListenerInbox: {
     running: 'Checking listener inbox…',
     done: 'Listener inbox checked',

@@ -5,7 +5,12 @@ import type { Lead, ProjectDocs } from '@/lib/schemas'
 /** Context block the inbox agent (or UI) should load for a lead thread. */
 export function buildInboxThreadContext(
   lead: Lead,
-  options?: { docs?: ProjectDocs | null; channel?: 'whatsapp' | 'telegram' },
+  options?: {
+    docs?: ProjectDocs | null
+    channel?: 'whatsapp' | 'telegram'
+    /** Compact operator learnings block (from compactLearningsBlock). */
+    learningsBlock?: string | null
+  },
 ): string {
   const docs = options?.docs
   const booking = docs?.commercial?.calendarLink?.value?.trim() || ''
@@ -15,6 +20,7 @@ export function buildInboxThreadContext(
   const neverSay = docs?.voice?.dontSay?.length ? docs.voice.dontSay.join('; ') : ''
 
   const lines = [
+    options?.learningsBlock?.trim() || '',
     `Lead: ${lead.name} (${lead.handle || lead.phone})`,
     lead.role || lead.company
       ? `Role / company: ${[lead.role, lead.company].filter(Boolean).join(' · ')}`

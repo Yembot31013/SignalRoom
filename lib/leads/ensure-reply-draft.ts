@@ -6,7 +6,8 @@ import {
 } from '@/lib/agent/outreach-voice'
 import { lintOutreachDraft } from '@/lib/agent/safety-lint'
 import { toChatPunctuation, usableSignalText } from '@/lib/agent/usable-signal-text'
-import { projectBrief } from '@/lib/docs/brief'
+import { compactLearningsBlock } from '@/lib/agent/learnings-brief'
+import { projectBriefCompact } from '@/lib/docs/brief'
 import { fixedThreadLabelCatalog } from '@/lib/inbox/thread-labels'
 import { getKv } from '@/lib/kv'
 import { scheduleLeadReply } from '@/lib/leads/schedule-reply'
@@ -198,6 +199,10 @@ async function composeReplyDraft(lead: Lead): Promise<string> {
   if (hasAnyAiKey() && pickConfiguredModelId() && workspace) {
     try {
       const modelId = pickConfiguredModelId()!
+      const learnings = await compactLearningsBlock({
+        workspaceId: lead.workspaceId,
+        listenerId: lead.listenerId,
+      })
       const { text } = await generateText({
         model: resolveLanguageModel(modelId),
         instructions: [
@@ -209,9 +214,11 @@ async function composeReplyDraft(lead: Lead): Promise<string> {
           bookingLink
             ? `Booking link available (use only if natural): ${bookingLink}`
             : 'Do not invent a calendar/booking link.',
+          'Honor Operator learnings when they conflict with the brief.',
         ].join('\n'),
         prompt: [
-          projectBrief(workspace.docs),
+          learnings,
+          projectBriefCompact(workspace.docs),
           targeting?.customerProblem
             ? `Listener problem focus: ${targeting.customerProblem}`
             : '',

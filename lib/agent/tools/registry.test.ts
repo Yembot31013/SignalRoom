@@ -83,6 +83,10 @@ describe('registries', () => {
     expect(getAgentTool('listScheduledSends', ctx)?.name).toBe('listScheduledSends')
     expect(getAgentTool('editScheduledSend', ctx)?.name).toBe('editScheduledSend')
     expect(getAgentTool('cancelScheduledSend', ctx)?.name).toBe('cancelScheduledSend')
+    expect(getAgentTool('storeLearning', ctx)?.name).toBe('storeLearning')
+    expect(getAgentTool('listLearnings', ctx)?.name).toBe('listLearnings')
+    expect(getAgentTool('updateLearning', ctx)?.name).toBe('updateLearning')
+    expect(getAgentTool('archiveLearning', ctx)?.name).toBe('archiveLearning')
   })
 
   it('registers whatsapp and telegram adapters that refuse group send', async () => {

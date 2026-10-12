@@ -145,7 +145,7 @@ export async function POST(
     try {
       const result = streamText({
         model,
-        system: buildListenerInstructions(workspace, listener.groupName ?? listener.name, {
+        system: await buildListenerInstructions(workspace, listener.groupName ?? listener.name, {
           listener,
           targeting,
         }),

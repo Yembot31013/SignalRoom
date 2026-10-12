@@ -1,5 +1,31 @@
 import type { ProjectDocs } from '@/lib/schemas'
 
+/** Lean brief for evaluate / tight contexts — positioning + voice + playbook neverDo. */
+export function projectBriefCompact(docs: ProjectDocs): string {
+  const lines = [
+    docs.company.name.value ? `Brand: ${docs.company.name.value}` : '',
+    docs.positioning.oneLiner.value ? `Offer: ${docs.positioning.oneLiner.value}` : '',
+    docs.positioning.problem.value ? `Customer problem: ${docs.positioning.problem.value}` : '',
+    docs.positioning.solution.value ? `Solution: ${docs.positioning.solution.value}` : '',
+    docs.positioning.whoItsFor.value ? `Who it's for: ${docs.positioning.whoItsFor.value}` : '',
+    docs.positioning.whoItsNotFor.value
+      ? `Who it's not for: ${docs.positioning.whoItsNotFor.value}`
+      : '',
+    docs.icp.painTriggers.length > 0 ? `Pain triggers: ${docs.icp.painTriggers.join(', ')}` : '',
+    docs.icp.exclusions.length > 0 ? `Do not reach: ${docs.icp.exclusions.join(', ')}` : '',
+    docs.voice.tone.value ? `Tone: ${docs.voice.tone.value}` : '',
+    docs.voice.doSay.length > 0 ? `Do say: ${docs.voice.doSay.slice(0, 6).join('; ')}` : '',
+    docs.voice.dontSay.length > 0 ? `Never say: ${docs.voice.dontSay.slice(0, 6).join('; ')}` : '',
+    docs.playbook.neverDo.length > 0
+      ? `Playbook never: ${docs.playbook.neverDo.slice(0, 8).join('; ')}`
+      : '',
+    docs.commercial.calendarLink.value
+      ? `Booking (reply-stage only): ${docs.commercial.calendarLink.value}`
+      : '',
+  ]
+  return lines.filter((line) => line.length > 0).join('\n')
+}
+
 export function projectBrief(docs: ProjectDocs): string {
   const lines = [
     `Brand: ${docs.company.name.value}`,

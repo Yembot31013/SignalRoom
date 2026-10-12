@@ -340,6 +340,7 @@ export function ListenerRadarPanel({
             listener={targeting}
             targetingScopeId={targetingScopeId}
             workspaceId={workspaceId}
+            listenerId={listenerId}
             onSaved={onTargetingSaved}
           />
         </div>

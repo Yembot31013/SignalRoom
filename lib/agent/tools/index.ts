@@ -11,6 +11,12 @@ import { createIngestChatExportTool } from './ingest-chat-export'
 import { createListListenerPulseTool } from './list-listener-pulse'
 import { createCancelScheduledSendTool } from './cancel-scheduled-send'
 import { createEditScheduledSendTool } from './edit-scheduled-send'
+import {
+  createArchiveLearningTool,
+  createListLearningsTool,
+  createStoreLearningTool,
+  createUpdateLearningTool,
+} from './learnings'
 import { createListScheduledSendsTool } from './list-scheduled-sends'
 import {
   createAddToMindTool,
@@ -61,6 +67,10 @@ export function createAgentToolset(ctx: AgentToolContext) {
     createListScheduledSendsTool(ctx),
     createEditScheduledSendTool(ctx),
     createCancelScheduledSendTool(ctx),
+    createStoreLearningTool(ctx),
+    createListLearningsTool(ctx),
+    createUpdateLearningTool(ctx),
+    createArchiveLearningTool(ctx),
   ] as const
 }
 

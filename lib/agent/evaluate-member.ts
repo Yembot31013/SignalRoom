@@ -11,7 +11,8 @@ import {
   signalRoleInstructions,
 } from '@/lib/agent/signal-role'
 import { isWaSendableHandle } from '@/lib/channels/sendable-handle'
-import { projectBrief } from '@/lib/docs/brief'
+import { compactLearningsBlock } from '@/lib/agent/learnings-brief'
+import { projectBriefCompact } from '@/lib/docs/brief'
 import { getListener, getTargetingScope, getWorkspace, saveMember } from '@/lib/repos'
 import { nowIso, type AiMindCategory, type GroupMember, type MemberStatus } from '@/lib/schemas'
 import { expandQueryVariants, textMatchesQuery } from '@/lib/search/query-match'
@@ -111,6 +112,10 @@ export async function evaluateMemberMind(input: {
   if (hasAnyAiKey() && pickConfiguredModelId() && (history.trim() || member.lastSnippet.trim())) {
     try {
       const modelId = pickConfiguredModelId()!
+      const learnings = await compactLearningsBlock({
+        workspaceId: member.workspaceId,
+        listenerId: member.listenerId,
+      })
       const { output } = await generateText({
         model: resolveLanguageModel(modelId),
         instructions: [
@@ -119,6 +124,7 @@ export async function evaluateMemberMind(input: {
           'If history is thin or no pain signal: cant-reach-yet / passive — do not force outreach.',
           'should-reach + high-intent only when a clear pain or buying signal appears.',
           signalRoleInstructions(),
+          'If Operator learnings say shipper / referral follow-up, proposedDraft must NOT pitch dispatch software.',
           'proposedDraft: natural WhatsApp/Telegram first DM (never a group post, never a formal email). Match the signal role.',
           'outreachDirection: who + role (fleet|shipper) + pain cited + first-DM angle (operator-facing, not the message body).',
           'aiMindThought: one plain operator-facing paragraph — name the role (fleet vs shipper), what you think, and why reach or wait.',
@@ -127,9 +133,10 @@ export async function evaluateMemberMind(input: {
         prompt: [
           `Listener: ${listener.name}`,
           (listener.purposePrompt || targeting?.purpose)
-            ? `Purpose:\n${(listener.purposePrompt || targeting?.purpose || '').trim()}`
+            ? `Purpose:\n${(listener.purposePrompt || targeting?.purpose || '').trim().slice(0, 1800)}`
             : '',
-          workspace ? `Brief:\n${projectBrief(workspace.docs)}` : '',
+          learnings,
+          workspace ? `Brief:\n${projectBriefCompact(workspace.docs)}` : '',
           targeting
             ? `Targeting: offer=${targeting.offer}; problem=${targeting.customerProblem}; pains=${targeting.painTriggers.selected.join(', ')}; positive=${(targeting.positiveCriteria ?? []).slice(0, 10).join('; ')}; exclude=${targeting.negativeExclusions.selected.join(', ')}`
             : '',
@@ -220,10 +227,18 @@ function heuristicEvaluate(
     const roleLabel =
       signalRole === 'fleet' ? 'fleet/ops' : signalRole === 'shipper' ? 'shipper' : 'unclear role'
     const shipperOffer =
-      'we help people who need reliable couriers get drama-free same-day moves'
+      'we help people who need a reliable courier get drama-free same-day moves — happy to point you to someone solid'
     const fleetOffer =
       offerLine ||
       'we help courier fleets run cleaner dispatch and rider assignment'
+    const unclearOffer =
+      'curious whether you move packages yourself or run riders — happy to share the angle that fits'
+    const offerForRole =
+      signalRole === 'shipper'
+        ? shipperOffer
+        : signalRole === 'fleet'
+          ? fleetOffer
+          : unclearOffer
     return {
       aiMindCategory: 'should-reach',
       status: 'high-intent',
@@ -238,7 +253,7 @@ function heuristicEvaluate(
         company: member.company,
         role: member.role,
         stage: 'first',
-        offerLine: signalRole === 'shipper' ? shipperOffer : fleetOffer,
+        offerLine: offerForRole,
       }),
     }
   }

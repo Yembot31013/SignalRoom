@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { withHealedInboxStatus } from '@/lib/inbox/heal-inbox-status'
 import type { Lead } from '@/lib/schemas'
 
-function lead(partial: Partial<Lead>): Lead {
-  return {
+function lead(partial: Partial<Lead> = {}): Lead {
+  const base: Lead = {
     id: 'lead_1',
     workspaceId: 'ws_1',
     listenerId: 'lsn_1',
@@ -29,9 +29,17 @@ function lead(partial: Partial<Lead>): Lead {
     signalContext: '',
     reasons: [],
     currentDraft: '',
+    leadApproval: 'approved',
     messages: [],
     notes: [],
+  }
+  return {
+    ...base,
     ...partial,
+    leadApproval: partial.leadApproval ?? base.leadApproval,
+    messages: partial.messages ?? base.messages,
+    notes: partial.notes ?? base.notes,
+    reasons: partial.reasons ?? base.reasons,
   }
 }
 

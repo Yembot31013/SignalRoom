@@ -13,6 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { LearningsPanel } from '@/components/docs/learnings-panel'
 import { ActionButton } from '@/components/ui/busy-control'
 import type { FilledField, ProjectDocs } from '@/lib/schemas'
 
@@ -611,6 +612,13 @@ export function WorkspaceDocsEditor({
             onChange={(neverDo) => setDocs({ ...docs, playbook: { ...docs.playbook, neverDo } })}
           />
         </div>
+      </Section>
+
+      <Section
+        title="Learnings"
+        copy="Operator corrections the agent stores and follows — grows smarter without re-prompting every time."
+      >
+        <LearningsPanel />
       </Section>
 
       <Section title="FAQ" copy="Answers a new hire should not have to guess.">

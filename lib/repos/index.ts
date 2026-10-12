@@ -46,3 +46,12 @@ export {
   listWorkspaceSends,
   listDueSends,
 } from './send-repo'
+export {
+  listWorkspaceLearnings,
+  listListenerLearnings,
+  listActiveLearningsForPrompt,
+  saveLearning,
+  getLearning,
+  archiveLearning,
+  createLearningInput,
+} from './learnings-repo'
