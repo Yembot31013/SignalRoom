@@ -1,4 +1,5 @@
 import { AppError } from '@/lib/errors'
+import { withHealedInboxStatus } from '@/lib/inbox/heal-inbox-status'
 import { getKv } from '@/lib/kv'
 import { leadSchema, type Lead } from '@/lib/schemas'
 import { keys } from './keys'
@@ -7,7 +8,13 @@ import { parseStored } from './parse'
 export async function getLead(id: string): Promise<Lead | null> {
   const raw = await getKv().get(keys.lead(id))
   if (raw === null) return null
-  return parseStored(leadSchema, raw, 'lead')
+  const lead = parseStored(leadSchema, raw, 'lead')
+  const healed = withHealedInboxStatus(lead)
+  // Persist drifted lanes so Sent / Got reply / Needs reply tabs stay honest.
+  if (healed.inboxStatus !== lead.inboxStatus) {
+    await saveLead(healed)
+  }
+  return healed
 }
 
 export async function requireLead(id: string): Promise<Lead> {

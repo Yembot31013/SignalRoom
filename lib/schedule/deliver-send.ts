@@ -96,6 +96,9 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
         status: 'sent',
         ...(sendAlternateIds?.length ? { alternateIds: sendAlternateIds } : {}),
       })
+      // recordSystemDirectSend already derived inboxStatus from messages
+      // (sent / got-reply / needs-reply). Never force "sent" — that parks
+      // threads that already got a reply in the wrong tab after our follow-up.
       const lead = await getLead(row.leadId)
       if (lead) {
         const followUpCount =
@@ -103,8 +106,6 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
         freshLead = await saveLead({
           ...lead,
           leadApproval: 'approved',
-          threadLabel: 'Sent',
-          inboxStatus: 'sent',
           autoReply: undefined,
           followUpCount,
         })

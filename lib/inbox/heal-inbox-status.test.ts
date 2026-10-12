@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest'
+import { withHealedInboxStatus } from '@/lib/inbox/heal-inbox-status'
+import type { Lead } from '@/lib/schemas'
+
+function lead(partial: Partial<Lead>): Lead {
+  return {
+    id: 'lead_1',
+    workspaceId: 'ws_1',
+    listenerId: 'lsn_1',
+    name: 'Gidiswift',
+    role: '',
+    company: '',
+    bio: '',
+    source: 'whatsapp',
+    listenerName: 'Jobs',
+    channel: 'whatsapp',
+    phone: '2348109200959',
+    handle: '2348109200959',
+    inboxStatus: 'sent',
+    threadLabel: 'Interested',
+    flaggedAsHot: false,
+    preview: 'hi',
+    timestamp: '2026-10-12T12:15:00.000Z',
+    unread: false,
+    starred: false,
+    intentScore: 80,
+    dealEstimate: '',
+    signalQuote: '',
+    signalContext: '',
+    reasons: [],
+    currentDraft: '',
+    messages: [],
+    notes: [],
+    ...partial,
+  }
+}
+
+describe('withHealedInboxStatus', () => {
+  it('moves replied threads out of sent after our follow-up', () => {
+    const next = withHealedInboxStatus(
+      lead({
+        inboxStatus: 'sent',
+        messages: [
+          { id: '1', sender: 'agent', text: 'first', time: 't1' },
+          { id: '2', sender: 'lead', text: "Yes, we're into logistics", time: 't2' },
+          { id: '3', sender: 'agent', text: 'Great! more…', time: 't3' },
+        ],
+      }),
+    )
+    expect(next.inboxStatus).toBe('got-reply')
+  })
+
+  it('leaves honest rows untouched', () => {
+    const row = lead({
+      inboxStatus: 'got-reply',
+      messages: [
+        { id: '1', sender: 'agent', text: 'first', time: 't1' },
+        { id: '2', sender: 'lead', text: 'ok', time: 't2' },
+        { id: '3', sender: 'agent', text: 'thanks', time: 't3' },
+      ],
+    })
+    expect(withHealedInboxStatus(row)).toBe(row)
+  })
+})

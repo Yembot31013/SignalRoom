@@ -1,12 +1,18 @@
 import type { ThreadMessage } from '@/lib/schemas'
 
-/** sent = only our outbound; needs-reply = last from lead; got-reply = they replied and we spoke last. */
+/**
+ * Lane from the conversation (not the semantic pill):
+ * - sent = only our outbound (incl. follow-ups), no lead reply yet
+ * - needs-reply = lead spoke last
+ * - got-reply = they replied at least once and we spoke last
+ */
 export function deriveInboxStatus(
   messages: ThreadMessage[],
 ): 'sent' | 'got-reply' | 'needs-reply' {
-  const hasLead = messages.some((row) => row.sender === 'lead')
+  const active = messages.filter((row) => !row.deletedAt)
+  const hasLead = active.some((row) => row.sender === 'lead')
   if (!hasLead) return 'sent'
-  const last = messages[messages.length - 1]
+  const last = active[active.length - 1]
   if (last?.sender === 'lead') return 'needs-reply'
   return 'got-reply'
 }
