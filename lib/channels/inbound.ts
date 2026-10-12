@@ -27,7 +27,7 @@ import {
   resolveThreadLabelAfterInbound,
   resolveThreadLabelAfterOutbound,
 } from '@/lib/inbox/classify-reply'
-import { resolveSystemInitiatedLead } from '@/lib/channels/system-dm'
+import { indexSystemDmAliases, resolveSystemInitiatedLead } from '@/lib/channels/system-dm'
 import { tryArchiveWassenderChat } from '@/lib/channels/wassender-client'
 import { jidToHandle } from '@/lib/channels/wassender-parse'
 import type { DeliveryStatus, ParsedInboundMessage, ParsedWebhookEvent } from '@/lib/channels/types'
@@ -75,7 +75,11 @@ export async function ingestWebhookEvent(
     // Phone-sent WhatsApp messages arrive here too — only update if we already
     // anchored the id when SignalRoom sent it. Never open a DM thread from this.
     const status: DeliveryStatus = event.kind === 'sent' ? 'sent' : event.status
-    const updated = await markDelivery(channel, event.externalId, status)
+    const candidateIds = [
+      event.externalId,
+      ...('alternateIds' in event && event.alternateIds ? event.alternateIds : []),
+    ]
+    const updated = await markDelivery(channel, candidateIds, status)
     logger.info(
       'webhook.ingest',
       updated ? `${event.kind} status applied` : `drop — ${event.kind} with no system anchor`,
@@ -299,6 +303,9 @@ async function ingestDirectReply(
     time: message.sentAt,
   })
   await rememberAnchor(channel, message.externalId, { kind: 'lead', id: lead.id })
+  if (message.senderAliases && message.senderAliases.length > 0) {
+    await indexSystemDmAliases(channel, lead.id, message.senderAliases)
+  }
   if (needsProfileRefresh(lead)) {
     void enrichLeadProfile(lead).catch(() => undefined)
   }
@@ -350,26 +357,33 @@ async function markDeleted(channel: 'whatsapp' | 'telegram', externalId: string)
 
 async function markDelivery(
   channel: 'whatsapp' | 'telegram',
-  externalId: string,
+  candidateIds: string[],
   status: DeliveryStatus,
 ): Promise<boolean> {
-  const anchor = await readAnchor(channel, externalId)
+  const ids = [...new Set(candidateIds.map((id) => id.trim()).filter(Boolean))]
+  if (ids.length === 0) return false
+  let anchor: MessageAnchor | null = null
+  for (const id of ids) {
+    anchor = await readAnchor(channel, id)
+    if (anchor) break
+  }
   if (!anchor) return false
+  const idSet = new Set(ids)
   if (anchor.kind === 'member') {
     const member = await membersMaybe(anchor.id)
     if (!member) return false
     await saveMember({
       ...member,
       messages: member.messages.map((item) =>
-        item.id === externalId ? { ...item, deliveryStatus: status } : item,
+        idSet.has(item.id) ? { ...item, deliveryStatus: status } : item,
       ),
     })
     if (member.inboxLeadId) {
-      await patchLeadMessage(member.inboxLeadId, externalId, { status })
+      await patchLeadMessageMatching(member.inboxLeadId, ids, { status })
     }
     return true
   }
-  await patchLeadMessage(anchor.id, externalId, { status })
+  await patchLeadMessageMatching(anchor.id, ids, { status })
   return true
 }
 
@@ -392,6 +406,12 @@ async function appendLeadMessage(leadId: string, message: ThreadMessage): Promis
             fallbackLabel,
           }),
         }
+  const staleOutreachDraft =
+    message.sender === 'lead' &&
+    Boolean(lead.currentDraft.trim()) &&
+    lead.messages.some(
+      (item) => item.sender === 'agent' && item.text.trim() === lead.currentDraft.trim(),
+    )
   const next: Lead = {
     ...lead,
     preview: message.text.slice(0, 180),
@@ -400,6 +420,8 @@ async function appendLeadMessage(leadId: string, message: ThreadMessage): Promis
     inboxStatus,
     threadLabel: labeled.threadLabel,
     ...(labeled.flaggedAsHot !== undefined ? { flaggedAsHot: labeled.flaggedAsHot } : {}),
+    // Don't keep the first-DM copy as a "reply" draft after they answered.
+    ...(staleOutreachDraft ? { currentDraft: '' } : {}),
     messages,
   }
   await saveLead(next)
@@ -410,11 +432,20 @@ async function patchLeadMessage(
   messageId: string,
   patch: Partial<ThreadMessage>,
 ): Promise<void> {
+  await patchLeadMessageMatching(leadId, [messageId], patch)
+}
+
+async function patchLeadMessageMatching(
+  leadId: string,
+  messageIds: string[],
+  patch: Partial<ThreadMessage>,
+): Promise<void> {
   const lead = await getLead(leadId)
   if (!lead) return
+  const idSet = new Set(messageIds.filter(Boolean))
   await saveLead({
     ...lead,
-    messages: lead.messages.map((item) => (item.id === messageId ? { ...item, ...patch } : item)),
+    messages: lead.messages.map((item) => (idSet.has(item.id) ? { ...item, ...patch } : item)),
   })
 }
 

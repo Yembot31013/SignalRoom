@@ -1,4 +1,5 @@
 import { outreachVoiceInstructions } from '@/lib/agent/outreach-voice'
+import { displayThreadLabel, fixedThreadLabelCatalog } from '@/lib/inbox/thread-labels'
 import type { Lead, ProjectDocs } from '@/lib/schemas'
 
 /** Context block the inbox agent (or UI) should load for a lead thread. */
@@ -20,8 +21,8 @@ export function buildInboxThreadContext(
       : '',
     `Listener: ${lead.listenerName}`,
     `Channel: ${lead.channel}`,
-    `Inbox status: ${lead.inboxStatus}`,
-    `Thread label: ${lead.threadLabel}${lead.flaggedAsHot ? ' (Hot)' : ''}`,
+    `Inbox lane (from messages): ${lead.inboxStatus}`,
+    `Thread label: ${displayThreadLabel(lead)}${lead.flaggedAsHot ? ' (Hot)' : ''}`,
     `Approval: ${lead.leadApproval ?? 'pending'}`,
     lead.outreachDirection ? `Outreach direction: ${lead.outreachDirection}` : '',
     lead.strategyNotes?.trim()
@@ -34,12 +35,16 @@ export function buildInboxThreadContext(
     '',
     'Reply rules for THIS thread (drafts the operator may send):',
     '- Keep every reply short, clean, and chat-native. One soft CTA max. No walls of text.',
-    '- Match the current thread label exactly:',
+    `- Labels are a FIXED catalog — reuse only: ${fixedThreadLabelCatalog()}. Never invent a new status name.`,
+    '- Inbox lane (needs-reply / got-reply / sent) is separate from the semantic label — both can apply at once (e.g. Hot while still in needs-reply).',
+    '- Match the current semantic label:',
     '  • Hot: answer their question, share concrete ideas or details; booking link only if they ask for a next step or call.',
+    '  • Interested: same posture as Hot, slightly softer; still share concrete ideas and one soft CTA.',
     '  • Out of office: brief acknowledgment only; do not pitch or push a follow-up ask.',
     '  • Not interested: graceful close; do not keep selling.',
-    '  • Needs reply / Got reply: help the operator respond clearly to what they said.',
-    '  • Sent: do not invent a reply unless the operator asks for a quiet follow-up draft.',
+    '  • Wrong number: acknowledge and stop pitching this contact.',
+    '  • Needs-reply lane with no semantic label: help the operator respond clearly to what they said.',
+    '  • Sent lane: do not invent a reply unless the operator asks for a quiet follow-up draft.',
     '- If their latest message shows interest ("share more", "pricing", "interested", "tell me more") treat it as Hot even if the label has not updated yet.',
     '- Quiet follow-up drafts: re-anchor the same pain in 2–3 lines; invite a yes or a clear no; no calendar until they show interest.',
     '- When they needed a courier/package moved: ask if they got anyone yet. If yes, thank them and pull the contact/number for resolveContact / openReferralLead.',

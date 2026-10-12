@@ -31,6 +31,7 @@ export type WassenderGroup = {
   jid: string
   name: string
   memberCount?: number
+  avatarUrl?: string
 }
 
 export type WassenderLiveStatus =
@@ -129,7 +130,19 @@ export async function listWassenderGroups(): Promise<WassenderGroup[]> {
     if (!jid) return []
     const name = typeof row.name === 'string' && row.name ? row.name : jid
     const memberCount = readMemberCount(row)
-    return [{ jid, name, ...(memberCount !== undefined ? { memberCount } : {}) }]
+    const avatarUrl =
+      (typeof row.imgUrl === 'string' && row.imgUrl.startsWith('http') && row.imgUrl) ||
+      (typeof row.picture === 'string' && row.picture.startsWith('http') && row.picture) ||
+      (typeof row.avatarUrl === 'string' && row.avatarUrl.startsWith('http') && row.avatarUrl) ||
+      undefined
+    return [
+      {
+        jid,
+        name,
+        ...(memberCount !== undefined ? { memberCount } : {}),
+        ...(avatarUrl ? { avatarUrl } : {}),
+      },
+    ]
   })
 }
 
@@ -353,18 +366,34 @@ function coerceSession(value: unknown): WassenderSession | null {
 export async function sendWassenderTextMessage(input: {
   to: string
   text: string
-}): Promise<{ externalId: string }> {
+}): Promise<{ externalId: string; alternateIds?: string[] }> {
   const to = normalizeWhatsAppRecipient(input.to)
   const body = await wassenderFetch('/send-message', {
     method: 'POST',
     body: JSON.stringify({ to, text: input.text }),
   })
   const data = unwrapData(body)
-  const msgId =
-    isRecord(data) && (data.msgId !== undefined || data.id !== undefined)
-      ? String(data.msgId ?? data.id)
-      : createFallbackMsgId(to)
-  return { externalId: msgId }
+  const key = isRecord(data) && isRecord(data.key) ? data.key : {}
+  const waId =
+    (typeof key.id === 'string' && key.id.trim()) ||
+    (typeof data?.id === 'string' && data.id.trim() && !/^\d+$/.test(data.id) ? data.id.trim() : '')
+  const numericMsgId =
+    isRecord(data) && data.msgId !== undefined
+      ? String(data.msgId)
+      : isRecord(data) && typeof data.id === 'number'
+        ? String(data.id)
+        : isRecord(data) && typeof data.id === 'string' && /^\d+$/.test(data.id)
+          ? data.id
+          : ''
+  // Prefer WhatsApp key.id — messages.update receipts use that, not Wasender msgId.
+  const externalId = waId || numericMsgId || createFallbackMsgId(to)
+  const alternateIds = [waId, numericMsgId].filter(
+    (value, index, all) => value.length > 0 && value !== externalId && all.indexOf(value) === index,
+  )
+  return {
+    externalId,
+    ...(alternateIds.length > 0 ? { alternateIds } : {}),
+  }
 }
 
 /**

@@ -224,4 +224,32 @@ describe('webhook ingest', () => {
     const lead = await getLead('lead_1')
     expect(lead?.messages.find((item) => item.id === 'sys.out.1')?.status).toBe('read')
   })
+
+  it('applies delivery receipts when Wasender WA id differs from numeric msgId', async () => {
+    await saveLead({
+      ...baseLead(),
+      currentDraft: 'Hello',
+    })
+    await recordSystemDirectSend({
+      channel: 'whatsapp',
+      leadId: 'lead_1',
+      externalId: '3EB0A9F21CB4AA629381CA',
+      alternateIds: ['87626797'],
+      text: 'Hello',
+      sentAt: '2026-10-06T10:00:00.000Z',
+      status: 'sent',
+    })
+    expect((await getLead('lead_1'))?.currentDraft).toBe('')
+
+    await ingestWebhookEvent('whatsapp', {
+      kind: 'receipt',
+      externalId: '3EB0A9F21CB4AA629381CA',
+      alternateIds: ['87626797'],
+      status: 'delivered',
+    })
+    const lead = await getLead('lead_1')
+    expect(lead?.messages.find((item) => item.id === '3EB0A9F21CB4AA629381CA')?.status).toBe(
+      'delivered',
+    )
+  })
 })

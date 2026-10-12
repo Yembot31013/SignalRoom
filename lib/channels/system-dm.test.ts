@@ -88,4 +88,18 @@ describe('system DM tracking', () => {
     expect(wasInitiatedBySystem((await getLead('lead_1'))!)).toBe(false)
     expect(await resolveSystemInitiatedLead('whatsapp', '2348012345678')).toBeNull()
   })
+
+  it('indexes LID aliases so later LID-only webhooks resolve', async () => {
+    await saveLead(lead())
+    await recordSystemDirectSend({
+      channel: 'whatsapp',
+      leadId: 'lead_1',
+      externalId: 'sys.2',
+      text: 'Outreach',
+      aliases: ['84212128432185@lid'],
+    })
+    expect(await resolveSystemInitiatedLead('whatsapp', '84212128432185')).toMatchObject({
+      id: 'lead_1',
+    })
+  })
 })

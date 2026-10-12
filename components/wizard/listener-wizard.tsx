@@ -96,6 +96,7 @@ export function ListenerWizard() {
           connectionId: next.connectionId,
           groupId: next.groupId,
           groupName: next.groupName,
+          groupAvatarUrl: next.groupAvatarUrl,
           targetingScopeId: next.targetingScopeId,
           inheritProjectTargeting: next.inheritProjectTargeting,
           purposePrompt: next.purposePrompt ?? '',
@@ -305,6 +306,7 @@ export function ListenerWizard() {
       groupId: group.id,
       groupName: group.name,
       name: group.name,
+      ...(group.avatarUrl ? { groupAvatarUrl: group.avatarUrl } : { groupAvatarUrl: undefined }),
     })
     setMemberCountBusy(true)
     try {

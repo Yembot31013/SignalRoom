@@ -28,6 +28,8 @@ export const channelGroupSchema = z.object({
   memberCount: z.number().int().nonnegative(),
   isAdmin: z.boolean(),
   channel: channelSchema,
+  /** Group picture when the channel API returns one. */
+  avatarUrl: z.string().optional(),
 })
 
 export type ChannelConnection = z.infer<typeof channelConnectionSchema>

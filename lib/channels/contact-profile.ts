@@ -6,8 +6,15 @@ import {
   needsProfileRefresh,
 } from '@/lib/channels/profile-freshness'
 import { logger } from '@/lib/logger'
-import { getLead, getListener, getMember, saveLead, saveMember } from '@/lib/repos'
-import { nowIso, type GroupMember, type Lead } from '@/lib/schemas'
+import {
+  getLead,
+  getListener,
+  getMember,
+  saveLead,
+  saveListener,
+  saveMember,
+} from '@/lib/repos'
+import { nowIso, type GroupMember, type Lead, type Listener } from '@/lib/schemas'
 
 export { PROFILE_PAGE_SIZE, awaitingProfilePicture, needsProfileRefresh }
 
@@ -172,6 +179,51 @@ export async function enrichLeadsMissingAvatars(leads: Lead[]): Promise<void> {
       }),
     )
   }
+}
+
+const GROUP_AVATAR_RETRY_MS = 1000 * 60 * 60 * 12
+
+/** Resolve WhatsApp group picture for listeners missing groupAvatarUrl. */
+export async function enrichListenersMissingGroupAvatars(
+  listeners: Listener[],
+): Promise<void> {
+  const queue = listeners
+    .filter(
+      (listener) =>
+        listener.channel === 'whatsapp' &&
+        Boolean(listener.groupId) &&
+        needsGroupAvatarRefresh(listener),
+    )
+    .slice(0, 8)
+  if (queue.length === 0) return
+
+  for (const listener of queue) {
+    try {
+      const url = safeHttpUrl(await getWassenderContactPicture(listener.groupId!))
+      const latest = (await getListener(listener.id)) ?? listener
+      await saveListener({
+        ...latest,
+        ...(url ? { groupAvatarUrl: url } : {}),
+        groupAvatarSyncedAt: nowIso(),
+      })
+    } catch (error) {
+      logger.warn('contact.profile', 'group avatar enrich failed', {
+        listenerId: listener.id,
+        error: error instanceof Error ? error.message : 'unknown',
+      })
+      const latest = await getListener(listener.id)
+      if (latest && !latest.groupAvatarSyncedAt) {
+        await saveListener({ ...latest, groupAvatarSyncedAt: nowIso() }).catch(() => undefined)
+      }
+    }
+  }
+}
+
+function needsGroupAvatarRefresh(listener: Listener): boolean {
+  if (listener.groupAvatarUrl) return false
+  if (!listener.groupAvatarSyncedAt) return true
+  const age = Date.now() - Date.parse(listener.groupAvatarSyncedAt)
+  return Number.isFinite(age) && age >= GROUP_AVATAR_RETRY_MS
 }
 
 async function markMemberProfileAttempted(memberId: string): Promise<void> {

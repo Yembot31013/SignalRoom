@@ -4,6 +4,7 @@ import {
   resolveThreadLabelAfterInbound,
   resolveThreadLabelAfterOutbound,
 } from '@/lib/inbox/classify-reply'
+import { displayThreadLabel } from '@/lib/inbox/thread-labels'
 
 describe('classifyLeadReply', () => {
   it('flags interest as hot', () => {
@@ -12,6 +13,12 @@ describe('classifyLeadReply', () => {
       'hot',
     )
     expect(classifyLeadReply('Pls share your ideas')).toBe('hot')
+    expect(classifyLeadReply('Yes tell me more about the dispatch tool')).toBe('hot')
+  })
+
+  it('flags softer affirmatives as interested', () => {
+    expect(classifyLeadReply("Yes, we're into logistics")).toBe('interested')
+    expect(classifyLeadReply('Sounds good')).toBe('interested')
   })
 
   it('flags out of office', () => {
@@ -31,34 +38,47 @@ describe('classifyLeadReply', () => {
     expect(classifyLeadReply('No, but tell me about pricing')).toBe('hot')
   })
 
-  it('flags wrong-person / email-changed style replies', () => {
+  it('flags wrong-person / wrong-number style replies', () => {
     expect(
-      classifyLeadReply('I am no longer affiliated with that company. Please address this mail to Jane.'),
-    ).toBe('email_changed')
+      classifyLeadReply(
+        'I am no longer affiliated with that company. Please address this mail to Jane.',
+      ),
+    ).toBe('wrong_number')
+    expect(classifyLeadReply('Wrong number')).toBe('wrong_number')
   })
 
-  it('leaves email-changed unlabeled so Needs reply applies', () => {
+  it('maps wrong-number to the Wrong number label', () => {
     expect(
       resolveThreadLabelAfterInbound({
         previousLabel: 'Sent',
         fallbackLabel: 'Needs reply',
         replyText: 'Wrong person — please contact Jane instead.',
       }).threadLabel,
-    ).toBe('Needs reply')
+    ).toBe('Wrong number')
   })
 
-  it('keeps neutral short acknowledgements unlabeled', () => {
+  it('leaves neutral short acknowledgements unlabeled', () => {
     expect(classifyLeadReply('Ok')).toBe('neutral')
     expect(classifyLeadReply('Got it')).toBe('neutral')
   })
 })
 
 describe('resolveThreadLabelAfterInbound', () => {
-  it('maps hot replies to Hot and clears not-interested path', () => {
+  it('maps hot replies to Hot', () => {
     const result = resolveThreadLabelAfterInbound({
       previousLabel: 'Sent',
       fallbackLabel: 'Needs reply',
       replyText: 'Interested — share more please',
+    })
+    expect(result.threadLabel).toBe('Hot')
+    expect(result.flaggedAsHot).toBe(true)
+  })
+
+  it('keeps Hot sticky on a neutral follow-up (lane still comes from inboxStatus)', () => {
+    const result = resolveThreadLabelAfterInbound({
+      previousLabel: 'Hot',
+      fallbackLabel: 'Needs reply',
+      replyText: 'Ok',
     })
     expect(result.threadLabel).toBe('Hot')
     expect(result.flaggedAsHot).toBe(true)
@@ -80,44 +100,47 @@ describe('resolveThreadLabelAfterInbound', () => {
       }).threadLabel,
     ).toBe('Not interested')
   })
-
-  it('protects Demo Booked and Reply scheduled', () => {
-    expect(
-      resolveThreadLabelAfterInbound({
-        previousLabel: 'Demo Booked',
-        fallbackLabel: 'Needs reply',
-        replyText: 'Not interested',
-      }).threadLabel,
-    ).toBe('Demo Booked')
-  })
-
-  it('falls back to tab label when neutral', () => {
-    expect(
-      resolveThreadLabelAfterInbound({
-        previousLabel: 'Sent',
-        fallbackLabel: 'Needs reply',
-        replyText: 'Ok thanks',
-      }).threadLabel,
-    ).toBe('Needs reply')
-  })
 })
 
 describe('resolveThreadLabelAfterOutbound', () => {
-  it('keeps Hot / OOO / Not interested after we reply', () => {
+  it('keeps semantic labels sticky after we send', () => {
     expect(
-      resolveThreadLabelAfterOutbound({ previousLabel: 'Hot', fallbackLabel: 'Got reply' }),
+      resolveThreadLabelAfterOutbound({
+        previousLabel: 'Hot',
+        fallbackLabel: 'Got reply',
+      }),
     ).toBe('Hot')
     expect(
       resolveThreadLabelAfterOutbound({
-        previousLabel: 'Out of office',
-        fallbackLabel: 'Got reply',
+        previousLabel: 'Interested',
+        fallbackLabel: 'Sent',
       }),
-    ).toBe('Out of office')
+    ).toBe('Interested')
+  })
+})
+
+describe('displayThreadLabel', () => {
+  it('prefers semantic label over pipeline lane', () => {
+    expect(
+      displayThreadLabel({
+        threadLabel: 'Hot',
+        inboxStatus: 'needs-reply',
+      }),
+    ).toBe('Hot')
   })
 
-  it('updates Sent → Got reply when no sticky label', () => {
+  it('falls back to inboxStatus-derived lane when no semantic label', () => {
     expect(
-      resolveThreadLabelAfterOutbound({ previousLabel: 'Sent', fallbackLabel: 'Got reply' }),
+      displayThreadLabel({
+        threadLabel: 'Needs reply',
+        inboxStatus: 'got-reply',
+      }),
     ).toBe('Got reply')
+    expect(
+      displayThreadLabel({
+        threadLabel: 'Sent',
+        inboxStatus: 'needs-reply',
+      }),
+    ).toBe('Needs reply')
   })
 })

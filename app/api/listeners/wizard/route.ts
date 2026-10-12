@@ -73,6 +73,9 @@ export async function PUT(request: Request): Promise<Response> {
       ...(parsed.data.connectionId ? { connectionId: parsed.data.connectionId } : {}),
       ...(parsed.data.groupId ? { groupId: parsed.data.groupId } : {}),
       ...(parsed.data.groupName ? { groupName: parsed.data.groupName } : {}),
+      ...(parsed.data.groupAvatarUrl
+        ? { groupAvatarUrl: parsed.data.groupAvatarUrl }
+        : {}),
       ...(parsed.data.targetingScopeId ? { targetingScopeId: parsed.data.targetingScopeId } : {}),
       updatedAt: nowIso(),
     })

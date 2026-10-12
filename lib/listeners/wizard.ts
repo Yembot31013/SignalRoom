@@ -7,6 +7,7 @@ export const wizardDraftSaveSchema = z.object({
   connectionId: z.string().min(1).optional(),
   groupId: z.string().min(1).optional(),
   groupName: z.string().min(1).optional(),
+  groupAvatarUrl: z.string().url().optional(),
   targetingScopeId: z.string().min(1).optional(),
   inheritProjectTargeting: z.boolean().default(true),
   purposePrompt: z.string().default(''),

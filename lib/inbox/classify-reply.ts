@@ -1,10 +1,17 @@
+import { isSemanticThreadLabel } from '@/lib/inbox/thread-labels'
 import type { ThreadLabel } from '@/lib/schemas'
 
-export type ReplyClass = 'hot' | 'not_interested' | 'out_of_office' | 'email_changed' | 'neutral'
+export type ReplyClass =
+  | 'hot'
+  | 'interested'
+  | 'not_interested'
+  | 'out_of_office'
+  | 'wrong_number'
+  | 'neutral'
 
 /**
- * Classify an inbound lead reply into ops labels:
- * Hot (interest), Not interested, Out of office, email-changed, or neutral.
+ * Classify an inbound lead reply into ops labels.
+ * Fixed catalog only — AI/webhook reuse these, never invent free-form statuses.
  */
 export function classifyLeadReply(text: string): ReplyClass {
   const raw = text.replace(/\s+/g, ' ').trim()
@@ -26,10 +33,11 @@ export function classifyLeadReply(text: string): ReplyClass {
     /\bno longer (with|affiliated|works?)\b/.test(lower) ||
     /\bemail changed\b/.test(lower) ||
     /\bplease (address|refer|contact).{0,40}(instead|going forward|@)\b/.test(lower) ||
-    /\bwrong (person|email|address)\b/.test(lower) ||
-    /\bnot the right (person|contact)\b/.test(lower)
+    /\bwrong (person|email|address|number)\b/.test(lower) ||
+    /\bnot the right (person|contact|number)\b/.test(lower) ||
+    /\bwrong (phone|line)\b/.test(lower)
   ) {
-    return 'email_changed'
+    return 'wrong_number'
   }
 
   // Explicit declines before interest (so "not interested" is not Hot).
@@ -46,7 +54,7 @@ export function classifyLeadReply(text: string): ReplyClass {
     return 'not_interested'
   }
 
-  // Interest before bare "no…" so "No, but share pricing" stays Hot.
+  // Strong interest → Hot.
   if (
     /\binterested\b/.test(lower) ||
     /\bsounds interesting\b/.test(lower) ||
@@ -64,9 +72,23 @@ export function classifyLeadReply(text: string): ReplyClass {
     /\bhave an opening\b/.test(lower) ||
     /\bwould like to (see|know|hear)\b/.test(lower) ||
     /\bkindly share\b/.test(lower) ||
-    /\btell me (more|in detail)\b/.test(lower)
+    /\btell me (more|in detail)\b/.test(lower) ||
+    /\bdispatch tool\b/.test(lower)
   ) {
     return 'hot'
+  }
+
+  // Softer affirmatives / category fit → Interested (still under needs-reply lane).
+  if (
+    /\bwe'?re into\b/.test(lower) ||
+    /\bi'?m into\b/.test(lower) ||
+    /\byes[,.]?\s+(we'?re|i'?m|i am|we are)\b/.test(lower) ||
+    /\byes[,.]?\s+we\b/.test(lower) ||
+    /\bsounds good\b/.test(lower) ||
+    /\bthat works\b/.test(lower) ||
+    /\bgo ahead\b/.test(lower)
+  ) {
+    return 'interested'
   }
 
   if (/^(no|nope|nah)([,.!\s]|$)/i.test(raw)) {
@@ -76,34 +98,36 @@ export function classifyLeadReply(text: string): ReplyClass {
   return 'neutral'
 }
 
-/**
- * Map a reply class onto durable thread labels.
- * email_changed has no schema label — leave unlabeled so the tab fallback (Needs reply) applies.
- */
+/** Map a reply class onto durable semantic labels (never pipeline Needs reply / Sent). */
 export function labelForReplyClass(kind: ReplyClass): {
   threadLabel?: ThreadLabel
   flaggedAsHot?: boolean
 } {
   if (kind === 'hot') return { threadLabel: 'Hot', flaggedAsHot: true }
+  if (kind === 'interested') return { threadLabel: 'Interested', flaggedAsHot: false }
   if (kind === 'not_interested') return { threadLabel: 'Not interested', flaggedAsHot: false }
   if (kind === 'out_of_office') return { threadLabel: 'Out of office', flaggedAsHot: false }
+  if (kind === 'wrong_number') return { threadLabel: 'Wrong number', flaggedAsHot: false }
   return {}
 }
 
 const PROTECTED_LABELS = new Set<ThreadLabel>(['Demo Booked', 'Reply scheduled'])
 
-/** Labels that should stick across our outbound sends (Hot / OOO / Not interested). */
+/** Semantic labels that stick across outbound / neutral follow-ups. */
 const STICKY_LABELS = new Set<ThreadLabel>([
   'Demo Booked',
   'Reply scheduled',
   'Hot',
+  'Interested',
   'Out of office',
   'Not interested',
+  'Wrong number',
 ])
 
 /**
- * After an inbound lead message: keep Demo Booked / scheduled, otherwise apply reply class,
- * else fall back to the tab-derived label (Needs reply / Got reply / Sent).
+ * After an inbound lead message: keep Demo Booked / scheduled, else apply reply class.
+ * Neutral replies keep an existing semantic label (Explee: still Hot under Needs reply).
+ * Pipeline lane (needs-reply / got-reply / sent) lives on inboxStatus — not threadLabel.
  */
 export function resolveThreadLabelAfterInbound(input: {
   previousLabel: ThreadLabel
@@ -121,14 +145,23 @@ export function resolveThreadLabelAfterInbound(input: {
       ...(mapped.flaggedAsHot !== undefined ? { flaggedAsHot: mapped.flaggedAsHot } : {}),
     }
   }
-  return { threadLabel: input.fallbackLabel }
+  if (isSemanticThreadLabel(input.previousLabel) || STICKY_LABELS.has(input.previousLabel)) {
+    return {
+      threadLabel: input.previousLabel,
+      ...(input.previousLabel === 'Hot' ? { flaggedAsHot: true } : { flaggedAsHot: false }),
+    }
+  }
+  // No semantic label yet — keep previous (often a legacy pipeline label); UI derives lane from inboxStatus.
+  return { threadLabel: input.previousLabel || input.fallbackLabel }
 }
 
-/** After our outbound message: keep sticky semantic labels; otherwise use tab fallback. */
+/** After our outbound message: keep sticky semantic labels; otherwise keep previous. */
 export function resolveThreadLabelAfterOutbound(input: {
   previousLabel: ThreadLabel
   fallbackLabel: ThreadLabel
 }): ThreadLabel {
-  if (STICKY_LABELS.has(input.previousLabel)) return input.previousLabel
-  return input.fallbackLabel
+  if (STICKY_LABELS.has(input.previousLabel) || isSemanticThreadLabel(input.previousLabel)) {
+    return input.previousLabel
+  }
+  return input.previousLabel || input.fallbackLabel
 }

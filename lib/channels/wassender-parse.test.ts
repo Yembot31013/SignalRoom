@@ -84,7 +84,50 @@ describe('wassender webhook parse', () => {
         event: 'message-receipt.update',
         data: { id: 'out.1', status: 'read' },
       }),
-    ).toEqual({ kind: 'receipt', externalId: 'out.1', status: 'read' })
+    ).toMatchObject({ kind: 'receipt', externalId: 'out.1', status: 'read' })
+  })
+
+  it('maps messages.update status numbers (2/3/4) and prefers WA key.id over msgId', () => {
+    const delivered = parseWassenderWebhook({
+      event: 'messages.update',
+      data: {
+        remoteJid: '2348109200959@s.whatsapp.net',
+        id: '3EB0A9F21CB4AA629381CA',
+        msgId: 87626797,
+        key: { id: '3EB0A9F21CB4AA629381CA', fromMe: true, remoteJid: '2348109200959@s.whatsapp.net' },
+        status: 3,
+      },
+    })
+    expect(delivered).toMatchObject({
+      kind: 'receipt',
+      externalId: '3EB0A9F21CB4AA629381CA',
+      status: 'delivered',
+    })
+    if (delivered?.kind === 'receipt') {
+      expect(delivered.alternateIds).toContain('87626797')
+    }
+
+    expect(
+      parseWassenderWebhook({
+        event: 'messages.update',
+        data: {
+          id: '3EB0A9F21CB4AA629381CA',
+          msgId: 87626797,
+          key: { id: '3EB0A9F21CB4AA629381CA', fromMe: true },
+          status: 2,
+        },
+      }),
+    ).toMatchObject({ kind: 'receipt', status: 'sent' })
+
+    expect(
+      parseWassenderWebhook({
+        event: 'messages.update',
+        data: {
+          key: { id: '3EB0A9F21CB4AA629381CA', fromMe: true },
+          status: 4,
+        },
+      }),
+    ).toMatchObject({ kind: 'receipt', status: 'read' })
   })
 
   it('ignores status-only events', () => {
@@ -122,6 +165,79 @@ describe('wassender webhook parse', () => {
     expect(diagnoseWassenderIgnore({ event: 'session.status', data: {} })).toBe(
       'unhandled_event:session.status',
     )
+  })
+
+  /** Real Wasender shape that previously logged empty_text (Gidiswift Logistics reply). */
+  const nestedPersonalReply = {
+    sessionId: 'session-1',
+    data: {
+      messages: {
+        key: {
+          id: 'A5297E105CA7C7B1FBCF97B360E86616',
+          fromMe: false,
+          remoteJid: '84212128432185@lid',
+          senderPn: '2348109200959@s.whatsapp.net',
+          cleanedSenderPn: '2348109200959',
+          senderLid: '84212128432185@lid',
+          addressingMode: 'lid',
+        },
+        messageTimestamp: 1791794163,
+        pushName: 'Gidiswift Logistics',
+        broadcast: false,
+        message: {
+          conversation: "Yes, we're into logistics",
+        },
+        verifiedBizName: 'Gidiswift Logistics',
+        messageBody: "Yes, we're into logistics",
+        remoteJid: '84212128432185@lid',
+        id: 'A5297E105CA7C7B1FBCF97B360E86616',
+      },
+    },
+    timestamp: 1791794163597,
+  }
+
+  it.each(['messages-personal.received', 'messages.received', 'messages.upsert'] as const)(
+    'unwraps nested data.messages for %s (phone over LID)',
+    (event) => {
+      const parsed = parseWassenderWebhook({ ...nestedPersonalReply, event })
+      expect(parsed?.kind).toBe('inbound')
+      if (parsed?.kind !== 'inbound') return
+      expect(parsed.message.externalId).toBe('A5297E105CA7C7B1FBCF97B360E86616')
+      expect(parsed.message.senderId).toBe('2348109200959')
+      expect(parsed.message.senderName).toBe('Gidiswift Logistics')
+      expect(parsed.message.text).toBe("Yes, we're into logistics")
+      expect(parsed.message.isDirect).toBe(true)
+      expect(parsed.message.senderAliases).toContain('84212128432185')
+      expect(diagnoseWassenderIgnore({ ...nestedPersonalReply, event })).toBe('unparsed')
+    },
+  )
+
+  it('unwraps nested data.messages for group traffic', () => {
+    const parsed = parseWassenderWebhook({
+      event: 'messages.upsert',
+      data: {
+        messages: {
+          key: {
+            id: 'GRP1',
+            fromMe: false,
+            remoteJid: '120363999@g.us',
+            participant: '2348011112222@s.whatsapp.net',
+          },
+          messageTimestamp: 1710000000,
+          pushName: 'Kemi',
+          message: { conversation: 'Need a TMS for Lagos fleet' },
+          messageBody: 'Need a TMS for Lagos fleet',
+          remoteJid: '120363999@g.us',
+          id: 'GRP1',
+        },
+      },
+    })
+    expect(parsed?.kind).toBe('inbound')
+    if (parsed?.kind !== 'inbound') return
+    expect(parsed.message.isDirect).toBe(false)
+    expect(parsed.message.groupId).toBe('120363999@g.us')
+    expect(parsed.message.senderId).toBe('2348011112222')
+    expect(parsed.message.text).toContain('TMS')
   })
 
   it('compares webhook secrets in constant time', () => {

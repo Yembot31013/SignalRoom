@@ -1,0 +1,179 @@
+import { generateText } from 'ai'
+import { hasAnyAiKey, pickConfiguredModelId, resolveLanguageModel } from '@/lib/ai/provider'
+import {
+  composeHeuristicOutreachDraft,
+  outreachVoiceInstructions,
+} from '@/lib/agent/outreach-voice'
+import { lintOutreachDraft } from '@/lib/agent/safety-lint'
+import { toChatPunctuation, usableSignalText } from '@/lib/agent/usable-signal-text'
+import { projectBrief } from '@/lib/docs/brief'
+import { fixedThreadLabelCatalog } from '@/lib/inbox/thread-labels'
+import { getKv } from '@/lib/kv'
+import { getLead, getListener, getTargetingScope, getWorkspace, saveLead } from '@/lib/repos'
+import type { Lead } from '@/lib/schemas'
+
+export type EnsureReplyDraftResult = {
+  draft: string
+  generated: boolean
+  blocked: boolean
+  reasons: string[]
+}
+
+/**
+ * Persist a reply draft when the operator opens a needs-reply thread.
+ * Reuses currentDraft / scheduled autoReply when already present so send later
+ * does not regenerate. Empty when the thread does not need a reply yet.
+ */
+export async function ensureLeadReplyDraft(leadId: string): Promise<EnsureReplyDraftResult> {
+  const lead = await getLead(leadId)
+  if (!lead) {
+    return { draft: '', generated: false, blocked: true, reasons: ['Lead not found'] }
+  }
+
+  const scheduled = lead.autoReply?.draft?.trim()
+  if (scheduled) {
+    return { draft: scheduled, generated: false, blocked: false, reasons: [] }
+  }
+
+  const existing = lead.currentDraft.trim()
+  if (existing) {
+    return { draft: existing, generated: false, blocked: false, reasons: [] }
+  }
+
+  if (lead.inboxStatus !== 'needs-reply') {
+    return { draft: '', generated: false, blocked: false, reasons: [] }
+  }
+
+  if (!leadHasInboundReply(lead)) {
+    return { draft: '', generated: false, blocked: false, reasons: [] }
+  }
+
+  const lockKey = `lead-draft-lock:${leadId}`
+  const locked = await getKv().set(lockKey, '1', { nx: true, ex: 90 })
+  if (!locked) {
+    const again = await getLead(leadId)
+    return {
+      draft: again?.currentDraft.trim() || '',
+      generated: false,
+      blocked: false,
+      reasons: [],
+    }
+  }
+
+  const draft = await composeReplyDraft(lead)
+  const lint = lintOutreachDraft(draft, 'direct')
+  if (!lint.ok || !draft.trim()) {
+    return {
+      draft: '',
+      generated: false,
+      blocked: true,
+      reasons: lint.ok ? ['Empty draft'] : lint.flags.map((flag) => flag.reason),
+    }
+  }
+
+  const fresh = (await getLead(leadId)) ?? lead
+  // Another request may have filled the draft while we generated.
+  if (fresh.currentDraft.trim() || fresh.autoReply?.draft?.trim()) {
+    return {
+      draft: fresh.autoReply?.draft?.trim() || fresh.currentDraft.trim(),
+      generated: false,
+      blocked: false,
+      reasons: [],
+    }
+  }
+
+  await saveLead({ ...fresh, currentDraft: draft })
+  return { draft, generated: true, blocked: false, reasons: [] }
+}
+
+function leadHasInboundReply(lead: Lead): boolean {
+  return lead.messages.some((item) => item.sender === 'lead' && !item.deletedAt)
+}
+
+async function composeReplyDraft(lead: Lead): Promise<string> {
+  const listener = await getListener(lead.listenerId)
+  const workspace = await getWorkspace(lead.workspaceId)
+  const targeting = listener?.targetingScopeId
+    ? await getTargetingScope(listener.targetingScopeId)
+    : null
+  const channel = lead.channel === 'telegram' ? 'telegram' : 'whatsapp'
+  const bookingLink =
+    targeting?.bookingLink?.trim() ||
+    workspace?.docs.commercial.calendarLink.value?.trim() ||
+    ''
+  const offerLine =
+    targeting?.offer?.trim() ||
+    workspace?.docs.positioning.oneLiner.value?.trim() ||
+    workspace?.docs.positioning.solution.value?.trim() ||
+    ''
+  const softAsset =
+    workspace?.docs.voice.doSay.find((line) =>
+      /checklist|one-pager|guide|template/i.test(line),
+    ) || 'a short one-pager'
+
+  const lastLeadText =
+    [...lead.messages]
+      .reverse()
+      .find((item) => item.sender === 'lead' && item.text.trim() && !item.deletedAt)?.text ||
+    lead.preview ||
+    lead.signalQuote ||
+    'your note'
+  const pain = usableSignalText(
+    lead.outreachDirection || lead.signalContext || lastLeadText,
+    lastLeadText,
+  )
+
+  let draft = composeHeuristicOutreachDraft({
+    memberName: lead.name,
+    pain,
+    signalQuote: lastLeadText,
+    company: lead.company || undefined,
+    role: lead.role || undefined,
+    stage: 'reply',
+    offerLine,
+    softAsset,
+    ...(bookingLink ? { bookingLink } : {}),
+  })
+
+  if (hasAnyAiKey() && pickConfiguredModelId() && workspace) {
+    try {
+      const modelId = pickConfiguredModelId()!
+      const { text } = await generateText({
+        model: resolveLanguageModel(modelId),
+        instructions: [
+          outreachVoiceInstructions(channel),
+          'Return ONLY the message body the operator would send 1:1. No quotes, no markdown fences, no commentary.',
+          'This is a REPLY after the lead showed interest. Answer briefly, share concrete ideas, soft CTA.',
+          `Thread labels are a fixed catalog — reuse only: ${fixedThreadLabelCatalog()}. Never invent a new status name.`,
+          `Current thread label: ${lead.threadLabel}. Inbox lane: ${lead.inboxStatus}.`,
+          bookingLink
+            ? `Booking link available (use only if natural): ${bookingLink}`
+            : 'Do not invent a calendar/booking link.',
+        ].join('\n'),
+        prompt: [
+          projectBrief(workspace.docs),
+          targeting?.customerProblem
+            ? `Listener problem focus: ${targeting.customerProblem}`
+            : '',
+          lead.outreachDirection ? `Outreach direction: ${lead.outreachDirection}` : '',
+          lead.strategyNotes ? `Strategy: ${lead.strategyNotes}` : '',
+          `Lead: ${lead.name}`,
+          lead.company ? `Company: ${lead.company}` : '',
+          lead.role ? `Role: ${lead.role}` : '',
+          `Their latest reply: ${lastLeadText}`,
+          `Angle / pain: ${pain}`,
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      })
+      const cleaned = toChatPunctuation(text.trim())
+      if (cleaned.length >= 12 && cleaned.length <= 900) {
+        draft = cleaned
+      }
+    } catch {
+      // keep heuristic
+    }
+  }
+
+  return draft
+}

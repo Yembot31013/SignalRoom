@@ -11,6 +11,7 @@ const patchSchema = z.object({
   threadLabel: threadLabelSchema.optional(),
   starred: z.boolean().optional(),
   flaggedAsHot: z.boolean().optional(),
+  currentDraft: z.string().max(2000).optional(),
   note: z
     .object({
       text: z.string().min(1).max(2000),
@@ -49,6 +50,9 @@ export async function PATCH(request: Request, { params }: Params): Promise<Respo
       ...(parsed.data.starred !== undefined ? { starred: parsed.data.starred } : {}),
       ...(parsed.data.flaggedAsHot !== undefined
         ? { flaggedAsHot: parsed.data.flaggedAsHot }
+        : {}),
+      ...(parsed.data.currentDraft !== undefined
+        ? { currentDraft: parsed.data.currentDraft }
         : {}),
       ...(note ? { notes: [...lead.notes, note].slice(-40) } : {}),
     })

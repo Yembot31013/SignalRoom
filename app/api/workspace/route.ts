@@ -1,7 +1,10 @@
 import { after } from 'next/server'
 import { z } from 'zod'
 import { requireUserId } from '@/lib/auth/session'
-import { enrichLeadsMissingAvatars } from '@/lib/channels/contact-profile'
+import {
+  enrichLeadsMissingAvatars,
+  enrichListenersMissingGroupAvatars,
+} from '@/lib/channels/contact-profile'
 import { AppError, errorResponse, ok } from '@/lib/errors'
 import { countInboxAttention, countQueuedOutbound } from '@/lib/inbox/nav-counts'
 import {
@@ -45,6 +48,7 @@ export async function GET(): Promise<Response> {
     ])
     after(() => {
       void enrichLeadsMissingAvatars(leads)
+      void enrichListenersMissingGroupAvatars(listeners)
     })
     return ok({
       workspace,

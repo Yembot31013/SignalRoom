@@ -31,13 +31,19 @@ export function ThreadBubble({
   if (message.sender === 'system' && !deleted) {
     const clickable = Boolean(message.relatedLeadId && onOpenRelatedLead)
     const chipClass = classNames(
-      'inline-flex max-w-[min(28rem,90%)] items-center gap-1.5 rounded-full bg-[#f0fadf] px-3 py-0.5 text-[10px] font-bold text-[#356e18] dark:bg-[#122818] dark:text-[#86efac]',
+      'inline-flex max-w-[min(28rem,90%)] items-center gap-1.5 rounded-full px-3 py-0.5 text-[10px] font-bold',
+      message.systemKind
+        ? 'bg-[#eef2ff] text-[#3730a3] dark:bg-[#1e1b4b] dark:text-[#c7d2fe]'
+        : 'bg-[#f0fadf] text-[#356e18] dark:bg-[#122818] dark:text-[#86efac]',
       clickable &&
-        'cursor-pointer transition-colors hover:bg-[#e4f5c8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356e18] dark:hover:bg-[#1a3820]',
+        'cursor-pointer transition-colors hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current',
     )
     const label = (
       <>
-        <Check size={11} /> {message.text} · {formatTime(message.time)}
+        <Check size={11} />
+        <span className="opacity-70">System</span>
+        <span aria-hidden>·</span>
+        {message.text} · {formatTime(message.time)}
       </>
     )
     return (

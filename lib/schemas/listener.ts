@@ -26,6 +26,9 @@ export const listenerSchema = z.object({
   status: listenerStatusSchema,
   groupId: z.string().min(1).optional(),
   groupName: z.string().min(1).optional(),
+  /** WhatsApp/Telegram group picture URL when resolved. */
+  groupAvatarUrl: z.string().optional(),
+  groupAvatarSyncedAt: isoDateSchema.optional(),
   memberCount: z.number().int().nonnegative().optional(),
   connectionId: z.string().min(1).optional(),
   targetingScopeId: z.string().min(1).optional(),
@@ -48,6 +51,7 @@ export const listenerWizardDraftSchema = z.object({
   connectionId: z.string().min(1).optional(),
   groupId: z.string().min(1).optional(),
   groupName: z.string().optional(),
+  groupAvatarUrl: z.string().optional(),
   targetingScopeId: z.string().min(1).optional(),
   inheritProjectTargeting: z.boolean().default(true),
   purposePrompt: z.string().default(''),

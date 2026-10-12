@@ -4,18 +4,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Calendar, ChevronDown, Clock, Flame, Tag } from 'lucide-react'
 import { classNames } from '@/components/signalroom/ui'
 import { readApiEnvelope } from '@/lib/http/envelope'
+import { SEMANTIC_LABELS } from '@/lib/inbox/thread-labels'
 import type { ThreadLabel } from '@/lib/schemas'
 
-const LABELS: ThreadLabel[] = [
-  'Hot',
-  'Reply scheduled',
-  'Demo Booked',
-  'Needs reply',
-  'Got reply',
-  'Out of office',
-  'Not interested',
-  'Sent',
-]
+/** Operator-facing labels only — pipeline Needs reply / Got reply / Sent come from inboxStatus. */
+const LABELS: ThreadLabel[] = [...SEMANTIC_LABELS]
 
 export function ThreadLabelPill({ label }: { label?: string | null }) {
   if (!label) return null
@@ -23,6 +16,13 @@ export function ThreadLabelPill({ label }: { label?: string | null }) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-[#ffe8d9] px-2 py-0.5 text-[9px] font-black text-[#c2410c] dark:bg-[#331c10] dark:text-[#fb923c]">
         <Flame size={10} /> Hot
+      </span>
+    )
+  }
+  if (label === 'Interested') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#fff4c9] px-2 py-0.5 text-[9px] font-black text-[#92400e] dark:bg-[#332608] dark:text-[#fcd34d]">
+        <Flame size={10} /> Interested
       </span>
     )
   }
@@ -37,6 +37,13 @@ export function ThreadLabelPill({ label }: { label?: string | null }) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-[#e8f8e8] px-2 py-0.5 text-[9px] font-black text-[#2e7d32] dark:bg-[#122e18] dark:text-[#4ade80]">
         <Calendar size={10} /> Demo Booked
+      </span>
+    )
+  }
+  if (label === 'Wrong number') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#fee2e2] px-2 py-0.5 text-[9px] font-black text-[#b91c1c] dark:bg-[#3f1515] dark:text-[#fca5a5]">
+        <Tag size={10} /> Wrong number
       </span>
     )
   }
@@ -76,7 +83,10 @@ export function ThreadLabelMenu({
       const response = await fetch(`/api/leads/${leadId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ threadLabel: label, ...(label === 'Hot' ? { flaggedAsHot: true } : {}) }),
+        body: JSON.stringify({
+          threadLabel: label,
+          flaggedAsHot: label === 'Hot',
+        }),
       })
       const envelope = readApiEnvelope(await response.json())
       if (!response.ok || !envelope?.success) {
@@ -97,7 +107,7 @@ export function ThreadLabelMenu({
         onClick={() => setOpen((current) => !current)}
         className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-white px-3 py-1.5 text-[11px] font-bold dark:border-[#2a2a30] dark:bg-[#161619]"
       >
-        <ThreadLabelPill label={value || 'Sent'} />
+        <ThreadLabelPill label={value || 'Needs reply'} />
         <ChevronDown size={12} className="text-[var(--muted)]" />
       </button>
       {open ? (

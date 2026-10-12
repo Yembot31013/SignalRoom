@@ -65,6 +65,7 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
     ensureChannelAdapters()
     const adapter = getChannelAdapter(row.channel)
     let externalId = createId('dm')
+    let sendAlternateIds: string[] | undefined
     try {
       const result = await adapter.sendDirectMessage({
         workspaceId: row.workspaceId,
@@ -72,6 +73,7 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
         text: row.body,
       })
       externalId = result.externalId || externalId
+      sendAlternateIds = result.alternateIds
     } catch (error) {
       // Never mark inbox "Sent" when the channel did not accept the DM.
       throw error instanceof AppError
@@ -92,6 +94,7 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
         text: row.body,
         sentAt,
         status: 'sent',
+        ...(sendAlternateIds?.length ? { alternateIds: sendAlternateIds } : {}),
       })
       const lead = await getLead(row.leadId)
       if (lead) {

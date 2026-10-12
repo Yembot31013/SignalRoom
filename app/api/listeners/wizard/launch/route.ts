@@ -3,7 +3,11 @@ import { requireUserId } from '@/lib/auth/session'
 import { buildListenerKickoffMessage } from '@/lib/agent/kickoff'
 import { ensureListenerKickoffReply } from '@/lib/agent/run-kickoff'
 import { ensureChannelAdapters, getChannelAdapter } from '@/lib/channels'
-import { PROFILE_PAGE_SIZE, enrichListenerMemberProfiles } from '@/lib/channels/contact-profile'
+import {
+  PROFILE_PAGE_SIZE,
+  enrichListenerMemberProfiles,
+  enrichListenersMissingGroupAvatars,
+} from '@/lib/channels/contact-profile'
 import { errorResponse, ok } from '@/lib/errors'
 import { createId } from '@/lib/ids'
 import { jidToHandle } from '@/lib/channels/wassender-parse'
@@ -45,6 +49,7 @@ export async function POST(): Promise<Response> {
       connectionId: draft.connectionId,
       groupId: draft.groupId,
       groupName: draft.groupName,
+      groupAvatarUrl: draft.groupAvatarUrl,
       targetingScopeId: draft.targetingScopeId,
       inheritProjectTargeting: draft.inheritProjectTargeting ?? true,
       purposePrompt: draft.purposePrompt ?? '',
@@ -103,6 +108,12 @@ export async function POST(): Promise<Response> {
       status: 'active',
       groupId: parsed.data.groupId,
       groupName: parsed.data.groupName,
+      ...(parsed.data.groupAvatarUrl
+        ? {
+            groupAvatarUrl: parsed.data.groupAvatarUrl,
+            groupAvatarSyncedAt: nowIso(),
+          }
+        : {}),
       connectionId: parsed.data.connectionId,
       targetingScopeId,
       purposePrompt: parsed.data.purposePrompt || undefined,
@@ -191,6 +202,7 @@ export async function POST(): Promise<Response> {
           participantLimit: 80,
         }).catch(() => undefined)
       }
+      await enrichListenersMissingGroupAvatars([listener]).catch(() => undefined)
       const roster = await listMembers(listener.id)
       await enrichListenerMemberProfiles(listener.id, roster, {
         limit: PROFILE_PAGE_SIZE,

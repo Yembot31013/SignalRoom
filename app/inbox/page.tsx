@@ -27,8 +27,10 @@ import { ThreadBubble } from '@/components/inbox/thread-bubble'
 import { ThreadLabelMenu, ThreadLabelPill } from '@/components/inbox/thread-label-menu'
 import { SendEtaChip } from '@/components/schedule/send-eta-chip'
 import { EmptyState } from '@/components/ui/empty-state'
+import { ProfileAvatar } from '@/components/ui/profile-avatar'
 import { readApiEnvelope } from '@/lib/http/envelope'
 import { dash, initials, shortDate, timeAgo, toneFromId } from '@/lib/inbox/display'
+import { displayThreadLabel } from '@/lib/inbox/thread-labels'
 import { formatSendEta } from '@/lib/schedule/format-send-eta'
 import type { ThreadLabel } from '@/lib/schemas'
 
@@ -56,6 +58,7 @@ type LeadRow = {
   timestamp?: string
   currentDraft?: string
   threadLabel?: string
+  listenerId?: string
   listenerName?: string
   source?: string
   starred?: boolean
@@ -70,10 +73,17 @@ type LeadRow = {
     time: string
     status?: string
     deletedAt?: string
+    systemKind?: string
   }>
 }
 
-type ListenerRow = { id: string; name: string; slug?: string }
+type ListenerRow = {
+  id: string
+  name: string
+  slug?: string
+  groupName?: string
+  groupAvatarUrl?: string
+}
 
 type InboxPayload = {
   leads: LeadRow[]
@@ -82,15 +92,14 @@ type InboxPayload = {
 }
 
 const STATUS_FILTERS: Array<{ id: 'all' | ThreadLabel; label: string }> = [
-  { id: 'all', label: 'All Statuses' },
+  { id: 'all', label: 'All labels' },
   { id: 'Hot', label: '🔥 Hot' },
+  { id: 'Interested', label: '✨ Interested' },
   { id: 'Reply scheduled', label: '⚡ Reply scheduled' },
   { id: 'Demo Booked', label: '📅 Demo Booked' },
-  { id: 'Needs reply', label: '💬 Needs reply' },
-  { id: 'Got reply', label: '📥 Got reply' },
   { id: 'Out of office', label: '🌴 Out of office' },
   { id: 'Not interested', label: '🚫 Not interested' },
-  { id: 'Sent', label: 'Sent' },
+  { id: 'Wrong number', label: '📵 Wrong number' },
 ]
 
 function useNowTick(intervalMs = 30_000): Date {
@@ -131,7 +140,9 @@ function InboxContent() {
   const { data, isLoading, mutate } = useSWR('/api/workspace', fetchInbox, {
     refreshInterval: (latest) => {
       const rows = latest?.leads ?? []
+      const listenerRows = latest?.listeners ?? []
       if (rows.some((lead) => !lead.avatarUrl && !lead.profileSyncedAt)) return 15_000
+      if (listenerRows.some((listener) => !listener.groupAvatarUrl)) return 15_000
       if (
         rows.some((lead) => {
           const at = lead.autoReply?.scheduledAt
@@ -151,6 +162,11 @@ function InboxContent() {
 
   const leadsList = data?.leads ?? []
   const listeners = data?.listeners ?? []
+  const listenersById = useMemo(() => {
+    const map = new Map<string, ListenerRow>()
+    for (const listener of listeners) map.set(listener.id, listener)
+    return map
+  }, [listeners])
   const now = useNowTick()
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -163,6 +179,7 @@ function InboxContent() {
   const [composerTab, setComposerTab] = useState<'reply' | 'note'>('reply')
   const [draft, setDraft] = useState('')
   const [composerEditing, setComposerEditing] = useState(false)
+  const [draftGenerating, setDraftGenerating] = useState(false)
   const [noteText, setNoteText] = useState('')
   const [directionDraft, setDirectionDraft] = useState('')
   const [approveBusy, setApproveBusy] = useState(false)
@@ -203,7 +220,15 @@ function InboxContent() {
       if (sourceFilter !== 'all' && (lead.listenerName || lead.source || '') !== sourceFilter) {
         return false
       }
-      if (statusFilter !== 'all' && (lead.threadLabel ?? '') !== statusFilter) return false
+      if (
+        statusFilter !== 'all' &&
+        displayThreadLabel({
+          threadLabel: (lead.threadLabel ?? 'Needs reply') as ThreadLabel,
+          inboxStatus: lead.inboxStatus ?? 'needs-reply',
+        }) !== statusFilter
+      ) {
+        return false
+      }
       if (!q) return true
       const hay = [
         lead.name,
@@ -231,13 +256,84 @@ function InboxContent() {
   }, [filteredLeads, leadsList, selectedId])
 
   useEffect(() => {
-    if (selected) {
-      // Prefer scheduled follow-up/reply body when one is queued; else current draft.
-      setDraft(selected.autoReply?.draft || selected.currentDraft || '')
-      setDirectionDraft(selected.outreachDirection ?? '')
-      setApproveError(null)
-      setComposerTab('reply')
-      setComposerEditing(false)
+    if (!selected) return
+    // Prefer scheduled follow-up/reply body when one is queued; else current draft.
+    const existing = selected.autoReply?.draft || selected.currentDraft || ''
+    setDraft(existing)
+    setDirectionDraft(selected.outreachDirection ?? '')
+    setApproveError(null)
+    setComposerTab('reply')
+    setComposerEditing(false)
+    setDraftGenerating(false)
+
+    const needsOpenDraft =
+      (selected.inboxStatus ?? 'needs-reply') === 'needs-reply' &&
+      (selected.leadApproval ?? 'pending') === 'approved' &&
+      !existing.trim() &&
+      (selected.messages ?? []).some((message) => message.sender === 'lead')
+
+    if (!needsOpenDraft) return
+
+    const leadId = selected.id
+    let cancelled = false
+    let pollTimer: number | undefined
+    setDraftGenerating(true)
+
+    // keepalive + server `after()` so leaving the thread / closing the tab still finishes.
+    void fetch(`/api/leads/${leadId}/draft`, { method: 'POST', keepalive: true })
+      .then(async (response) => {
+        const envelope = readApiEnvelope(await response.json())
+        const payload =
+          envelope?.data && typeof envelope.data === 'object'
+            ? (envelope.data as { draft?: string; generating?: boolean })
+            : null
+        const nextDraft = typeof payload?.draft === 'string' ? payload.draft : ''
+        if (nextDraft.trim()) {
+          if (!cancelled) {
+            setDraft(nextDraft)
+            setDraftGenerating(false)
+          }
+          await mutate()
+          return
+        }
+        if (!payload?.generating) {
+          if (!cancelled) setDraftGenerating(false)
+          return
+        }
+        // Poll until the background generation lands on currentDraft.
+        let attempts = 0
+        const poll = async () => {
+          if (cancelled) return
+          attempts += 1
+          const refreshed = await mutate()
+          const row = refreshed?.leads.find((lead) => lead.id === leadId)
+          const ready = row?.autoReply?.draft || row?.currentDraft || ''
+          if (ready.trim()) {
+            if (!cancelled) {
+              setDraft(ready)
+              setDraftGenerating(false)
+            }
+            return
+          }
+          if (attempts >= 30) {
+            if (!cancelled) setDraftGenerating(false)
+            return
+          }
+          pollTimer = window.setTimeout(() => {
+            void poll()
+          }, 2000)
+        }
+        pollTimer = window.setTimeout(() => {
+          void poll()
+        }, 1500)
+      })
+      .catch(() => {
+        if (!cancelled) setDraftGenerating(false)
+      })
+
+    return () => {
+      cancelled = true
+      if (pollTimer) window.clearTimeout(pollTimer)
     }
   }, [selected?.id])
 
@@ -362,7 +458,17 @@ function InboxContent() {
       ? selected.autoReply.scheduledAt
       : undefined
   const selectedEta = selectedScheduledAt ? formatSendEta(selectedScheduledAt, now) : null
-  const composerLocked = Boolean(hasQueuedAutoReply && !composerEditing && !pendingApproval)
+  const needsReplyDraft =
+    !pendingApproval &&
+    (selected?.inboxStatus ?? 'needs-reply') === 'needs-reply' &&
+    Boolean(draft.trim() || draftGenerating)
+  const composerLocked = Boolean(
+    draftGenerating ||
+      ((hasQueuedAutoReply || needsReplyDraft) && !composerEditing && !pendingApproval),
+  )
+  const selectedGroupAvatar = selected?.listenerId
+    ? listenersById.get(selected.listenerId)?.groupAvatarUrl
+    : undefined
 
   return (
     <div className="relative flex h-full w-full min-h-0 min-w-0 flex-1 overflow-hidden bg-[#fffdf8] text-[var(--ink)] dark:bg-[#0c0c0e] dark:text-[#f4f4f6]">
@@ -653,7 +759,12 @@ function InboxContent() {
                   </p>
                   <div className="mt-2.5 flex items-center justify-between gap-1.5 pt-0.5">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <ThreadLabelPill label={lead.threadLabel} />
+                      <ThreadLabelPill
+                        label={displayThreadLabel({
+                          threadLabel: (lead.threadLabel ?? 'Needs reply') as ThreadLabel,
+                          inboxStatus: lead.inboxStatus ?? 'needs-reply',
+                        })}
+                      />
                       <span className="truncate rounded-full bg-[#f4eee3] px-2 py-0.5 text-[9px] font-bold text-[var(--muted)] dark:bg-[#242429] dark:text-zinc-300">
                         {dash(lead.listenerName || lead.source)}
                       </span>
@@ -698,14 +809,18 @@ function InboxContent() {
               <div className="flex items-center justify-between gap-4">
                 <div className="flex min-w-0 items-center gap-3">
                   <div className="flex shrink-0 items-center -space-x-1.5">
-                    <div className="flex size-8 items-center justify-center rounded-xl bg-[var(--ink)] text-[10px] font-black text-white ring-2 ring-white dark:ring-[#222226]">
-                      You
-                    </div>
-                    <div
-                      className={`flex size-8 items-center justify-center rounded-xl text-[10px] font-black text-[var(--ink)] shadow-2xs ring-2 ring-white dark:ring-[#222226] ${toneFromId(selected.id)}`}
-                    >
-                      {initials(selected.name)}
-                    </div>
+                    <ProfileAvatar
+                      name={selected.listenerName || selected.source || 'Group'}
+                      avatarUrl={selectedGroupAvatar}
+                      size="sm"
+                      className="!size-8 !rounded-xl ring-2 ring-white dark:ring-[#222226]"
+                    />
+                    <ProfileAvatar
+                      name={selected.name}
+                      avatarUrl={selected.avatarUrl}
+                      size="sm"
+                      className="!size-8 !rounded-xl ring-2 ring-white dark:ring-[#222226]"
+                    />
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -737,7 +852,10 @@ function InboxContent() {
                 <div className="flex shrink-0 items-center gap-2">
                   <ThreadLabelMenu
                     leadId={selected.id}
-                    value={selected.threadLabel}
+                    value={displayThreadLabel({
+                      threadLabel: (selected.threadLabel ?? 'Needs reply') as ThreadLabel,
+                      inboxStatus: selected.inboxStatus ?? 'needs-reply',
+                    })}
                     onChanged={() => void mutate()}
                   />
                   {(selected.phone || selected.handle) ? (
@@ -825,11 +943,13 @@ function InboxContent() {
 
             <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-6 py-4">
               <div className="mx-auto max-w-[840px] space-y-3.5">
-                {selected.threadLabel === 'Hot' ? (
+                {selected.threadLabel === 'Hot' || selected.threadLabel === 'Interested' ? (
                   <div className="flex items-center gap-2 rounded-xl border border-[#f5dda6] bg-[#fff9ea] px-4 py-2.5 text-xs dark:border-[#523315] dark:bg-[#26180a]">
                     <Flame size={14} className="text-[#c2410c] dark:text-[#fb923c]" />
                     <span className="font-bold text-[#6e4600] dark:text-[#fed7aa]">
-                      Hot: they showed interest
+                      {selected.threadLabel === 'Hot'
+                        ? 'Hot: they showed interest'
+                        : 'Interested: they engaged — draft a clear reply'}
                     </span>
                   </div>
                 ) : null}
@@ -931,9 +1051,11 @@ function InboxContent() {
                         rows={3}
                         readOnly={composerLocked}
                         placeholder={
-                          hasQueuedAutoReply
-                            ? 'Scheduled message…'
-                            : 'Draft a short reply…'
+                          draftGenerating
+                            ? 'Generating draft…'
+                            : hasQueuedAutoReply
+                              ? 'Scheduled message…'
+                              : 'Draft a short reply…'
                         }
                         className={classNames(
                           'w-full resize-none bg-transparent px-2 text-xs outline-none',
@@ -945,19 +1067,25 @@ function InboxContent() {
                           Sends {selectedEta.label}
                           {selectedEta.absolute ? ` · ${selectedEta.absolute}` : ''}
                         </p>
+                      ) : draftGenerating ? (
+                        <p className="mt-1 px-2 text-[10px] text-[var(--muted)]">
+                          Writing a reply from their latest message…
+                        </p>
                       ) : (
                         <p className="mt-1 px-2 text-[10px] text-[var(--muted)]">
                           First sends go through Approve &amp; schedule. Quiet follow-ups land in the
                           send window after a few quiet days.
                         </p>
                       )}
-                      {hasQueuedAutoReply && !pendingApproval ? (
+                      {(hasQueuedAutoReply || needsReplyDraft) && !pendingApproval ? (
                         <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border)] pt-2 dark:border-[#242429]">
                           {composerEditing ? (
                             <button
                               type="button"
                               onClick={() => {
-                                setDraft(selected.autoReply?.draft || draft)
+                                setDraft(
+                                  selected.autoReply?.draft || selected.currentDraft || draft,
+                                )
                                 setComposerEditing(false)
                               }}
                               className="rounded-full border border-[var(--border)] px-3 py-1.5 text-[11px] font-bold dark:border-[#333]"
@@ -967,8 +1095,28 @@ function InboxContent() {
                           ) : null}
                           <button
                             type="button"
-                            onClick={() => setComposerEditing((open) => !open)}
-                            className="rounded-full border border-[var(--border)] px-3 py-1.5 text-[11px] font-bold dark:border-[#333]"
+                            disabled={draftGenerating}
+                            onClick={() => {
+                              if (composerEditing) {
+                                void (async () => {
+                                  try {
+                                    await fetch(`/api/leads/${selected.id}`, {
+                                      method: 'PATCH',
+                                      headers: { 'Content-Type': 'application/json' },
+                                      body: JSON.stringify({ currentDraft: draft }),
+                                    })
+                                    await mutate()
+                                  } catch {
+                                    // keep local draft
+                                  } finally {
+                                    setComposerEditing(false)
+                                  }
+                                })()
+                                return
+                              }
+                              setComposerEditing(true)
+                            }}
+                            className="rounded-full border border-[var(--border)] px-3 py-1.5 text-[11px] font-bold disabled:opacity-40 dark:border-[#333]"
                           >
                             {composerEditing ? 'Done editing' : 'Edit'}
                           </button>

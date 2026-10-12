@@ -17,22 +17,25 @@ const RECEIPT_EVENTS = new Set(['message-receipt.update', 'messages.update'])
 export function parseWassenderWebhook(payload: unknown): ParsedWebhookEvent | null {
   if (!isRecord(payload)) return null
   const event = typeof payload.event === 'string' ? payload.event : ''
-  const data = isRecord(payload.data) ? payload.data : payload
-  const key = isRecord(data.key) ? data.key : {}
-  const externalId =
-    stringField(data, 'id', 'messageId') || stringField(key, 'id') || stringField(data, 'msgId')
+  const { data, key } = unwrapWassenderData(payload)
+  const ids = collectMessageIds(data, key)
+  const externalId = ids[0] ?? ''
 
   if (DELETE_EVENTS.has(event) || data.deleted === true) {
     if (!externalId) return null
     return { kind: 'deleted', externalId }
   }
-  if (SENT_EVENTS.has(event) || (data.fromMe === true && event === 'messages.update' && hasAck(data, key))) {
+  // message.sent = Wasender accepted an outbound. Never treat messages.update as "sent" —
+  // updates carry status 2/3/4 (server/delivered/read) and must stay receipts.
+  if (SENT_EVENTS.has(event)) {
     if (!externalId) return null
     return {
       kind: 'sent',
       externalId,
+      alternateIds: ids.slice(1),
       to: jidToHandle(
-        stringField(data, 'to', 'chatId', 'remoteJid') || stringField(key, 'remoteJid'),
+        stringField(data, 'cleanedSenderPn', 'senderPn', 'to', 'chatId', 'remoteJid') ||
+          stringField(key, 'remoteJid'),
       ),
       sentAt: timestampToIso(data.timestamp ?? data.messageTimestamp ?? payload.timestamp),
     }
@@ -40,7 +43,7 @@ export function parseWassenderWebhook(payload: unknown): ParsedWebhookEvent | nu
   if (RECEIPT_EVENTS.has(event)) {
     const status = receiptStatus(data, key)
     if (!externalId || !status) return null
-    return { kind: 'receipt', externalId, status }
+    return { kind: 'receipt', externalId, status, alternateIds: ids.slice(1) }
   }
   if (event && !INBOUND_EVENTS.has(event) && !event.startsWith('messages')) return null
 
@@ -60,10 +63,27 @@ function parseInbound(
   if (fromMe) return null
   const text = extractText(data, message)
   if (!text) return null
+  // Prefer real phone (cleanedSenderPn / senderPn) over privacy LID remoteJid.
   const senderId =
-    stringField(data, 'from', 'senderId', 'participant') ||
-    stringField(key, 'participant', 'remoteJid') ||
+    stringField(data, 'cleanedSenderPn', 'senderPn', 'from', 'senderId', 'participant') ||
+    stringField(key, 'cleanedSenderPn', 'senderPn', 'participant') ||
+    stringField(key, 'remoteJid') ||
+    remoteJid ||
     'unknown'
+  const primaryHandle = jidToHandle(senderId)
+  const aliasCandidates = [
+    stringField(data, 'senderLid', 'cleanedSenderLid'),
+    stringField(key, 'senderLid', 'cleanedSenderLid'),
+    remoteJid?.endsWith('@lid') ? remoteJid : '',
+    stringField(key, 'remoteJid').endsWith('@lid') ? stringField(key, 'remoteJid') : '',
+  ]
+  const senderAliases = [
+    ...new Set(
+      aliasCandidates
+        .map((value) => (value ? jidToHandle(value) : ''))
+        .filter((value) => value.length > 0 && value !== primaryHandle),
+    ),
+  ]
   const forcedGroup = event === 'messages-group.received'
   const forcedDirect = event === 'messages-personal.received'
   const isGroup =
@@ -73,19 +93,45 @@ function parseInbound(
   const groupId = isGroup ? remoteJid || senderId : senderId
   const externalId =
     stringField(data, 'id', 'messageId') || stringField(key, 'id') || `${groupId}:${text.slice(0, 24)}`
+  const displayName =
+    stringField(data, 'verifiedBizName', 'pushName', 'notifyName', 'senderName') || senderId
   return {
     externalId,
     groupId,
-    senderId: jidToHandle(senderId),
-    senderName: stringField(data, 'pushName', 'notifyName', 'senderName') || senderId,
+    senderId: primaryHandle,
+    senderName: displayName,
     text,
     sentAt: timestampToIso(data.timestamp ?? data.messageTimestamp ?? payload.timestamp),
     isDirect: !isGroup,
+    ...(senderAliases.length > 0 ? { senderAliases } : {}),
   }
 }
 
+/**
+ * Wasender nests Baileys payloads under `data.messages` (object or array).
+ * Flatten that layer so messageBody / key / message are readable.
+ */
+export function unwrapWassenderData(payload: Record<string, unknown>): {
+  data: Record<string, unknown>
+  key: Record<string, unknown>
+} {
+  const root = isRecord(payload.data) ? payload.data : payload
+  const nested = isRecord(root.messages)
+    ? root.messages
+    : Array.isArray(root.messages) && isRecord(root.messages[0])
+      ? root.messages[0]
+      : null
+  const data = nested ? { ...root, ...nested } : root
+  const key = isRecord(data.key) ? data.key : {}
+  return { data, key }
+}
+
 export function jidToHandle(value: string): string {
-  return value.replace(/@s\.whatsapp\.net$/i, '').replace(/@g\.us$/i, '').replace(/@lid$/i, '')
+  return value
+    .replace(/@s\.whatsapp\.net$/i, '')
+    .replace(/@g\.us$/i, '')
+    .replace(/@lid$/i, '')
+    .replace(/@c\.us$/i, '')
 }
 
 export function secretsMatch(left: string, right: string): boolean {
@@ -96,10 +142,29 @@ export function secretsMatch(left: string, right: string): boolean {
   return timingSafeEqual(a, b)
 }
 
-function hasAck(data: Record<string, unknown>, key: Record<string, unknown>): boolean {
-  return Boolean(receiptStatus(data, key) || data.fromMe === true || key.fromMe === true)
+/**
+ * Prefer WhatsApp key.id (hex) over Wasender numeric msgId — receipts use key.id.
+ * Returns de-duplicated candidates so we can dual-anchor and resolve either form.
+ */
+export function collectMessageIds(
+  data: Record<string, unknown>,
+  key: Record<string, unknown>,
+): string[] {
+  const waKey = stringField(key, 'id')
+  const topId = stringField(data, 'id', 'messageId')
+  const msgId = stringField(data, 'msgId')
+  const preferWa = (value: string) => value.length > 0 && !/^\d+$/.test(value)
+  const ordered = [
+    preferWa(waKey) ? waKey : '',
+    preferWa(topId) ? topId : '',
+    waKey,
+    topId,
+    msgId,
+  ]
+  return [...new Set(ordered.filter((value) => value.length > 0))]
 }
 
+/** Baileys / Wasender ack: 2=server, 3=delivered, 4=read (5=played → read). */
 function receiptStatus(
   data: Record<string, unknown>,
   key: Record<string, unknown>,
@@ -108,8 +173,15 @@ function receiptStatus(
   const normalized = raw.toLowerCase()
   if (normalized === '2' || normalized === 'server' || normalized === 'sent') return 'sent'
   if (normalized === '3' || normalized === 'delivery' || normalized === 'delivered') return 'delivered'
-  if (normalized === '4' || normalized === 'read' || normalized === 'played') return 'read'
-  if (normalized === 'error' || normalized === 'failed') return 'failed'
+  if (
+    normalized === '4' ||
+    normalized === '5' ||
+    normalized === 'read' ||
+    normalized === 'played'
+  ) {
+    return 'read'
+  }
+  if (normalized === 'error' || normalized === 'failed' || normalized === '0') return 'failed'
   return null
 }
 
@@ -146,8 +218,7 @@ function extractText(data: Record<string, unknown>, message: Record<string, unkn
 export function diagnoseWassenderIgnore(payload: unknown): string {
   if (!isRecord(payload)) return 'invalid_payload'
   const event = typeof payload.event === 'string' ? payload.event : ''
-  const data = isRecord(payload.data) ? payload.data : payload
-  const key = isRecord(data.key) ? data.key : {}
+  const { data, key } = unwrapWassenderData(payload)
 
   if (
     event &&

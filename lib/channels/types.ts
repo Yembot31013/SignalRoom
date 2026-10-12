@@ -21,13 +21,15 @@ export type ParsedInboundMessage = {
   text: string
   sentAt: string
   isDirect: boolean
+  /** Extra handles (e.g. WhatsApp LID) to index alongside the primary phone senderId. */
+  senderAliases?: string[]
 }
 
 export type ParsedWebhookEvent =
   | { kind: 'inbound'; message: ParsedInboundMessage }
-  | { kind: 'sent'; externalId: string; to: string; sentAt: string }
+  | { kind: 'sent'; externalId: string; to: string; sentAt: string; alternateIds?: string[] }
   | { kind: 'deleted'; externalId: string }
-  | { kind: 'receipt'; externalId: string; status: DeliveryStatus }
+  | { kind: 'receipt'; externalId: string; status: DeliveryStatus; alternateIds?: string[] }
 
 export type ChannelGroupInfo = {
   id: string
@@ -70,7 +72,7 @@ export interface ChannelAdapter {
     workspaceId: string
     to: string
     text: string
-  }): Promise<{ externalId: string; deferredUntil?: string }>
+  }): Promise<{ externalId: string; alternateIds?: string[]; deferredUntil?: string }>
   verifyWebhook(headers: Headers, rawBody: string): Promise<boolean>
   parseWebhook(payload: unknown): Promise<ParsedWebhookEvent | null>
 }

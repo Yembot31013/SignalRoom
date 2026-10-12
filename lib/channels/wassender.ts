@@ -151,6 +151,7 @@ export const wassenderAdapter: ChannelAdapter = {
       memberCount: group.memberCount ?? 0,
       isAdmin: false,
       channel: 'whatsapp' as const,
+      ...(group.avatarUrl ? { avatarUrl: group.avatarUrl } : {}),
     }))
   },
 
@@ -200,7 +201,10 @@ export const wassenderAdapter: ChannelAdapter = {
     const result = await sendWassenderTextMessage({ to: input.to, text: input.text })
     // Soft: pull outreach threads out of the phone’s main chat list when the API allows it.
     void tryArchiveWassenderChat(input.to).catch(() => undefined)
-    return { externalId: result.externalId }
+    return {
+      externalId: result.externalId,
+      ...(result.alternateIds?.length ? { alternateIds: result.alternateIds } : {}),
+    }
   },
 
   async verifyWebhook(headers) {

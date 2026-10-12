@@ -4,12 +4,14 @@ import { channelSchema, isoDateSchema } from './common'
 export const inboxFilterTabSchema = z.enum(['needs-reply', 'got-reply', 'sent'])
 export const threadLabelSchema = z.enum([
   'Hot',
+  'Interested',
   'Reply scheduled',
   'Needs reply',
   'Got reply',
   'Demo Booked',
   'Out of office',
   'Not interested',
+  'Wrong number',
   'Sent',
 ])
 
