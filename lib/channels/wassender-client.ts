@@ -373,17 +373,23 @@ export async function sendWassenderTextMessage(input: {
     body: JSON.stringify({ to, text: input.text }),
   })
   const data = unwrapData(body)
-  const key = isRecord(data) && isRecord(data.key) ? data.key : {}
+  const dataRecord = isRecord(data) ? data : null
+  const key = dataRecord && isRecord(dataRecord.key) ? dataRecord.key : null
   const waId =
-    (typeof key.id === 'string' && key.id.trim()) ||
-    (typeof data?.id === 'string' && data.id.trim() && !/^\d+$/.test(data.id) ? data.id.trim() : '')
+    (key && typeof key.id === 'string' && key.id.trim()) ||
+    (dataRecord &&
+    typeof dataRecord.id === 'string' &&
+    dataRecord.id.trim() &&
+    !/^\d+$/.test(dataRecord.id)
+      ? dataRecord.id.trim()
+      : '')
   const numericMsgId =
-    isRecord(data) && data.msgId !== undefined
-      ? String(data.msgId)
-      : isRecord(data) && typeof data.id === 'number'
-        ? String(data.id)
-        : isRecord(data) && typeof data.id === 'string' && /^\d+$/.test(data.id)
-          ? data.id
+    dataRecord && dataRecord.msgId !== undefined
+      ? String(dataRecord.msgId)
+      : dataRecord && typeof dataRecord.id === 'number'
+        ? String(dataRecord.id)
+        : dataRecord && typeof dataRecord.id === 'string' && /^\d+$/.test(dataRecord.id)
+          ? dataRecord.id
           : ''
   // Prefer WhatsApp key.id — messages.update receipts use that, not Wasender msgId.
   const externalId = waId || numericMsgId || createFallbackMsgId(to)
