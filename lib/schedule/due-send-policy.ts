@@ -5,9 +5,10 @@ export const STALE_SENDING_MS = 10 * 60_000
 
 /**
  * Workflow-owned `queued` rows past notBefore by this long are treated as orphans
- * (workflow start wrote a run id but never delivered).
+ * (workflow start wrote a run id but never delivered). Keep short so overdue
+ * first DMs are not stuck waiting on a sleeping/failed workflow.
  */
-export const WORKFLOW_ORPHAN_GRACE_MS = 20 * 60_000
+export const WORKFLOW_ORPHAN_GRACE_MS = 2 * 60_000
 
 export function sendUpdatedAtMs(row: Pick<ScheduledSend, 'updatedAt' | 'createdAt'>): number {
   const raw = row.updatedAt || row.createdAt

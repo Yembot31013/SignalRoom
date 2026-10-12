@@ -2,7 +2,7 @@
   "crons": [
     {
       "path": "/api/cron/sends",
-      "schedule": "*/15 * * * *"
+      "schedule": "*/2 * * * *"
     },
     {
       "path": "/api/cron/telegram-archive",
