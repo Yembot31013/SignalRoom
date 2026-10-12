@@ -37,6 +37,11 @@ import { createSearchMembersTool } from './tools/search-members'
 import { createSearchProjectDocsTool } from './tools/search-project-docs'
 import { createEnsureArchiveMemberTool } from './tools/ensure-archive-member'
 import { createSyncListenerArchiveTool } from './tools/sync-listener-archive'
+import {
+  createCancelHuntTool,
+  createGetHuntStatusTool,
+  createStartBackgroundHuntTool,
+} from './tools/background-hunt'
 
 export function createSdkTools(ctx: AgentToolContext) {
   const pulse = createListListenerPulseTool(ctx)
@@ -54,6 +59,9 @@ export function createSdkTools(ctx: AgentToolContext) {
   const memberHistory = createGetMemberHistoryTool(ctx)
   const evaluateMember = createEvaluateMemberTool(ctx)
   const evaluateMembers = createEvaluateMembersTool(ctx)
+  const startBackgroundHunt = createStartBackgroundHuntTool(ctx)
+  const getHuntStatus = createGetHuntStatusTool(ctx)
+  const cancelHunt = createCancelHuntTool(ctx)
   const addToMind = createAddToMindTool(ctx)
   const removeFromMind = createRemoveFromMindTool(ctx)
   const updateMemberMind = createUpdateMemberMindTool(ctx)
@@ -147,6 +155,21 @@ export function createSdkTools(ctx: AgentToolContext) {
       description: evaluateMembers.description,
       inputSchema: evaluateMembers.inputSchema,
       execute: evaluateMembers.execute,
+    }),
+    startBackgroundHunt: tool({
+      description: startBackgroundHunt.description,
+      inputSchema: startBackgroundHunt.inputSchema,
+      execute: startBackgroundHunt.execute,
+    }),
+    getHuntStatus: tool({
+      description: getHuntStatus.description,
+      inputSchema: getHuntStatus.inputSchema,
+      execute: getHuntStatus.execute,
+    }),
+    cancelHunt: tool({
+      description: cancelHunt.description,
+      inputSchema: cancelHunt.inputSchema,
+      execute: cancelHunt.execute,
     }),
     addToMind: tool({
       description: addToMind.description,

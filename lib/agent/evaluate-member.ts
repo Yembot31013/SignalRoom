@@ -165,6 +165,7 @@ export async function evaluateMemberMind(input: {
   const canMindOnWhatsApp =
     listener.channel !== 'whatsapp' || isWaSendableHandle(member.channelUserId)
   const shouldAddToMind = Boolean(input.addToMind) && canMindOnWhatsApp
+  const stamped = nowIso()
 
   const next = await saveMember({
     ...member,
@@ -175,9 +176,14 @@ export async function evaluateMemberMind(input: {
     intentScore: judgment.intentScore,
     ...(judgment.proposedDraft ? { proposedDraft: judgment.proposedDraft } : {}),
     ...(judgment.outreachDirection ? { outreachDirection: judgment.outreachDirection } : {}),
-    aiMindUpdatedAt: nowIso(),
+    aiMindUpdatedAt: stamped,
     needsMindReview: false,
-    ...(shouldAddToMind ? { inMind: true } : {}),
+    ...(shouldAddToMind
+      ? {
+          inMind: true,
+          mindAddedAt: member.mindAddedAt ?? stamped,
+        }
+      : {}),
     ...(!canMindOnWhatsApp && member.inMind ? { inMind: false } : {}),
   })
 

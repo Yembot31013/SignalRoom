@@ -5,6 +5,10 @@
       "schedule": "*/2 * * * *"
     },
     {
+      "path": "/api/cron/hunt",
+      "schedule": "*/2 * * * *"
+    },
+    {
       "path": "/api/cron/telegram-archive",
       "schedule": "*/5 * * * *"
     }

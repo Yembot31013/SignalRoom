@@ -27,6 +27,7 @@ import { SendEtaChip, SendEtaLine } from '@/components/schedule/send-eta-chip'
 import { PROFILE_PAGE_SIZE, needsProfileRefresh } from '@/lib/channels/profile-freshness'
 import { displayHandle, memberDisplayName } from '@/lib/channels/display-handle'
 import { isWaSendableHandle, waSendableHandle } from '@/lib/channels/sendable-handle'
+import { mindTimestampLine } from '@/lib/inbox/display'
 import type { TargetingBriefSource } from '@/lib/listeners/targeting-brief'
 
 export type RadarMember = {
@@ -45,6 +46,8 @@ export type RadarMember = {
   aiMindCategory?: string
   aiMindThought?: string
   inMind?: boolean
+  mindAddedAt?: string
+  aiMindUpdatedAt?: string
   proposedDraft?: string
   outreachDirection?: string
   reasoning?: string
@@ -964,6 +967,11 @@ function MindFeed({
           const scheduled = Boolean(member.outboundScheduledAt)
           const reached =
             member.status === 'reached-out' || member.aiMindCategory === 'already-reached'
+          const mindStamp = mindTimestampLine({
+            mindAddedAt: member.mindAddedAt,
+            aiMindUpdatedAt: member.aiMindUpdatedAt,
+            now,
+          })
           return (
             <li
               key={member.id}
@@ -1013,9 +1021,19 @@ function MindFeed({
                 </blockquote>
               ) : null}
               <div className="mt-2 rounded-xl border border-[var(--border)] px-3 py-2 dark:border-[#222226]">
-                <p className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wide text-[#f48a5b]">
-                  <Sparkles size={11} /> AI Mind Analysis
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wide text-[#f48a5b]">
+                    <Sparkles size={11} /> AI Mind Analysis
+                  </p>
+                  {mindStamp ? (
+                    <p
+                      className="shrink-0 text-[9px] font-medium text-[var(--muted)]"
+                      title={mindStamp.title}
+                    >
+                      {mindStamp.label}
+                    </p>
+                  ) : null}
+                </div>
                 <p className="mt-1 text-[11px] leading-relaxed">
                   {reached
                     ? member.aiMindThought ||

@@ -63,4 +63,8 @@ export const keys = {
   /** Unique senders who posted on a calendar day. */
   listenerArchiveDaySenders: (listenerId: string, day: string) =>
     `listener:${listenerId}:archive-day:${day}:senders`,
+  /** Background Mind hunt job for a listener (one active at a time). */
+  listenerHuntJob: (listenerId: string) => `listener:${listenerId}:hunt-job`,
+  /** Set of listener ids with queued/running background hunts (cron drains). */
+  huntJobQueue: () => 'queue:hunt:jobs',
 } as const

@@ -44,6 +44,46 @@ export function timeAgo(iso?: string | null, now = new Date()): string {
   return new Date(then).toLocaleDateString([], { month: 'short', day: 'numeric' })
 }
 
+/** Quiet Mind-card line: "Added 2h ago · Updated just now" (never raw ISO). */
+export function mindTimestampLine(input: {
+  mindAddedAt?: string | null
+  aiMindUpdatedAt?: string | null
+  now?: Date
+}): { label: string; title: string } | null {
+  const now = input.now ?? new Date()
+  const added = input.mindAddedAt?.trim() || null
+  const updated = input.aiMindUpdatedAt?.trim() || null
+  if (!added && !updated) return null
+
+  const parts: string[] = []
+  const titles: string[] = []
+  if (added) {
+    parts.push(`Added ${timeAgo(added, now)}`)
+    titles.push(`Added ${formatFullLocal(added)}`)
+  }
+  if (updated && updated !== added) {
+    parts.push(`Updated ${timeAgo(updated, now)}`)
+    titles.push(`Updated ${formatFullLocal(updated)}`)
+  } else if (updated && !added) {
+    parts.push(`Updated ${timeAgo(updated, now)}`)
+    titles.push(`Updated ${formatFullLocal(updated)}`)
+  }
+  if (parts.length === 0) return null
+  return { label: parts.join(' · '), title: titles.join(' · ') }
+}
+
+function formatFullLocal(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+
 export function shortDate(iso?: string | null): string {
   if (!iso) return '---'
   const date = new Date(iso)

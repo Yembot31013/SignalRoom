@@ -50,6 +50,8 @@ export const groupMemberSchema = z.object({
   aiMindThought: z.string(),
   /** When true, member appears on AI Mind & Insights (agent-committed). */
   inMind: z.boolean().optional(),
+  /** First time this member was committed to Mind (preserved across edits). */
+  mindAddedAt: isoDateSchema.optional(),
   aiMindUpdatedAt: isoDateSchema.optional(),
   /** Webhook/export flagged this member for agent review — not Mind visibility. */
   needsMindReview: z.boolean().optional(),

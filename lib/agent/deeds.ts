@@ -117,6 +117,21 @@ const DEED_COPY: Record<string, { running: string; done: string; error: string }
     done: 'In-room search wave ready',
     error: 'Search wave failed',
   },
+  startBackgroundHunt: {
+    running: 'Queuing background hunt…',
+    done: 'Background hunt queued',
+    error: 'Could not start hunt',
+  },
+  getHuntStatus: {
+    running: 'Checking hunt…',
+    done: 'Hunt status checked',
+    error: 'Hunt status failed',
+  },
+  cancelHunt: {
+    running: 'Cancelling hunt…',
+    done: 'Hunt cancelled',
+    error: 'Could not cancel hunt',
+  },
   listScheduledSends: {
     running: 'Checking outbound schedule…',
     done: 'Outbound schedule checked',

@@ -35,6 +35,11 @@ import { createSearchMembersTool } from './search-members'
 import { createSearchProjectDocsTool } from './search-project-docs'
 import { createEnsureArchiveMemberTool } from './ensure-archive-member'
 import { createSyncListenerArchiveTool } from './sync-listener-archive'
+import {
+  createCancelHuntTool,
+  createGetHuntStatusTool,
+  createStartBackgroundHuntTool,
+} from './background-hunt'
 import type { AgentToolContext } from './context'
 
 export function createAgentToolset(ctx: AgentToolContext) {
@@ -54,6 +59,9 @@ export function createAgentToolset(ctx: AgentToolContext) {
     createGetMemberHistoryTool(ctx),
     createEvaluateMemberTool(ctx),
     createEvaluateMembersTool(ctx),
+    createStartBackgroundHuntTool(ctx),
+    createGetHuntStatusTool(ctx),
+    createCancelHuntTool(ctx),
     createAddToMindTool(ctx),
     createRemoveFromMindTool(ctx),
     createUpdateMemberMindTool(ctx),

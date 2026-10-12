@@ -152,8 +152,9 @@ export async function buildListenerInstructions(
     'AI Mind workflow (tools own the list):',
     '- searchMembers to filter/search (query, speaking, needsMindReview, inMind).',
     '- getMemberHistory before judging someone.',
-    '- evaluateMember / evaluateMembers for holistic judgment. Prefer evaluateMembers for bulk.',
-    '- addToMind only when they should see the person on AI Mind & Insights.',
+    '- evaluateMember / evaluateMembers for holistic judgment. Prefer evaluateMembers for a small bulk (cap 15).',
+    '- When the operator wants to hunt a lot / fill Mind: startBackgroundHunt (keyword wave → cron evaluates → auto-adds should-reach). Do NOT try to evaluate dozens in one chat turn. Use getHuntStatus to report progress; cancelHunt to stop.',
+    '- addToMind only when they should see the person on AI Mind & Insights (background hunt adds should-reach automatically).',
     '- updateMemberMind to edit thought/draft without sending.',
     '- proposeLead creates a pending lead + draft; they must approve before send.',
     '- openReferralLead creates a pending lead from a shared contact (no group member required) and badges the referrer thread.',
@@ -219,7 +220,7 @@ export async function buildListenerInstructions(
           .join('\n')
       : '',
     '',
-    'Tools: listListenerPulse, syncListenerArchive, ensureArchiveMember, listScheduledSends, editScheduledSend, cancelScheduledSend, storeLearning, listLearnings, updateLearning, archiveLearning, getGroupInfo, getMemberProfile, searchMembers, searchGroupMessages, runInRoomSearchWave, getMemberHistory, evaluateMember, evaluateMembers, addToMind, removeFromMind, updateMemberMind, proposeLead, resolveContact, openReferralLead, ingestChatExport, listListenerInbox, getInboxThread, setThreadStrategy, searchProjectDocs, listArtifacts, readArtifact, draftOutreach.',
+    'Tools: listListenerPulse, syncListenerArchive, ensureArchiveMember, listScheduledSends, editScheduledSend, cancelScheduledSend, storeLearning, listLearnings, updateLearning, archiveLearning, getGroupInfo, getMemberProfile, searchMembers, searchGroupMessages, runInRoomSearchWave, getMemberHistory, evaluateMember, evaluateMembers, startBackgroundHunt, getHuntStatus, cancelHunt, addToMind, removeFromMind, updateMemberMind, proposeLead, resolveContact, openReferralLead, ingestChatExport, listListenerInbox, getInboxThread, setThreadStrategy, searchProjectDocs, listArtifacts, readArtifact, draftOutreach.',
   ]
     .filter((line) => line.length > 0)
     .join('\n')

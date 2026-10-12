@@ -187,7 +187,7 @@ export function assembleWaveSpeakers(hits: WaveHit[], maxSpeakers = 20): WaveSpe
 
   return [...byHandle.values()]
     .sort((a, b) => b.hitCount - a.hitCount || b.angles.length - a.angles.length)
-    .slice(0, Math.max(1, Math.min(maxSpeakers, 40)))
+    .slice(0, Math.max(1, Math.min(maxSpeakers, 80)))
 }
 
 /** True when a wave looks weak and the agent should refine / try live probe. */

@@ -1,13 +1,7 @@
 import { z } from 'zod'
-import {
-  getMessageArchive,
-  listArchiveMessagesBySender,
-} from '@/lib/channels/message-archive'
-import { shouldExcludeChannelRole } from '@/lib/channels/member-roles'
+import { promoteArchiveSpeaker } from '@/lib/hunt/promote-archive-speaker'
 import { waSendableHandle } from '@/lib/channels/sendable-handle'
-import { createId } from '@/lib/ids'
-import { getListener, getMemberByHandle, saveMember } from '@/lib/repos'
-import { nowIso } from '@/lib/schemas'
+import { getListener } from '@/lib/repos'
 import { defineTool } from './types'
 import type { AgentToolContext } from './context'
 
@@ -52,91 +46,25 @@ export function createEnsureArchiveMemberTool(ctx: AgentToolContext) {
         return { found: false, messagesLoaded: 0, note: 'Listener missing.' }
       }
 
-      const archive = await getMessageArchive(ctx.listenerId)
-      const rows = archive
-        ? await listArchiveMessagesBySender(archive, handle, { limit: 20 })
-        : []
+      const promoted = await promoteArchiveSpeaker({
+        listenerId: ctx.listenerId,
+        handle,
+        name,
+      })
 
-      let member = await getMemberByHandle(ctx.listenerId, handle)
-      if (!member && rows.length === 0) {
+      if (!promoted.ok) {
         return {
           found: false,
           messagesLoaded: 0,
-          note: `No archive rows for ${handle} (${reason}). Try searchGroupMessages again.`,
+          note:
+            promoted.skipReason === 'not_found'
+              ? `No archive rows for ${handle} (${reason}). Try searchGroupMessages again.`
+              : 'Listener missing.',
         }
       }
 
-      // WhatsApp: never store `export:Name` as the DM handle — Wassender needs digits.
-      const sendable =
-        listener.channel === 'whatsapp' ? waSendableHandle(handle) : null
-      const rosterHandle = sendable ?? handle
-      const displayName = name || rows[0]?.senderName || sendable || handle
-      const role = shouldExcludeChannelRole(
-        { isBot: member?.isBot, isAdmin: member?.isAdmin },
-        { avoidAdmins: listener.avoidAdmins },
-      )
-
-      if (!member && sendable) {
-        member = await getMemberByHandle(ctx.listenerId, sendable)
-      }
-
-      if (!member) {
-        member = await saveMember({
-          id: createId('mem'),
-          workspaceId: listener.workspaceId,
-          listenerId: listener.id,
-          channelUserId: rosterHandle,
-          name: displayName,
-          company: '',
-          messagesCount: rows.length,
-          lastActiveAt: rows[0]?.sentAt ?? nowIso(),
-          status: role.exclude ? 'excluded' : 'passive',
-          aiMindCategory: role.exclude ? 'excluded' : 'passive',
-          aiMindThought: '',
-          inMind: false,
-          needsMindReview: !role.exclude,
-          lastSnippet: rows[0]?.text.slice(0, 280) ?? '',
-          reasoning: role.exclude
-            ? role.reason
-            : 'Promoted from message archive for agent review.',
-          messages: rows
-            .slice(0, 8)
-            .reverse()
-            .map((row) => ({
-              id: row.id,
-              text: row.text.slice(0, 280),
-              time: row.sentAt,
-              direction: 'received' as const,
-              isLeadSignal: false,
-            })),
-        })
-      } else if (rows.length > 0) {
-        const known = new Set(member.messages.map((item) => item.id))
-        const fresh = rows
-          .filter((row) => !known.has(row.id))
-          .map((row) => ({
-            id: row.id,
-            text: row.text.slice(0, 280),
-            time: row.sentAt,
-            direction: 'received' as const,
-            isLeadSignal: false,
-          }))
-        if (fresh.length > 0) {
-          member = await saveMember({
-            ...member,
-            messagesCount: Math.max(member.messagesCount, member.messages.length + fresh.length),
-            lastSnippet: fresh[0]?.text ?? member.lastSnippet,
-            lastActiveAt: fresh[0]?.time ?? member.lastActiveAt,
-            messages: [...member.messages, ...fresh.reverse()].slice(-12),
-          })
-        }
-      }
-
-      if (
-        member.status === 'reached-out' ||
-        member.aiMindCategory === 'already-reached' ||
-        member.inboxLeadId
-      ) {
+      const member = promoted.member
+      if (promoted.skipped) {
         return {
           found: true,
           memberId: member.id,
@@ -145,22 +73,11 @@ export function createEnsureArchiveMemberTool(ctx: AgentToolContext) {
           messagesLoaded: member.messages.length,
           status: member.status,
           skipped: true,
-          skipReason: 'already_contacted',
-          note: `${member.name} already has outreach / inbox (${member.status}). Skip and find someone else (${reason}).`,
-        }
-      }
-
-      if (role.exclude || member.status === 'excluded') {
-        return {
-          found: true,
-          memberId: member.id,
-          name: member.name,
-          handle: member.channelUserId,
-          messagesLoaded: member.messages.length,
-          status: member.status,
-          skipped: true,
-          skipReason: 'role_excluded',
-          note: `${member.name} is excluded (${role.reason || member.reasoning}). Pick another handle (${reason}).`,
+          skipReason: promoted.skipReason,
+          note:
+            promoted.skipReason === 'already_contacted'
+              ? `${member.name} already has outreach / inbox (${member.status}). Skip and find someone else (${reason}).`
+              : `${member.name} is excluded (${member.reasoning}). Pick another handle (${reason}).`,
         }
       }
 

@@ -195,10 +195,12 @@ export function createAddToMindTool(ctx: AgentToolContext) {
           note: `Skipped Mind — “${member.channelUserId}” has no WhatsApp phone to DM. Find the real number first.`,
         }
       }
+      const stamped = nowIso()
       await saveMember({
         ...member,
         inMind: true,
-        aiMindUpdatedAt: member.aiMindUpdatedAt ?? nowIso(),
+        mindAddedAt: member.mindAddedAt ?? stamped,
+        aiMindUpdatedAt: member.aiMindUpdatedAt ?? stamped,
         needsMindReview: false,
         aiMindThought:
           member.aiMindThought.trim() ||
@@ -265,6 +267,7 @@ export function createUpdateMemberMindTool(ctx: AgentToolContext) {
       if (!member || member.listenerId !== ctx.listenerId) {
         return { ok: false, memberId: input.memberId, note: 'Member not found.' }
       }
+      const stamped = nowIso()
       await saveMember({
         ...member,
         ...(input.aiMindThought ? { aiMindThought: input.aiMindThought } : {}),
@@ -272,8 +275,9 @@ export function createUpdateMemberMindTool(ctx: AgentToolContext) {
         ...(input.outreachDirection !== undefined
           ? { outreachDirection: input.outreachDirection }
           : {}),
-        aiMindUpdatedAt: nowIso(),
+        aiMindUpdatedAt: stamped,
         inMind: member.inMind ?? true,
+        mindAddedAt: member.mindAddedAt ?? stamped,
       })
       return { ok: true, memberId: input.memberId, note: `Updated (${input.reason}).` }
     },

@@ -131,6 +131,18 @@ const TOOL_TITLES: Record<string, { title: string; subtitle: string }> = {
     title: 'In-room search wave',
     subtitle: 'Multi-angle archive search → ranked speakers',
   },
+  startBackgroundHunt: {
+    title: 'Background hunt',
+    subtitle: 'Queued keyword wave → evaluate → Mind fill',
+  },
+  getHuntStatus: {
+    title: 'Hunt status',
+    subtitle: 'Progress of the background Mind hunt',
+  },
+  cancelHunt: {
+    title: 'Hunt cancelled',
+    subtitle: 'Stopped the background Mind hunt',
+  },
   listScheduledSends: {
     title: 'Outbound schedule',
     subtitle: 'Queued / in-window 1:1 sends for this listener',

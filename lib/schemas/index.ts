@@ -38,3 +38,18 @@ export type {
   LearningScope,
   LearningStatus,
 } from './learning'
+export {
+  huntJobSchema,
+  huntJobStatusSchema,
+  huntCandidateSchema,
+  huntJobStatsSchema,
+  HUNT_MAX_CANDIDATES,
+  HUNT_EVALS_PER_TICK,
+  HUNT_MAX_JOBS_PER_TICK,
+} from './hunt-job'
+export type {
+  HuntJob,
+  HuntJobStatus,
+  HuntCandidate,
+  HuntJobStats,
+} from './hunt-job'

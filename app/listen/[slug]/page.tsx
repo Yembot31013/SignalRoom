@@ -42,6 +42,8 @@ type RadarMemberRow = {
   aiMindCategory?: string
   aiMindThought?: string
   inMind?: boolean
+  mindAddedAt?: string
+  aiMindUpdatedAt?: string
   proposedDraft?: string
   outreachDirection?: string
   reasoning?: string
