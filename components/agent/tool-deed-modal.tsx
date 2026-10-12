@@ -113,11 +113,11 @@ export function ToolDeedModal({
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 custom-scrollbar">
           {detail.facts.length > 0 ? (
             <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {detail.facts.map((row) => {
+              {detail.facts.map((row, index) => {
                 const Icon = ICONS[row.icon]
                 return (
                   <li
-                    key={`${row.label}-${row.value}`}
+                    key={`${row.label}-${index}`}
                     className="flex items-start gap-2.5 rounded-xl border border-[var(--border)] bg-white/70 px-3 py-2.5 dark:border-[#2a2a32] dark:bg-[#1c1c20]"
                   >
                     <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--yellow)_22%,transparent)] text-[var(--ink)] dark:text-[#f5f5f5]">
