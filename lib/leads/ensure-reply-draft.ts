@@ -9,7 +9,9 @@ import { toChatPunctuation, usableSignalText } from '@/lib/agent/usable-signal-t
 import { projectBrief } from '@/lib/docs/brief'
 import { fixedThreadLabelCatalog } from '@/lib/inbox/thread-labels'
 import { getKv } from '@/lib/kv'
+import { scheduleLeadReply } from '@/lib/leads/schedule-reply'
 import { getLead, getListener, getTargetingScope, getWorkspace, saveLead } from '@/lib/repos'
+import { listWorkspaceSends } from '@/lib/repos/send-repo'
 import type { Lead } from '@/lib/schemas'
 
 export type EnsureReplyDraftResult = {
@@ -17,12 +19,13 @@ export type EnsureReplyDraftResult = {
   generated: boolean
   blocked: boolean
   reasons: string[]
+  scheduledAt?: string | null
 }
 
 /**
- * Persist a reply draft when the operator opens a needs-reply thread.
- * Reuses currentDraft / scheduled autoReply when already present so send later
- * does not regenerate. Empty when the thread does not need a reply yet.
+ * Persist a reply draft when the operator opens a needs-reply thread, then
+ * auto-queue it into the next WhatsApp send window. Reuses currentDraft /
+ * scheduled autoReply when already present so we do not regenerate.
  */
 export async function ensureLeadReplyDraft(leadId: string): Promise<EnsureReplyDraftResult> {
   const lead = await getLead(leadId)
@@ -32,12 +35,25 @@ export async function ensureLeadReplyDraft(leadId: string): Promise<EnsureReplyD
 
   const scheduled = lead.autoReply?.draft?.trim()
   if (scheduled) {
-    return { draft: scheduled, generated: false, blocked: false, reasons: [] }
+    return {
+      draft: scheduled,
+      generated: false,
+      blocked: false,
+      reasons: [],
+      scheduledAt: lead.autoReply?.scheduledAt ?? null,
+    }
   }
 
   const existing = lead.currentDraft.trim()
   if (existing) {
-    return { draft: existing, generated: false, blocked: false, reasons: [] }
+    const scheduledAt = await autoScheduleReplyIfNeeded(leadId)
+    return {
+      draft: existing,
+      generated: false,
+      blocked: false,
+      reasons: [],
+      scheduledAt,
+    }
   }
 
   if (lead.inboxStatus !== 'needs-reply') {
@@ -53,10 +69,11 @@ export async function ensureLeadReplyDraft(leadId: string): Promise<EnsureReplyD
   if (!locked) {
     const again = await getLead(leadId)
     return {
-      draft: again?.currentDraft.trim() || '',
+      draft: again?.autoReply?.draft?.trim() || again?.currentDraft.trim() || '',
       generated: false,
       blocked: false,
       reasons: [],
+      scheduledAt: again?.autoReply?.scheduledAt ?? null,
     }
   }
 
@@ -74,16 +91,59 @@ export async function ensureLeadReplyDraft(leadId: string): Promise<EnsureReplyD
   const fresh = (await getLead(leadId)) ?? lead
   // Another request may have filled the draft while we generated.
   if (fresh.currentDraft.trim() || fresh.autoReply?.draft?.trim()) {
+    const scheduledAt = await autoScheduleReplyIfNeeded(leadId)
     return {
       draft: fresh.autoReply?.draft?.trim() || fresh.currentDraft.trim(),
       generated: false,
       blocked: false,
       reasons: [],
+      scheduledAt,
     }
   }
 
   await saveLead({ ...fresh, currentDraft: draft })
-  return { draft, generated: true, blocked: false, reasons: [] }
+  const scheduledAt = await autoScheduleReplyIfNeeded(leadId)
+  return { draft, generated: true, blocked: false, reasons: [], scheduledAt }
+}
+
+/** Queue the draft for the next send window when approved and not already queued. */
+async function autoScheduleReplyIfNeeded(leadId: string): Promise<string | null> {
+  const lead = await getLead(leadId)
+  if (!lead) return null
+  if ((lead.leadApproval ?? 'pending') === 'pending') return null
+  if (lead.inboxStatus !== 'needs-reply') return null
+  if (!leadHasInboundReply(lead)) return null
+
+  const draft = (lead.autoReply?.draft || lead.currentDraft || '').trim()
+  if (draft.length < 8) return null
+
+  if (lead.autoReply?.scheduledAt && lead.autoReply.draft?.trim()) {
+    const pending = await hasPendingManualSend(lead)
+    if (pending) return lead.autoReply.scheduledAt
+  }
+
+  try {
+    const result = await scheduleLeadReply({
+      leadId: lead.id,
+      workspaceId: lead.workspaceId,
+      mode: 'schedule',
+      draft,
+      source: 'auto',
+    })
+    return result.scheduledAt
+  } catch {
+    return lead.autoReply?.scheduledAt ?? null
+  }
+}
+
+async function hasPendingManualSend(lead: Lead): Promise<boolean> {
+  const sends = await listWorkspaceSends(lead.workspaceId)
+  return sends.some(
+    (row) =>
+      row.leadId === lead.id &&
+      row.purpose === 'manual' &&
+      (row.status === 'queued' || row.status === 'deferred' || row.status === 'sending'),
+  )
 }
 
 function leadHasInboundReply(lead: Lead): boolean {

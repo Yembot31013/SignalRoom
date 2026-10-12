@@ -38,4 +38,15 @@ describe('nextSendSlot', () => {
     expect(Number.isNaN(Date.parse(slot))).toBe(false)
     expect(Date.parse(slot)).toBeGreaterThanOrEqual(Date.parse('2026-10-07T08:00:00.000Z'))
   })
+
+  it('places low urgency later in an upcoming window than high', () => {
+    const windows = buildWindowsFromGeographies(['Nigeria'])
+    // Tuesday 06:00 UTC — before Lagos morning window
+    const from = new Date('2026-10-06T05:00:00.000Z')
+    const high = Date.parse(
+      nextSendSlot({ windows, phone: '234801', from, urgency: 'high' }),
+    )
+    const low = Date.parse(nextSendSlot({ windows, phone: '234801', from, urgency: 'low' }))
+    expect(low).toBeGreaterThan(high)
+  })
 })

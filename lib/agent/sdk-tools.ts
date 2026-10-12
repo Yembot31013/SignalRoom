@@ -11,6 +11,8 @@ import {
 } from './tools/inbox-bridge'
 import { createIngestChatExportTool } from './tools/ingest-chat-export'
 import { createListListenerPulseTool } from './tools/list-listener-pulse'
+import { createCancelScheduledSendTool } from './tools/cancel-scheduled-send'
+import { createEditScheduledSendTool } from './tools/edit-scheduled-send'
 import { createListScheduledSendsTool } from './tools/list-scheduled-sends'
 import {
   createAddToMindTool,
@@ -57,6 +59,8 @@ export function createSdkTools(ctx: AgentToolContext) {
   const getInboxThread = createGetInboxThreadTool(ctx)
   const setThreadStrategy = createSetThreadStrategyTool(ctx)
   const listScheduledSends = createListScheduledSendsTool(ctx)
+  const editScheduledSend = createEditScheduledSendTool(ctx)
+  const cancelScheduledSend = createCancelScheduledSendTool(ctx)
 
   return {
     listListenerPulse: tool({
@@ -188,6 +192,16 @@ export function createSdkTools(ctx: AgentToolContext) {
       description: listScheduledSends.description,
       inputSchema: listScheduledSends.inputSchema,
       execute: listScheduledSends.execute,
+    }),
+    editScheduledSend: tool({
+      description: editScheduledSend.description,
+      inputSchema: editScheduledSend.inputSchema,
+      execute: editScheduledSend.execute,
+    }),
+    cancelScheduledSend: tool({
+      description: cancelScheduledSend.description,
+      inputSchema: cancelScheduledSend.inputSchema,
+      execute: cancelScheduledSend.execute,
     }),
   }
 }

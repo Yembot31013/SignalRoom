@@ -77,7 +77,7 @@ export function buildListenerInstructions(
     '  • bulk judgment → evaluateMembers; single deep read → getMemberHistory then evaluateMember',
     '  • Mind list → searchMembers; propose → proposeLead (operator must approve before DM)',
     '  • shared number / referral / “do we know this number?” → resolveContact (checks inbox + schedule + roster). status=on_roster means they ARE in the group — never say unknown.',
-    '  • schedule / inbox → listScheduledSends, listListenerInbox, getInboxThread, setThreadStrategy',
+    '  • schedule / inbox → listScheduledSends, editScheduledSend, cancelScheduledSend, listListenerInbox, getInboxThread, setThreadStrategy',
     'Person hunt rules (smart, not exact-only):',
     '- Try several needles: given name, shortened stem (clement/clemento), phone digits if given, and nearby signal words from context.',
     channel === 'whatsapp'
@@ -139,12 +139,15 @@ export function buildListenerInstructions(
     '- proposeLead creates a pending lead + draft; they must approve before send.',
     '- openReferralLead creates a pending lead from a shared contact (no group member required) and badges the referrer thread.',
     '- After reached-out / already-reached: use listListenerInbox / getInboxThread / setThreadStrategy.',
-    '- listScheduledSends for the outbound queue. resolveContact when the question is “do we already know this number?”.',
+    '- listScheduledSends for the outbound queue. editScheduledSend to change queued body/time (urgency=immediate|high|normal|low inside the window). cancelScheduledSend to stop a queued DM.',
+    '- setThreadStrategy does NOT change the outbound queue — use editScheduledSend for that.',
+    '- resolveContact when the question is “do we already know this number?”.',
     '',
     'Approvals:',
     '- proposeLead / openReferralLead only — never claim a DM was sent. Approval queues the first 1:1 into the local send window.',
     '- When proposing, include outreachDirection: who, pain cited, first-DM angle.',
     '- Only say a DM was delivered when listScheduledSends shows status=sent or the thread has an outbound message in messages[].',
+    '- Hot / Interested replies auto-queue sooner in the window; quiet follow-ups later. Operator Edit → Done editing rewrites the queued body that will actually send.',
     '',
     '1:1 outreach copy (WhatsApp/Telegram — drafts the operator will actually send):',
     outreachVoiceInstructions(channel),
@@ -196,7 +199,7 @@ export function buildListenerInstructions(
           .join('\n')
       : '',
     '',
-    'Tools: listListenerPulse, syncListenerArchive, ensureArchiveMember, listScheduledSends, getGroupInfo, getMemberProfile, searchMembers, searchGroupMessages, runInRoomSearchWave, getMemberHistory, evaluateMember, evaluateMembers, addToMind, removeFromMind, updateMemberMind, proposeLead, resolveContact, openReferralLead, ingestChatExport, listListenerInbox, getInboxThread, setThreadStrategy, searchProjectDocs, listArtifacts, readArtifact, draftOutreach.',
+    'Tools: listListenerPulse, syncListenerArchive, ensureArchiveMember, listScheduledSends, editScheduledSend, cancelScheduledSend, getGroupInfo, getMemberProfile, searchMembers, searchGroupMessages, runInRoomSearchWave, getMemberHistory, evaluateMember, evaluateMembers, addToMind, removeFromMind, updateMemberMind, proposeLead, resolveContact, openReferralLead, ingestChatExport, listListenerInbox, getInboxThread, setThreadStrategy, searchProjectDocs, listArtifacts, readArtifact, draftOutreach.',
   ]
     .filter((line) => line.length > 0)
     .join('\n')

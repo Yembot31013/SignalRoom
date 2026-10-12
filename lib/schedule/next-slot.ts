@@ -1,8 +1,10 @@
 import type { SendWindow } from '@/lib/schemas/schedule'
 import { resolveRecipientZone } from '@/lib/schedule/geography-windows'
+import type { SendUrgency } from '@/lib/schedule/send-urgency'
 
 /**
  * Next instant (UTC ISO) inside a send window for the recipient's local timezone.
+ * Urgency biases placement inside the window (hot sooner, soft later).
  * Walks up to 14 days; falls back to +1h if timezone math fails.
  */
 export function nextSendSlot(input: {
@@ -12,9 +14,12 @@ export function nextSendSlot(input: {
   from?: Date
   /** Extra offset for bulk stagger */
   staggerMs?: number
+  /** Bias within the local window. Default high (soon). */
+  urgency?: SendUrgency
 }): string {
   const from = input.from ?? new Date()
   const base = new Date(from.getTime() + (input.staggerMs ?? 0))
+  const urgency = input.urgency ?? 'high'
   const window = resolveRecipientZone({
     windows: input.windows,
     handle: input.handle,
@@ -46,16 +51,44 @@ export function nextSendSlot(input: {
       })
 
       if (dayOffset === 0 && base.getTime() >= start.getTime() && base.getTime() < end.getTime()) {
-        return new Date(base.getTime() + 45_000).toISOString()
+        return placeInsideOpenWindow(base, end, urgency)
       }
       if (start.getTime() > base.getTime()) {
-        return start.toISOString()
+        return placeAtUpcomingWindow(start, end, urgency)
       }
     }
   } catch {
     // fall through
   }
   return new Date(base.getTime() + 60 * 60 * 1000).toISOString()
+}
+
+/** Already inside today's window — urgency controls how soon. */
+function placeInsideOpenWindow(base: Date, end: Date, urgency: SendUrgency): string {
+  const soon = base.getTime() + 45_000
+  if (urgency === 'immediate' || urgency === 'high') {
+    return new Date(Math.min(soon, end.getTime() - 30_000)).toISOString()
+  }
+  if (urgency === 'normal') {
+    const target = base.getTime() + 12 * 60_000
+    return new Date(Math.min(Math.max(soon, target), end.getTime() - 5 * 60_000)).toISOString()
+  }
+  // low — drift toward the end of the window
+  const late = end.getTime() - 40 * 60_000
+  return new Date(Math.min(Math.max(soon, late), end.getTime() - 5 * 60_000)).toISOString()
+}
+
+/** Next window has not opened yet — urgency biases into that window. */
+function placeAtUpcomingWindow(start: Date, end: Date, urgency: SendUrgency): string {
+  const duration = Math.max(0, end.getTime() - start.getTime())
+  if (urgency === 'immediate' || urgency === 'high') {
+    return start.toISOString()
+  }
+  if (urgency === 'normal') {
+    return new Date(start.getTime() + duration * 0.3).toISOString()
+  }
+  const late = end.getTime() - 45 * 60_000
+  return new Date(Math.max(start.getTime(), late)).toISOString()
 }
 
 function addUtcDays(date: Date, days: number): Date {

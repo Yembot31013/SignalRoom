@@ -6,6 +6,7 @@ import { getScheduledSend, saveScheduledSend } from '@/lib/repos/send-repo'
 import { getWorkspace } from '@/lib/repos/workspace-repo'
 import { deliverScheduledSend } from '@/lib/schedule/deliver-send'
 import { nextSendSlot } from '@/lib/schedule/next-slot'
+import { urgencyForPurpose } from '@/lib/schedule/send-urgency'
 import {
   buildFollowUpDraft,
   hasPendingOutbound,
@@ -116,6 +117,7 @@ async function prepareQuietFollowUpSend(leadId: string) {
     handle: lead.handle,
     phone: lead.phone,
     from: from.getTime() > Date.now() ? from : new Date(),
+    urgency: urgencyForPurpose('follow-up'),
   })
   const to = lead.phone.trim() || lead.handle.trim()
   const send = await saveScheduledSend({

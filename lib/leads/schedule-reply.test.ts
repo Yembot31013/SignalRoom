@@ -105,7 +105,8 @@ describe('scheduleLeadReply', () => {
     expect(result.scheduledSend.status).toBe('queued')
     const next = await getLead('lead_1')
     expect(next?.autoReply?.scheduledAt).toBe(result.scheduledAt)
-    expect(next?.threadLabel).toBe('Reply scheduled')
+    // Preserve Interested instead of overwriting with Reply scheduled.
+    expect(next?.threadLabel).toBe('Interested')
     expect(await listWorkspaceSends('ws_1')).toHaveLength(1)
   })
 

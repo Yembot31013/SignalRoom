@@ -1,11 +1,13 @@
 import { waSendableHandle } from '@/lib/channels/sendable-handle'
 import { AppError } from '@/lib/errors'
 import { createId } from '@/lib/ids'
+import { isSemanticThreadLabel } from '@/lib/inbox/thread-labels'
 import { getLead, saveLead } from '@/lib/repos'
 import { requireWorkspaceSchedule } from '@/lib/repos/schedule-repo'
 import { listWorkspaceSends, saveScheduledSend } from '@/lib/repos/send-repo'
 import { deliverScheduledSend } from '@/lib/schedule/deliver-send'
 import { nextSendSlot } from '@/lib/schedule/next-slot'
+import { classifyReplyUrgency, type SendUrgency } from '@/lib/schedule/send-urgency'
 import { nowIso, type Lead, type ScheduledSend } from '@/lib/schemas'
 
 export type ScheduleReplyMode = 'schedule' | 'now'
@@ -19,15 +21,20 @@ export type ScheduleReplyResult = {
 }
 
 /**
- * Queue (or immediately deliver) an operator reply draft into the WhatsApp/Telegram
- * send window. Uses purpose=manual so quiet first-DM follow-ups stay separate.
+ * Queue (or immediately deliver) a reply draft into the WhatsApp/Telegram send window.
+ * Uses purpose=manual so quiet first-DM follow-ups stay separate.
  */
 export async function scheduleLeadReply(input: {
   leadId: string
   workspaceId: string
   mode: ScheduleReplyMode
   draft?: string
+  /** Who triggered the queue — AI auto-schedule vs operator action. */
+  source?: 'auto' | 'operator'
+  /** Override urgency; default classifies from thread label + latest inbound. */
+  urgency?: SendUrgency
 }): Promise<ScheduleReplyResult> {
+  const source = input.source ?? 'operator'
   const lead = await getLead(input.leadId)
   if (!lead || lead.workspaceId !== input.workspaceId) {
     throw new AppError('not_found', 'Lead not found.')
@@ -53,6 +60,7 @@ export async function scheduleLeadReply(input: {
   await blockPendingManualSends(lead)
 
   const schedule = await requireWorkspaceSchedule(input.workspaceId)
+  const urgency = input.urgency ?? classifyReplyUrgency(lead)
   const notBefore =
     input.mode === 'now'
       ? nowIso()
@@ -60,6 +68,7 @@ export async function scheduleLeadReply(input: {
           windows: schedule.windows,
           handle: lead.handle,
           phone: lead.phone,
+          urgency,
         })
 
   const scheduledSend = await saveScheduledSend({
@@ -78,15 +87,22 @@ export async function scheduleLeadReply(input: {
     reason:
       input.mode === 'now'
         ? 'Operator send now — delivering in the WhatsApp window path'
-        : 'Operator reply queued for local WhatsApp send window',
+        : source === 'auto'
+          ? 'AI reply queued for local WhatsApp send window'
+          : 'Operator reply queued for local WhatsApp send window',
     createdAt: nowIso(),
   })
+
+  // Keep semantic labels like Interested/Hot; only stamp Reply scheduled when bare.
+  const nextThreadLabel = isSemanticThreadLabel(lead.threadLabel)
+    ? lead.threadLabel
+    : 'Reply scheduled'
 
   const stamped = await saveLead({
     ...lead,
     currentDraft: draft,
     autoReply: { scheduledAt: notBefore, draft },
-    threadLabel: 'Reply scheduled',
+    threadLabel: nextThreadLabel,
     flaggedAsHot: lead.flaggedAsHot,
     notes: [
       ...lead.notes,
@@ -96,7 +112,9 @@ export async function scheduleLeadReply(input: {
         text:
           input.mode === 'now'
             ? `Reply send-now queued (${scheduledSend.id}).`
-            : `Reply scheduled for ${notBefore} (${scheduledSend.id}).`,
+            : source === 'auto'
+              ? `AI scheduled reply for ${notBefore} (${scheduledSend.id}).`
+              : `Reply scheduled for ${notBefore} (${scheduledSend.id}).`,
         time: nowIso(),
       },
     ].slice(-40),
@@ -135,6 +153,7 @@ export async function scheduleLeadReply(input: {
 export async function previewReplySendSlot(input: {
   leadId: string
   workspaceId: string
+  urgency?: SendUrgency
 }): Promise<string | null> {
   const lead = await getLead(input.leadId)
   if (!lead || lead.workspaceId !== input.workspaceId) return null
@@ -143,6 +162,7 @@ export async function previewReplySendSlot(input: {
     windows: schedule.windows,
     handle: lead.handle,
     phone: lead.phone,
+    urgency: input.urgency ?? classifyReplyUrgency(lead),
   })
 }
 

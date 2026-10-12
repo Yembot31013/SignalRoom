@@ -122,6 +122,16 @@ const DEED_COPY: Record<string, { running: string; done: string; error: string }
     done: 'Outbound schedule checked',
     error: 'Schedule lookup failed',
   },
+  editScheduledSend: {
+    running: 'Updating scheduled send…',
+    done: 'Scheduled send updated',
+    error: 'Could not update scheduled send',
+  },
+  cancelScheduledSend: {
+    running: 'Cancelling scheduled send…',
+    done: 'Scheduled send cancelled',
+    error: 'Could not cancel scheduled send',
+  },
   listListenerInbox: {
     running: 'Checking listener inbox…',
     done: 'Listener inbox checked',

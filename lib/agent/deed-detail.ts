@@ -135,6 +135,14 @@ const TOOL_TITLES: Record<string, { title: string; subtitle: string }> = {
     title: 'Outbound schedule',
     subtitle: 'Queued / in-window 1:1 sends for this listener',
   },
+  editScheduledSend: {
+    title: 'Edit scheduled send',
+    subtitle: 'Change queued DM body or send time',
+  },
+  cancelScheduledSend: {
+    title: 'Cancel scheduled send',
+    subtitle: 'Stop a queued outbound DM',
+  },
   listListenerInbox: {
     title: 'Listener inbox',
     subtitle: 'Threads created from this listener',

@@ -1113,9 +1113,6 @@ function InboxContent() {
                       <textarea
                         value={draft}
                         onChange={(event) => setDraft(event.target.value)}
-                        onFocus={() => {
-                          if (composerLocked && !draftGenerating) setComposerEditing(true)
-                        }}
                         rows={3}
                         readOnly={composerLocked}
                         placeholder={
@@ -1127,7 +1124,7 @@ function InboxContent() {
                         }
                         className={classNames(
                           'w-full resize-none bg-transparent px-2 text-xs outline-none',
-                          composerLocked ? 'cursor-pointer opacity-80' : '',
+                          composerLocked ? 'opacity-80' : '',
                         )}
                       />
                       {selectedEta && selectedScheduledAt ? (
@@ -1142,12 +1139,12 @@ function InboxContent() {
                         </p>
                       ) : draftGenerating ? (
                         <p className="mt-1 px-2 text-[10px] text-[var(--muted)]">
-                          Writing a reply from their latest message…
+                          Writing a reply and queuing it for your WhatsApp window…
                         </p>
                       ) : (
                         <p className="mt-1 px-2 text-[10px] text-[var(--muted)]">
-                          Replies go out in your WhatsApp send window — schedule or send now when the
-                          draft looks right.
+                          AI queues this for your WhatsApp window (sooner when they sound hot). Edit
+                          to change it, or Send now.
                         </p>
                       )}
                       {sendError ? (
@@ -1174,47 +1171,25 @@ function InboxContent() {
                             disabled={draftGenerating || sendBusy}
                             onClick={() => {
                               if (composerEditing) {
-                                void (async () => {
-                                  try {
-                                    await fetch(`/api/leads/${selected.id}`, {
-                                      method: 'PATCH',
-                                      headers: { 'Content-Type': 'application/json' },
-                                      body: JSON.stringify({ currentDraft: draft }),
-                                    })
-                                    await mutate()
-                                  } catch {
-                                    // keep local draft
-                                  } finally {
-                                    setComposerEditing(false)
-                                  }
-                                })()
+                                // Re-queue the edited body into the WhatsApp window.
+                                void queueOrSendReply('schedule')
                                 return
                               }
                               setComposerEditing(true)
                             }}
                             className="rounded-full border border-[var(--border)] px-3 py-1.5 text-[11px] font-bold disabled:opacity-40 dark:border-[#333]"
                           >
-                            {composerEditing ? 'Done editing' : 'Edit'}
+                            {composerEditing ? (sendBusy ? 'Saving…' : 'Done editing') : 'Edit'}
                           </button>
-                          {needsReplyDraft ? (
-                            <>
-                              <button
-                                type="button"
-                                disabled={draftGenerating || sendBusy || !hasReplyDraftBody}
-                                onClick={() => void queueOrSendReply('schedule')}
-                                className="rounded-full border border-[var(--border)] px-3 py-1.5 text-[11px] font-bold disabled:opacity-40 dark:border-[#333]"
-                              >
-                                {sendBusy ? 'Scheduling…' : 'Schedule reply'}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={draftGenerating || sendBusy || !hasReplyDraftBody}
-                                onClick={() => void queueOrSendReply('now')}
-                                className="rounded-full bg-[var(--ink)] px-3 py-1.5 text-[11px] font-black text-white disabled:opacity-40 dark:bg-white dark:text-[#0c0c0e]"
-                              >
-                                {sendBusy ? 'Sending…' : 'Send now'}
-                              </button>
-                            </>
+                          {(needsReplyDraft || hasQueuedAutoReply) && !composerEditing ? (
+                            <button
+                              type="button"
+                              disabled={draftGenerating || sendBusy || !hasReplyDraftBody}
+                              onClick={() => void queueOrSendReply('now')}
+                              className="rounded-full bg-[var(--ink)] px-3 py-1.5 text-[11px] font-black text-white disabled:opacity-40 dark:bg-white dark:text-[#0c0c0e]"
+                            >
+                              {sendBusy ? 'Sending…' : 'Send now'}
+                            </button>
                           ) : null}
                         </div>
                       ) : null}

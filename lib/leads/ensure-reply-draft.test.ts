@@ -3,6 +3,8 @@ import { resetEnvCache } from '@/lib/env'
 import { resetKvForTests } from '@/lib/kv'
 import { ensureLeadReplyDraft } from '@/lib/leads/ensure-reply-draft'
 import { getLead, saveLead } from '@/lib/repos'
+import { saveWorkspaceSchedule } from '@/lib/repos/schedule-repo'
+import { listWorkspaceSends } from '@/lib/repos/send-repo'
 import type { Lead } from '@/lib/schemas'
 
 function lead(overrides: Partial<Lead> = {}): Lead {
@@ -55,10 +57,27 @@ function lead(overrides: Partial<Lead> = {}): Lead {
 }
 
 describe('ensureLeadReplyDraft', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
+    await saveWorkspaceSchedule({
+      workspaceId: 'ws_1',
+      windows: [
+        {
+          id: 'win_1',
+          label: 'Lagos mornings',
+          timeZone: 'Africa/Lagos',
+          days: [1, 2, 3, 4, 5],
+          startHour: 9,
+          endHour: 12,
+        },
+      ],
+      staggerMinutes: 8,
+      quietFollowUpDays: 5,
+      maxFollowUps: 2,
+      updatedAt: '2026-10-12T00:00:00.000Z',
+    })
   })
 
   afterEach(() => {
@@ -66,14 +85,17 @@ describe('ensureLeadReplyDraft', () => {
     resetEnvCache()
   })
 
-  it('reuses an existing currentDraft without regenerating', async () => {
-    await saveLead(lead({ currentDraft: 'Existing reply draft' }))
+  it('reuses an existing currentDraft without regenerating and auto-queues it', async () => {
+    await saveLead(lead({ currentDraft: 'Existing reply draft for Abuja fleets.' }))
     const result = await ensureLeadReplyDraft('lead_1')
     expect(result).toMatchObject({
-      draft: 'Existing reply draft',
+      draft: 'Existing reply draft for Abuja fleets.',
       generated: false,
       blocked: false,
     })
+    expect(result.scheduledAt).toBeTruthy()
+    expect((await getLead('lead_1'))?.autoReply?.scheduledAt).toBe(result.scheduledAt)
+    expect(await listWorkspaceSends('ws_1')).toHaveLength(1)
   })
 
   it('generates and persists a reply draft when the thread needs a reply', async () => {
@@ -83,6 +105,8 @@ describe('ensureLeadReplyDraft', () => {
     expect(result.blocked).toBe(false)
     expect(result.draft.length).toBeGreaterThan(20)
     expect((await getLead('lead_1'))?.currentDraft).toBe(result.draft)
+    expect(result.scheduledAt).toBeTruthy()
+    expect(await listWorkspaceSends('ws_1')).toHaveLength(1)
   })
 
   it('skips generation when the lead has not replied yet', async () => {

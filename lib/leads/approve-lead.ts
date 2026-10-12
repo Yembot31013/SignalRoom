@@ -5,6 +5,7 @@ import { requireWorkspaceSchedule } from '@/lib/repos/schedule-repo'
 import { saveScheduledSend } from '@/lib/repos/send-repo'
 import { getMember, saveLead, saveMember } from '@/lib/repos'
 import { nextSendSlot } from '@/lib/schedule/next-slot'
+import { urgencyForPurpose } from '@/lib/schedule/send-urgency'
 import { startOutreachWorkflow } from '@/lib/schedule/start-outreach-workflow'
 import { nowIso, type Lead, type ScheduledSend } from '@/lib/schemas'
 
@@ -78,6 +79,7 @@ export async function applyLeadApproval(input: {
     handle: input.lead.handle,
     phone: input.lead.phone,
     staggerMs,
+    urgency: urgencyForPurpose('first-dm'),
   })
 
   const scheduledSend = await saveScheduledSend({

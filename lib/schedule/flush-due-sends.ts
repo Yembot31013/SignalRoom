@@ -17,6 +17,7 @@ import {
 import { deliverScheduledSend } from '@/lib/schedule/deliver-send'
 import { isCronDeliverable } from '@/lib/schedule/due-send-policy'
 import { nextSendSlot } from '@/lib/schedule/next-slot'
+import { urgencyForPurpose } from '@/lib/schedule/send-urgency'
 import {
   buildFollowUpDraft,
   diagnoseQuietForFollowUp,
@@ -249,6 +250,7 @@ async function startOrphanQuietWorkflows(limit: number): Promise<{
         windows: schedule.windows,
         handle: lead.handle,
         phone: lead.phone,
+        urgency: urgencyForPurpose('follow-up'),
       })
       const to = lead.phone.trim() || lead.handle.trim()
       const send = await saveScheduledSend({

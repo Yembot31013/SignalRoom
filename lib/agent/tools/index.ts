@@ -9,6 +9,8 @@ import {
 } from './inbox-bridge'
 import { createIngestChatExportTool } from './ingest-chat-export'
 import { createListListenerPulseTool } from './list-listener-pulse'
+import { createCancelScheduledSendTool } from './cancel-scheduled-send'
+import { createEditScheduledSendTool } from './edit-scheduled-send'
 import { createListScheduledSendsTool } from './list-scheduled-sends'
 import {
   createAddToMindTool,
@@ -57,6 +59,8 @@ export function createAgentToolset(ctx: AgentToolContext) {
     createGetInboxThreadTool(ctx),
     createSetThreadStrategyTool(ctx),
     createListScheduledSendsTool(ctx),
+    createEditScheduledSendTool(ctx),
+    createCancelScheduledSendTool(ctx),
   ] as const
 }
 
