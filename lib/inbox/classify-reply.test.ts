@@ -100,6 +100,33 @@ describe('resolveThreadLabelAfterInbound', () => {
       }).threadLabel,
     ).toBe('Not interested')
   })
+
+  it('lets Hot / Not interested override Reply scheduled', () => {
+    expect(
+      resolveThreadLabelAfterInbound({
+        previousLabel: 'Reply scheduled',
+        fallbackLabel: 'Needs reply',
+        replyText: 'Interested — share more please',
+      }).threadLabel,
+    ).toBe('Hot')
+    expect(
+      resolveThreadLabelAfterInbound({
+        previousLabel: 'Reply scheduled',
+        fallbackLabel: 'Needs reply',
+        replyText: 'Not interested, thanks',
+      }).threadLabel,
+    ).toBe('Not interested')
+  })
+
+  it('keeps Demo Booked protected', () => {
+    expect(
+      resolveThreadLabelAfterInbound({
+        previousLabel: 'Demo Booked',
+        fallbackLabel: 'Needs reply',
+        replyText: 'Not interested',
+      }).threadLabel,
+    ).toBe('Demo Booked')
+  })
 })
 
 describe('resolveThreadLabelAfterOutbound', () => {

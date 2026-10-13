@@ -111,7 +111,8 @@ export function labelForReplyClass(kind: ReplyClass): {
   return {}
 }
 
-const PROTECTED_LABELS = new Set<ThreadLabel>(['Demo Booked', 'Reply scheduled'])
+/** Only Demo Booked is frozen — Reply scheduled must yield to Hot / Not interested / etc. */
+const PROTECTED_LABELS = new Set<ThreadLabel>(['Demo Booked'])
 
 /** Semantic labels that stick across outbound / neutral follow-ups. */
 const STICKY_LABELS = new Set<ThreadLabel>([
@@ -125,8 +126,10 @@ const STICKY_LABELS = new Set<ThreadLabel>([
 ])
 
 /**
- * After an inbound lead message: keep Demo Booked / scheduled, else apply reply class.
+ * After an inbound lead message: keep Demo Booked, else apply reply class.
  * Neutral replies keep an existing semantic label (Explee: still Hot under Needs reply).
+ * "Reply scheduled" is sticky only while the reply stays neutral — a clear Hot /
+ * Not interested / OOO / Wrong number overrides it so the pill matches the thread.
  * Pipeline lane (needs-reply / got-reply / sent) lives on inboxStatus — not threadLabel.
  */
 export function resolveThreadLabelAfterInbound(input: {

@@ -151,7 +151,8 @@ function leadHasInboundReply(lead: Lead): boolean {
   return lead.messages.some((item) => item.sender === 'lead' && !item.deletedAt)
 }
 
-async function composeReplyDraft(lead: Lead): Promise<string> {
+/** Build a 1:1 reply draft from the full thread (heuristic + optional LLM). */
+export async function composeReplyDraft(lead: Lead): Promise<string> {
   const listener = await getListener(lead.listenerId)
   const workspace = await getWorkspace(lead.workspaceId)
   const targeting = listener?.targetingScopeId
@@ -172,29 +173,42 @@ async function composeReplyDraft(lead: Lead): Promise<string> {
       /checklist|one-pager|guide|template/i.test(line),
     ) || 'a short one-pager'
 
+  const leadReplies = lead.messages.filter(
+    (item) => item.sender === 'lead' && item.text.trim() && !item.deletedAt,
+  )
   const lastLeadText =
-    [...lead.messages]
-      .reverse()
-      .find((item) => item.sender === 'lead' && item.text.trim() && !item.deletedAt)?.text ||
-    lead.preview ||
-    lead.signalQuote ||
-    'your note'
+    leadReplies.at(-1)?.text || lead.preview || lead.signalQuote || 'your note'
+  const recentLeadBlob =
+    leadReplies
+      .slice(-6)
+      .map((item) => item.text.trim())
+      .join('\n') || lastLeadText
   const pain = usableSignalText(
     lead.outreachDirection || lead.signalContext || lastLeadText,
     lastLeadText,
   )
 
-  let draft = composeHeuristicOutreachDraft({
-    memberName: lead.name,
-    pain,
-    signalQuote: lastLeadText,
-    company: lead.company || undefined,
-    role: lead.role || undefined,
-    stage: 'reply',
-    offerLine,
-    softAsset,
-    ...(bookingLink ? { bookingLink } : {}),
-  })
+  const softReply =
+    /\b(don'?t understand|do not understand|no longer available|long time ago|wrong (person|chat|number)|what r u up to)\b/i.test(
+      recentLeadBlob,
+    )
+  let draft = softReply
+    ? [
+        'Sorry about the confusion — thanks for clarifying.',
+        '',
+        'What are you focused on with deliveries these days? Happy to share a short idea if useful — no pressure.',
+      ].join('\n')
+    : composeHeuristicOutreachDraft({
+        memberName: lead.name,
+        pain,
+        signalQuote: lastLeadText,
+        company: lead.company || undefined,
+        role: lead.role || undefined,
+        stage: 'reply',
+        offerLine,
+        softAsset,
+        ...(bookingLink ? { bookingLink } : {}),
+      })
 
   if (hasAnyAiKey() && pickConfiguredModelId() && workspace) {
     try {
@@ -208,11 +222,14 @@ async function composeReplyDraft(lead: Lead): Promise<string> {
         instructions: [
           outreachVoiceInstructions(channel),
           'Return ONLY the message body the operator would send 1:1. No quotes, no markdown fences, no commentary.',
-          'This is a REPLY after the lead showed interest. Answer briefly, share concrete ideas, soft CTA.',
+          'This is a REPLY in an ongoing 1:1. Ground ONLY on their latest messages + the brief.',
+          'If they are confused, say the advert is gone/old, or push back: acknowledge, clarify briefly, do NOT push a calendar link or keep pitching the stale angle.',
+          'If they declined or said wrong number: do not write a sales pitch.',
+          'Answer briefly, soft CTA only when still appropriate.',
           `Thread labels are a fixed catalog — reuse only: ${fixedThreadLabelCatalog()}. Never invent a new status name.`,
           `Current thread label: ${lead.threadLabel}. Inbox lane: ${lead.inboxStatus}.`,
           bookingLink
-            ? `Booking link available (use only if natural): ${bookingLink}`
+            ? `Booking link available (use only if they still sound open): ${bookingLink}`
             : 'Do not invent a calendar/booking link.',
           'Honor Operator learnings when they conflict with the brief.',
         ].join('\n'),
@@ -228,6 +245,7 @@ async function composeReplyDraft(lead: Lead): Promise<string> {
           `Lead: ${lead.name}`,
           lead.company ? `Company: ${lead.company}` : '',
           lead.role ? `Role: ${lead.role}` : '',
+          `Their recent replies (newest last):\n${recentLeadBlob}`,
           `Their latest reply: ${lastLeadText}`,
           `Angle / pain: ${pain}`,
           'Use Internal notes for angle/facts only — never paste them into the outbound message.',

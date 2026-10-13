@@ -30,6 +30,7 @@ import {
 import { indexSystemDmAliases, resolveSystemInitiatedLead } from '@/lib/channels/system-dm'
 import { tryArchiveWassenderChat } from '@/lib/channels/wassender-client'
 import { jidToHandle } from '@/lib/channels/wassender-parse'
+import { refreshQueuedReplyOnInbound } from '@/lib/leads/refresh-queued-reply'
 import type { DeliveryStatus, ParsedInboundMessage, ParsedWebhookEvent } from '@/lib/channels/types'
 import type { GroupMember, Lead, Listener, ThreadMessage } from '@/lib/schemas'
 
@@ -309,6 +310,14 @@ async function ingestDirectReply(
   if (needsProfileRefresh(lead)) {
     void enrichLeadProfile(lead).catch(() => undefined)
   }
+  // If a reply is already queued, rewrite/cancel it from the full thread and adjust labels.
+  const refresh = await refreshQueuedReplyOnInbound(lead.id).catch((error) => {
+    logger.error('webhook.inbound', 'queued-reply refresh failed', {
+      leadId: lead.id,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return null
+  })
   // Replies un-archive on the phone — tuck outreach chats back so they stay out of the main list.
   if (channel === 'whatsapp') {
     void tryArchiveWassenderChat(handle).catch(() => undefined)
@@ -321,6 +330,7 @@ async function ingestDirectReply(
     listenerId: lead.listenerId,
     textPreview: message.text.slice(0, 80),
     reason: 'stored_dm',
+    queuedReplyAction: refresh?.action ?? 'none',
   })
   return { accepted: true, duplicate: false, reason: 'stored_dm' }
 }
