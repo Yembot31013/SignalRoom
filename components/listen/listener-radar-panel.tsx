@@ -1039,7 +1039,10 @@ function MindFeed({
                   {scheduled && member.outboundScheduledAt && !reached ? (
                     <SendEtaChip scheduledAt={member.outboundScheduledAt} now={now} />
                   ) : null}
-                  <StatusPill status={member.status ?? 'passive'} />
+                  {/* Hide “Evaluating” when the card is already ready — avoids mixed signals. */}
+                  {ready && (member.status ?? '') === 'evaluating' ? null : (
+                    <StatusPill status={member.status ?? 'passive'} />
+                  )}
                 </div>
               </div>
               {member.lastSnippet ? (

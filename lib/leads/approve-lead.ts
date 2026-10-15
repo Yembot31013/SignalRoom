@@ -1,6 +1,7 @@
 import { waSendableHandle } from '@/lib/channels/sendable-handle'
 import { AppError } from '@/lib/errors'
 import { createId } from '@/lib/ids'
+import { syncLeadContactFromMember } from '@/lib/leads/sync-lead-contact'
 import { requireWorkspaceSchedule } from '@/lib/repos/schedule-repo'
 import { saveScheduledSend } from '@/lib/repos/send-repo'
 import { getMember, saveLead, saveMember } from '@/lib/repos'
@@ -63,9 +64,19 @@ export async function applyLeadApproval(input: {
   }
 
   const schedule = await requireWorkspaceSchedule(input.workspaceId)
-  const rawTo = input.lead.phone.trim() || input.lead.handle.trim()
-  const to =
-    input.lead.channel === 'whatsapp' ? waSendableHandle(rawTo) : rawTo.trim() || null
+
+  // Mind may show a healed member number while the linked lead still has an old LID.
+  let lead = input.lead
+  if (lead.memberId && lead.channel === 'whatsapp') {
+    const member = await getMember(lead.memberId)
+    if (member) {
+      const synced = await syncLeadContactFromMember(lead, member)
+      lead = synced.lead
+    }
+  }
+
+  const rawTo = lead.phone.trim() || lead.handle.trim()
+  const to = lead.channel === 'whatsapp' ? waSendableHandle(rawTo) : rawTo.trim() || null
   if (!to) {
     throw new AppError(
       'validation',
@@ -76,8 +87,8 @@ export async function applyLeadApproval(input: {
     (input.staggerIndex ?? 0) * Math.max(0, schedule.staggerMinutes) * 60_000
   const notBefore = nextSendSlot({
     windows: schedule.windows,
-    handle: input.lead.handle,
-    phone: input.lead.phone,
+    handle: lead.handle,
+    phone: lead.phone,
     staggerMs,
     urgency: urgencyForPurpose('first-dm'),
   })
@@ -85,10 +96,10 @@ export async function applyLeadApproval(input: {
   const scheduledSend = await saveScheduledSend({
     id: createId('snd'),
     workspaceId: input.workspaceId,
-    listenerId: input.lead.listenerId,
-    leadId: input.lead.id,
-    ...(input.lead.memberId ? { memberId: input.lead.memberId } : {}),
-    channel: input.lead.channel,
+    listenerId: lead.listenerId,
+    leadId: lead.id,
+    ...(lead.memberId ? { memberId: lead.memberId } : {}),
+    channel: lead.channel,
     kind: 'direct',
     purpose: 'first-dm',
     to,
@@ -103,7 +114,7 @@ export async function applyLeadApproval(input: {
   let sendRecord = scheduledSend
   try {
     const started = await startOutreachWorkflow({
-      leadId: input.lead.id,
+      leadId: lead.id,
       firstSendId: scheduledSend.id,
     })
     workflowRunId = started.runId
@@ -116,7 +127,9 @@ export async function applyLeadApproval(input: {
   // inboxStatus "sent" = approved outbound lane (tab). threadLabel stays
   // "Reply scheduled" until deliverScheduledSend succeeds — never claim delivered here.
   const next = await saveLead({
-    ...input.lead,
+    ...lead,
+    phone: to,
+    handle: to,
     leadApproval: 'approved',
     outreachDirection: direction,
     currentDraft: draft,
@@ -127,13 +140,13 @@ export async function applyLeadApproval(input: {
     timestamp: nowIso(),
     unread: false,
     // No outbound messages yet — autoReply is the scheduled copy, not a sent bubble.
-    messages: input.lead.messages,
+    messages: lead.messages,
     autoReply: {
       scheduledAt: notBefore,
       draft,
     },
     notes: [
-      ...input.lead.notes,
+      ...lead.notes,
       {
         id: createId('note'),
         author: 'system',
@@ -145,12 +158,13 @@ export async function applyLeadApproval(input: {
     ].slice(-40),
   })
 
-  if (input.lead.memberId) {
-    const member = await getMember(input.lead.memberId)
+  if (lead.memberId) {
+    const member = await getMember(lead.memberId)
     if (member) {
       await saveMember({
         ...member,
-        status: member.status === 'reached-out' ? 'reached-out' : 'evaluating',
+        // Keep high-intent while scheduled — "evaluating" made Mind look stuck mid-review.
+        status: member.status === 'reached-out' ? 'reached-out' : 'high-intent',
         aiMindCategory:
           member.aiMindCategory === 'already-reached' ? 'already-reached' : 'should-reach',
         // Keep the evaluation thought; approval status lives on the lead/schedule.
@@ -158,7 +172,7 @@ export async function applyLeadApproval(input: {
         reasoning: `Approved — first DM scheduled for ${notBefore}. Durable workflow owns delivery + follow-ups.`,
         proposedDraft: draft,
         outreachDirection: direction,
-        inboxLeadId: input.lead.id,
+        inboxLeadId: lead.id,
         outboundScheduledAt: notBefore,
         inMind: true,
         aiMindUpdatedAt: nowIso(),

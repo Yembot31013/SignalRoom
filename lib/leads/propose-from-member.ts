@@ -1,4 +1,4 @@
-import { waSendableHandle } from '@/lib/channels/sendable-handle'
+import { resolveWaSendableHandle } from '@/lib/channels/sendable-handle'
 import { createId } from '@/lib/ids'
 import { getLead, getListener, getMember, saveLead, saveMember } from '@/lib/repos'
 import { nowIso } from '@/lib/schemas'
@@ -61,7 +61,10 @@ function buildLeadProfile(input: {
 
   const sendable =
     listener.channel === 'whatsapp'
-      ? waSendableHandle(member.channelUserId)
+      ? resolveWaSendableHandle({
+          handle: member.channelUserId,
+          texts: [member.lastSnippet, ...(member.messages ?? []).map((row) => row.text)],
+        })
       : member.channelUserId.trim()
   if (!sendable) {
     throw new Error('Member has no sendable WhatsApp number')
@@ -105,7 +108,13 @@ export async function proposeFromMember(
     return { ok: false, memberId: input.memberId, note: 'Listener missing.' }
   }
 
-  if (listener.channel === 'whatsapp' && !waSendableHandle(member.channelUserId)) {
+  if (
+    listener.channel === 'whatsapp' &&
+    !resolveWaSendableHandle({
+      handle: member.channelUserId,
+      texts: [member.lastSnippet, ...(member.messages ?? []).map((row) => row.text)],
+    })
+  ) {
     return {
       ok: false,
       memberId: input.memberId,
@@ -130,6 +139,8 @@ export async function proposeFromMember(
       await saveLead({
         ...existingLead,
         ...profile,
+        phone: profile.phone,
+        handle: profile.handle,
         timestamp: nowIso(),
         currentDraft: draft,
         reasons: Array.from(new Set([...profile.reasons, ...existingLead.reasons])).slice(0, 8),
@@ -139,9 +150,14 @@ export async function proposeFromMember(
     }
     await saveMember({
       ...member,
+      ...(listener.channel === 'whatsapp' && profile.phone !== member.channelUserId
+        ? { channelUserId: profile.phone }
+        : {}),
       proposedDraft: draft,
       outreachDirection,
       inMind: true,
+      needsMindReview: false,
+      status: member.status === 'reached-out' ? 'reached-out' : 'high-intent',
       aiMindThought:
         member.aiMindThought || `Lead already linked — draft refreshed (${reason}).`,
     })
@@ -189,11 +205,15 @@ export async function proposeFromMember(
   })
   await saveMember({
     ...member,
+    ...(listener.channel === 'whatsapp' && profile.phone !== member.channelUserId
+      ? { channelUserId: profile.phone }
+      : {}),
     inboxLeadId: leadId,
     proposedDraft: draft,
     outreachDirection,
     inMind: true,
-    status: member.status === 'passive' ? 'evaluating' : member.status,
+    needsMindReview: false,
+    status: member.status === 'reached-out' ? 'reached-out' : 'high-intent',
     aiMindThought:
       member.aiMindThought ||
       `Proposed for outreach — waiting on operator approval (${reason}).`,

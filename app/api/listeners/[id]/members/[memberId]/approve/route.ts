@@ -3,6 +3,7 @@ import { requireUserId } from '@/lib/auth/session'
 import { AppError, errorResponse, ok } from '@/lib/errors'
 import { applyLeadApproval } from '@/lib/leads/approve-lead'
 import { proposeFromMember } from '@/lib/leads/propose-from-member'
+import { syncLeadContactFromMember } from '@/lib/leads/sync-lead-contact'
 import { getMember, requireLead, requireListener } from '@/lib/repos'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
 
@@ -60,9 +61,20 @@ export async function POST(request: Request, { params }: Params): Promise<Respon
       leadId = proposed.leadId
     }
 
-    const lead = await requireLead(leadId)
+    let lead = await requireLead(leadId)
     if (lead.workspaceId !== workspace.id) {
       throw new AppError('forbidden', 'Lead is not in this workspace.')
+    }
+
+    // Refresh member (heal may have upgraded channelUserId) and align lead phone.
+    const latestMember = (await getMember(memberId)) ?? member
+    const synced = await syncLeadContactFromMember(lead, latestMember)
+    lead = synced.lead
+    if (parsed.data.decision === 'approved' && lead.channel === 'whatsapp' && !synced.sendable) {
+      throw new AppError(
+        'validation',
+        'This lead has no valid WhatsApp number to send to. Fix the phone/handle before approving.',
+      )
     }
 
     const result = await applyLeadApproval({
