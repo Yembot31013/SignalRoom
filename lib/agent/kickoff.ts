@@ -27,9 +27,12 @@ export function buildListenerKickoffMessage(input: {
     'Say a short hello as their listener pal, then CALL listListenerPulse (+ getGroupInfo if useful) before stating any counts.',
     'Report only numbers from that tool result (roster vs group size vs archiveMessageCount / today / week). Never invent or reuse guessed counts.',
     input.listener.channel === 'telegram'
-      ? 'If archiveMessageCount is 0 on Telegram: say recent history is still coming in — use plain language only, no system or scheduling terms.'
+      ? 'If syncActivelyRunning is true OR archiveBackfillDone is false: say history is still landing and counts will rise — do not treat this pulse as final. If archiveMessageCount is 0: say recent history is still coming in. Use plain language only.'
       : 'If archiveMessageCount is 0 on WhatsApp: do not claim background history sync will fill it. Ask them to export the group chat as .txt and attach it with the paperclip. Use plain language only — no system or scheduling terms.',
     'If archiveMessageCount is > 0, never say the archive is empty.',
+    input.listener.channel === 'telegram'
+      ? 'Telegram Mind fills in the background (auto hunt + review drain) once history lands — you do not need to startBackgroundHunt on kickoff unless the operator asks.'
+      : '',
     'Talk like a sharp teammate — no internal system terms, tool names, or technical jargon.',
     'Do not paste the full ICP — the Targeting Brief sidebar already has it.',
     'Never post in the group. Outreach is 1:1 after lead approval.',

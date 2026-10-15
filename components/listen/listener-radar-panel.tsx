@@ -86,6 +86,8 @@ export function ListenerRadarPanel({
   onMindChanged,
   onSoftRefresh,
   mindPulse = 0,
+  needsMindReviewCount = 0,
+  hunt = null,
 }: {
   channel: 'whatsapp' | 'telegram'
   listenerId?: string
@@ -116,6 +118,17 @@ export function ListenerRadarPanel({
   onSoftRefresh?: () => void
   /** Bumped when agent tools mutate Mind — switches to the Mind tab. */
   mindPulse?: number
+  /** Speakers waiting for AI review (Telegram pipeline). */
+  needsMindReviewCount?: number
+  /** Background hunt status from members API. */
+  hunt?: {
+    status: string
+    active: boolean
+    evaluated: number
+    addedToMind: number
+    candidateCount: number
+    note: string
+  } | null
 }) {
   const [rightTab, setRightTab] = useState<RightTab>('targeting')
   const [radarSubTab, setRadarSubTab] = useState<RadarSubTab>('roster')
@@ -527,6 +540,16 @@ export function ListenerRadarPanel({
               </div>
             ) : (
               <>
+                {channel === 'telegram' && (hunt?.active || needsMindReviewCount > 0) ? (
+                  <p className="rounded-xl border border-[#b3e5fc] bg-[#e1f5fe]/80 px-3 py-2 text-[11px] leading-relaxed text-[#01579b] dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-200">
+                    {hunt?.active
+                      ? `Hunting speakers in the background — evaluated ${hunt.evaluated}/${hunt.candidateCount}, added ${hunt.addedToMind} to Mind.`
+                      : `${needsMindReviewCount} speaker${needsMindReviewCount === 1 ? '' : 's'} waiting for AI review — draining automatically.`}
+                    {hunt?.active && needsMindReviewCount > 0
+                      ? ` ${needsMindReviewCount} also waiting for review.`
+                      : null}
+                  </p>
+                ) : null}
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -605,6 +628,8 @@ export function ListenerRadarPanel({
                   channel={channel}
                   listenerId={listenerId}
                   members={visibleMind}
+                  huntActive={hunt?.active === true}
+                  needsMindReviewCount={needsMindReviewCount}
                   onFocusMember={onFocusMember}
                   onMindChanged={onMindChanged}
                 />
@@ -906,12 +931,16 @@ function MindFeed({
   channel,
   listenerId,
   members,
+  huntActive = false,
+  needsMindReviewCount = 0,
   onFocusMember,
   onMindChanged,
 }: {
   channel: 'whatsapp' | 'telegram'
   listenerId?: string
   members: RadarMember[]
+  huntActive?: boolean
+  needsMindReviewCount?: number
   onFocusMember?: (member: RadarMember) => void
   onMindChanged?: () => void
 }) {
@@ -956,13 +985,28 @@ function MindFeed({
   }
 
   if (members.length === 0) {
+    const telegramBusy = channel === 'telegram' && (huntActive || needsMindReviewCount > 0)
     return (
       <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[#faf6ee]/55 dark:border-[#2a2a30] dark:bg-[#141418]/80">
         <EmptyState
           icon={<Sparkles size={22} strokeWidth={1.75} />}
           title="Mind is empty"
-          body="Ask the agent to search the roster, evaluate speakers, and add insights here."
-          hint="Try: “Who needs review?” or attach a chat export."
+          body={
+            telegramBusy
+              ? huntActive
+                ? 'Hunting speakers in the background from the archive. Strong fits land here automatically — no need to ask the agent.'
+                : `${needsMindReviewCount} speaker${needsMindReviewCount === 1 ? '' : 's'} waiting for AI review. Cards appear here as evaluations finish.`
+              : channel === 'telegram'
+                ? 'Once history sync has enough messages, a background hunt fills Mind with strong fits. You can still ask the agent to dig deeper.'
+                : 'Ask the agent to search the roster, evaluate speakers, and add insights here.'
+          }
+          hint={
+            telegramBusy
+              ? 'This tab updates as the hunt runs.'
+              : channel === 'telegram'
+                ? 'Try Sync if history is still landing, or ask: “Who needs review?”'
+                : 'Try: “Who needs review?” or attach a chat export.'
+          }
           accent="mind"
         />
       </div>

@@ -67,4 +67,15 @@ export const keys = {
   listenerHuntJob: (listenerId: string) => `listener:${listenerId}:hunt-job`,
   /** Set of listener ids with queued/running background hunts (cron drains). */
   huntJobQueue: () => 'queue:hunt:jobs',
+  /**
+   * Telegram listeners that need Mind pipeline work (auto-hunt safety + needsMindReview drain).
+   * Enqueued after productive sync/catch-up; drained by hunt cron.
+   */
+  telegramMindPipelineQueue: () => 'queue:telegram:mind-pipeline',
+  /** Cooldown marker so auto-hunt does not restart every sync tick. */
+  listenerTelegramAutoHuntAt: (listenerId: string) =>
+    `listener:${listenerId}:tg-auto-hunt-at`,
+  /** Member ids awaiting catch-up live-eval after Telegram forward sync. */
+  listenerTelegramPendingLiveEval: (listenerId: string) =>
+    `listener:${listenerId}:tg-pending-live-eval`,
 } as const

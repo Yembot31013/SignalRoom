@@ -27,11 +27,23 @@ export async function evaluateLiveGroupSpeaker(memberId: string): Promise<{
   try {
     let member = await getMember(memberId)
     if (!member) return { ran: false, addedToMind: false, skipped: 'missing' }
-    if (member.isBot) return { ran: false, addedToMind: false, skipped: 'bot' }
+
+    const clearReviewFlag = async (reason: string) => {
+      if (!member?.needsMindReview) return
+      member = await saveMember({ ...member, needsMindReview: false })
+      logger.debug(SCOPE, 'cleared needsMindReview', { memberId, reason })
+    }
+
+    if (member.isBot) {
+      await clearReviewFlag('bot')
+      return { ran: false, addedToMind: false, skipped: 'bot' }
+    }
     if (member.status === 'reached-out' || member.aiMindCategory === 'already-reached') {
+      await clearReviewFlag('already_reached')
       return { ran: false, addedToMind: false, skipped: 'already_reached' }
     }
     if (member.inboxLeadId) {
+      await clearReviewFlag('inbox_owned')
       return { ran: false, addedToMind: false, skipped: 'inbox_owned' }
     }
 
@@ -40,6 +52,7 @@ export async function evaluateLiveGroupSpeaker(memberId: string): Promise<{
       return { ran: false, addedToMind: false, skipped: 'inactive_listener' }
     }
     if (listener.avoidAdmins !== false && member.isAdmin) {
+      await clearReviewFlag('admin')
       return { ran: false, addedToMind: false, skipped: 'admin' }
     }
 

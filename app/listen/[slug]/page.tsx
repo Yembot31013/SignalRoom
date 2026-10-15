@@ -116,6 +116,15 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
           messagesIngested?: number
           participantsUpserted?: number
         } | null
+        needsMindReviewCount?: number
+        hunt?: {
+          status: string
+          active: boolean
+          evaluated: number
+          addedToMind: number
+          candidateCount: number
+          note: string
+        } | null
       }>(url),
     {
       // Stable roster — profile enrich merges into cache; do not poll/refetch.
@@ -129,12 +138,16 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
   const archive = roster?.archive ?? null
   const activity = roster?.activity ?? null
   const groupMemberTotal = roster?.groupMemberTotal ?? null
+  const needsMindReviewCount = roster?.needsMindReviewCount ?? 0
+  const hunt = roster?.hunt ?? null
 
-  // Soft-refresh only while Telegram sync/backfill is live. WhatsApp has no cursor cron —
-  // polling on archive.backfillDone forever was reshuffling the roster every 4s.
+  // Soft-refresh while Telegram sync/backfill or background Mind hunt is live.
   useEffect(() => {
     if (!listenerId || shell?.listener.channel !== 'telegram') return
-    const busy = sync?.activelyRunning === true || (archive != null && !archive.backfillDone)
+    const busy =
+      sync?.activelyRunning === true ||
+      (archive != null && !archive.backfillDone) ||
+      hunt?.active === true
     if (!busy) return
     const id = window.setInterval(() => {
       void mutateMembers()
@@ -145,6 +158,7 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
     shell?.listener.channel,
     sync?.activelyRunning,
     archive?.backfillDone,
+    hunt?.active,
     mutateMembers,
   ])
   const applyProfilePatches = useCallback(
@@ -414,6 +428,8 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
                 onMindChanged={refreshRoster}
                 onSoftRefresh={softRefreshRoster}
                 mindPulse={mindPulse}
+                needsMindReviewCount={needsMindReviewCount}
+                hunt={hunt}
                 onFocusMember={(member) => {
                   setRadarExpanded(false)
                   setAgentFocusPrompt(

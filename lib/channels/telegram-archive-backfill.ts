@@ -44,6 +44,8 @@ export type ArchiveBackfillResult = {
   groupMemberTotal?: number
   redFlag: boolean
   warning?: string
+  /** Speakers who received brand-new catch-up messages — Mind live-eval candidates. */
+  liveEvaluateMemberIds?: string[]
 }
 
 /**
@@ -181,7 +183,13 @@ async function walkOlderTelegramArchive(
       const written = await appendArchiveMessages(index, parsed.rows)
       index = written.index
       appended += written.appended
-      rosterSize = await promoteSpeakers(listener, parsed.rows, parsed.speakerMeta, rosterSize)
+      const promoted = await promoteSpeakers(
+        listener,
+        parsed.rows,
+        parsed.speakerMeta,
+        rosterSize,
+      )
+      rosterSize = promoted.rosterSize
 
       offsetId = parsed.oldestInPage
       const hitShortPage = batch.length < PAGE_SIZE
@@ -256,6 +264,7 @@ async function catchUpTelegramArchive(
   let warning: string | undefined
   let rosterSize = (await getKv().smembers(keys.listenerMembers(listener.id))).length
   const highWater = index.backfill.newestTelegramId ?? 0
+  const liveEvaluateMemberIds: string[] = []
 
   try {
     for (let page = 0; page < MAX_CATCHUP_PAGES_PER_RUN; page += 1) {
@@ -276,7 +285,11 @@ async function catchUpTelegramArchive(
       const written = await appendArchiveMessages(index, fresh)
       index = written.index
       appended += written.appended
-      rosterSize = await promoteSpeakers(listener, fresh, parsed.speakerMeta, rosterSize)
+      const promoted = await promoteSpeakers(listener, fresh, parsed.speakerMeta, rosterSize, {
+        collectLiveEval: true,
+      })
+      rosterSize = promoted.rosterSize
+      liveEvaluateMemberIds.push(...promoted.liveEvaluateMemberIds)
 
       const newestInFresh = Math.max(
         index.backfill.newestTelegramId ?? 0,
@@ -331,6 +344,9 @@ async function catchUpTelegramArchive(
     groupMemberTotal: index.groupMemberTotal,
     redFlag,
     ...(warning ? { warning } : {}),
+    ...(liveEvaluateMemberIds.length > 0
+      ? { liveEvaluateMemberIds: [...new Set(liveEvaluateMemberIds)] }
+      : {}),
   }
 }
 
@@ -385,7 +401,8 @@ async function promoteSpeakers(
   rows: ArchiveMessage[],
   speakerMeta: Map<string, { isBot: boolean; name: string }>,
   rosterSize: number,
-): Promise<number> {
+  options?: { collectLiveEval?: boolean },
+): Promise<{ rosterSize: number; liveEvaluateMemberIds: string[] }> {
   const bySender = new Map<string, ArchiveMessage[]>()
   for (const row of rows) {
     const list = bySender.get(row.senderId) ?? []
@@ -393,6 +410,7 @@ async function promoteSpeakers(
     bySender.set(row.senderId, list)
   }
   let nextSize = rosterSize
+  const liveEvaluateMemberIds: string[] = []
   const senderBatches = [...bySender.entries()]
   for (let i = 0; i < senderBatches.length; i += SPEAKER_UPSERT_CONCURRENCY) {
     const slice = senderBatches.slice(i, i + SPEAKER_UPSERT_CONCURRENCY)
@@ -407,18 +425,33 @@ async function promoteSpeakers(
       }),
     )
     for (const result of results) {
-      if (result === 'created') nextSize += 1
+      if (result.outcome === 'created') nextSize += 1
+      if (
+        options?.collectLiveEval &&
+        result.hadFresh &&
+        result.memberId &&
+        !result.blocked
+      ) {
+        liveEvaluateMemberIds.push(result.memberId)
+      }
     }
   }
-  return nextSize
+  return { rosterSize: nextSize, liveEvaluateMemberIds }
 }
 
 async function upsertSpeakerMessages(
   listener: Listener,
   rows: ArchiveMessage[],
   options: { isBot: boolean; rosterSize: number; allowCreate: boolean },
-): Promise<'created' | 'updated' | 'skipped'> {
-  if (rows.length === 0) return 'skipped'
+): Promise<{
+  outcome: 'created' | 'updated' | 'skipped'
+  memberId?: string
+  hadFresh: boolean
+  blocked: boolean
+}> {
+  if (rows.length === 0) {
+    return { outcome: 'skipped', hadFresh: false, blocked: false }
+  }
   const newest = rows[rows.length - 1]!
   const role = shouldExcludeChannelRole(
     { isBot: options.isBot },
@@ -437,8 +470,16 @@ async function upsertSpeakerMessages(
   if (prior) {
     const known = new Set(prior.messages.map((item) => item.id))
     const fresh = inbound.filter((item) => !known.has(item.id))
-    if (fresh.length === 0 && !options.isBot && !role.exclude) return 'updated'
-    const blocked = role.exclude || (listener.avoidAdmins !== false && prior.isAdmin)
+    if (fresh.length === 0 && !options.isBot && !role.exclude) {
+      return {
+        outcome: 'updated',
+        memberId: prior.id,
+        hadFresh: false,
+        blocked: false,
+      }
+    }
+    const blocked =
+      role.exclude === true || (listener.avoidAdmins !== false && prior.isAdmin === true)
     await saveMember({
       ...prior,
       isBot: options.isBot || prior.isBot,
@@ -464,14 +505,22 @@ async function upsertSpeakerMessages(
           }
         : {}),
     })
-    return 'updated'
+    return {
+      outcome: 'updated',
+      memberId: prior.id,
+      hadFresh: fresh.length > 0,
+      blocked,
+    }
   }
 
-  if (!options.allowCreate) return 'skipped'
+  if (!options.allowCreate) {
+    return { outcome: 'skipped', hadFresh: false, blocked: false }
+  }
 
-  const blocked = role.exclude
+  const blocked = role.exclude === true
+  const memberId = createId('mem')
   await saveMember({
-    id: createId('mem'),
+    id: memberId,
     workspaceId: listener.workspaceId,
     listenerId: listener.id,
     channelUserId: handle,
@@ -491,5 +540,10 @@ async function upsertSpeakerMessages(
       : 'Seen speaking in archived group history.',
     messages: inbound.slice(-SPEAKER_HISTORY_KEEP),
   })
-  return 'created'
+  return {
+    outcome: 'created',
+    memberId,
+    hadFresh: inbound.length > 0,
+    blocked,
+  }
 }

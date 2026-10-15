@@ -7,6 +7,7 @@ import { enqueueArchiveBackfill } from '@/lib/listeners/archive-backfill-queue'
 import { syncListenerChannelRoster } from '@/lib/listeners/sync-channel-roster'
 import { resolveTelegramSyncStatus } from '@/lib/listeners/telegram-sync-status'
 import { healWhatsAppMindRoster } from '@/lib/channels/wa-mind-heal'
+import { getBackgroundHuntStatus } from '@/lib/hunt/background-hunt'
 import { listMembers, requireListener } from '@/lib/repos'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
 
@@ -79,10 +80,27 @@ export async function GET(_request: Request, { params }: Params): Promise<Respon
       messages: [] as typeof member.messages,
     }))
 
+    const needsMindReviewCount = members.filter((row) => row.needsMindReview === true).length
+    const huntStatus = await getBackgroundHuntStatus(listener.id)
+    const huntJob = huntStatus.job
+    const huntActive =
+      huntJob?.status === 'queued' || huntJob?.status === 'running'
+
     return ok({
       members: leanMembers,
       total: leanMembers.length,
       groupMemberTotal: archive?.groupMemberTotal ?? null,
+      needsMindReviewCount,
+      hunt: huntJob
+        ? {
+            status: huntJob.status,
+            active: huntActive,
+            evaluated: huntJob.stats.evaluated,
+            addedToMind: huntJob.stats.addedToMind,
+            candidateCount: huntJob.candidates.length,
+            note: huntStatus.note,
+          }
+        : null,
       archive: archive
         ? {
             messageCount: archive.messageCount,

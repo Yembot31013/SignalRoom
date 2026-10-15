@@ -4,6 +4,7 @@ import {
   listArchiveBackfillQueue,
 } from '@/lib/listeners/archive-backfill-queue'
 import { syncListenerChannelRoster } from '@/lib/listeners/sync-channel-roster'
+import { maybeAutoStartTelegramHunt } from '@/lib/listeners/telegram-mind-pipeline'
 import { resolveTelegramSyncStatus } from '@/lib/listeners/telegram-sync-status'
 import { logger } from '@/lib/logger'
 import { getListener } from '@/lib/repos'
@@ -60,6 +61,7 @@ export async function GET(request: Request): Promise<Response> {
       const archive = await getMessageArchive(listenerId)
       if (archive?.backfill.done) {
         await dequeueArchiveBackfill(listenerId)
+        await maybeAutoStartTelegramHunt(listener).catch(() => undefined)
         results.push({
           listenerId,
           skipped: true,
@@ -77,6 +79,11 @@ export async function GET(request: Request): Promise<Response> {
         participantLimit: 40,
         archiveOnly: false,
       })
+      // Safety net: sync already runs afterTelegramSyncMindWork; re-try auto-hunt if
+      // archive was marked done without a hunt (e.g. prior pass skipped).
+      if (!sync.skipped && sync.archiveMessageCount > 0) {
+        await maybeAutoStartTelegramHunt(listener).catch(() => undefined)
+      }
       results.push({
         listenerId,
         skipped: sync.skipped,

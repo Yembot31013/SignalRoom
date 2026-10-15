@@ -20,6 +20,7 @@ import {
   releaseTelegramSyncLock,
   setTelegramSyncStatus,
 } from '@/lib/listeners/telegram-sync-status'
+import { afterTelegramSyncMindWork } from '@/lib/listeners/telegram-mind-pipeline'
 
 /** Lean participant sample for names — full group lives in the message archive. */
 const DEFAULT_PARTICIPANT_LIMIT = 80
@@ -83,6 +84,7 @@ export async function syncListenerChannelRoster(
   let backfillDone = false
   let redFlag = false
   let warning: string | undefined
+  let liveEvaluateMemberIds: string[] = []
 
   try {
     await setTelegramSyncStatus(listener.id, {
@@ -97,6 +99,7 @@ export async function syncListenerChannelRoster(
     archiveMessageCount = archive.archiveMessageCount
     groupMemberTotal = archive.groupMemberTotal
     backfillDone = archive.done
+    liveEvaluateMemberIds = archive.liveEvaluateMemberIds ?? []
     if (archive.redFlag) {
       redFlag = true
       warning = archive.warning
@@ -174,6 +177,22 @@ export async function syncListenerChannelRoster(
     logger.warn('telegram.sync', 'sync failed', { listenerId: listener.id, error: message })
   } finally {
     await releaseTelegramSyncLock(listener.id)
+  }
+
+  // Mind work runs after the sync lock is released (LLM hunt/eval must not block Syncing…).
+  if (!redFlag || archiveMessageCount > 0) {
+    await afterTelegramSyncMindWork({
+      listener,
+      archiveMessageCount,
+      messagesIngested,
+      backfillDone,
+      liveEvaluateMemberIds,
+    }).catch((error) => {
+      logger.warn('telegram.sync', 'mind pipeline after sync failed', {
+        listenerId: listener.id,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    })
   }
 
   return {
