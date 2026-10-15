@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { getMessageArchive, searchMessageArchive } from '@/lib/channels/message-archive'
+import { isTelegramThrottleError } from '@/lib/channels/telegram-errors'
 import { searchTelegramGroupMessages } from '@/lib/channels/telegram-message-search'
 import { telegramClientFromSession } from '@/lib/channels/telegram-login'
 import { getConnection, getListener, listMembers } from '@/lib/repos'
@@ -176,7 +177,7 @@ export function createSearchGroupMessagesTool(ctx: AgentToolContext) {
               }
             } catch (error) {
               const message = error instanceof Error ? error.message : String(error)
-              redFlag = /FLOOD|RATE|WAIT/i.test(message)
+              redFlag = isTelegramThrottleError(message)
               liveNote = redFlag
                 ? ` Live Telegram search rate-limited.`
                 : ` Live search failed: ${message.slice(0, 80)}.`

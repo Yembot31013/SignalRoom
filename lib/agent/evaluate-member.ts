@@ -10,7 +10,7 @@ import {
   draftAngleForRole,
   signalRoleInstructions,
 } from '@/lib/agent/signal-role'
-import { isWaSendableHandle } from '@/lib/channels/sendable-handle'
+import { resolveWaSendableHandle } from '@/lib/channels/sendable-handle'
 import { compactLearningsBlock } from '@/lib/agent/learnings-brief'
 import { projectBriefCompact } from '@/lib/docs/brief'
 import { getListener, getTargetingScope, getWorkspace, saveMember } from '@/lib/repos'
@@ -89,11 +89,44 @@ export async function evaluateMemberMind(input: {
     }
   }
 
-  const workspace = await getWorkspace(member.workspaceId)
+  let working = member
+  if (listener.channel === 'whatsapp') {
+    const sendable = resolveWaSendableHandle({
+      handle: working.channelUserId,
+      texts: [working.lastSnippet, ...working.messages.map((row) => row.text)],
+    })
+    if (!sendable) {
+      const next = await saveMember({
+        ...working,
+        inMind: false,
+        needsMindReview: false,
+        aiMindCategory:
+          working.aiMindCategory === 'should-reach' ? 'cant-reach-yet' : working.aiMindCategory,
+        reasoning:
+          working.reasoning ||
+          'No sendable WhatsApp number (LID / junk id) — skip Mind until a real phone appears.',
+      })
+      return {
+        memberId: next.id,
+        aiMindCategory: next.aiMindCategory,
+        status: next.status,
+        aiMindThought: next.aiMindThought,
+        reasoning: next.reasoning,
+        intentScore: next.intentScore ?? 0,
+        skipped: true,
+        skipReason: 'not_sendable',
+      }
+    }
+    if (sendable !== working.channelUserId) {
+      working = await saveMember({ ...working, channelUserId: sendable })
+    }
+  }
+
+  const workspace = await getWorkspace(working.workspaceId)
   const targeting = listener.targetingScopeId
     ? await getTargetingScope(listener.targetingScopeId)
     : null
-  const history = member.messages
+  const history = working.messages
     .slice(-24)
     .map((row) => `[${row.time}] ${row.text}`)
     .join('\n')
@@ -103,18 +136,18 @@ export async function evaluateMemberMind(input: {
     workspace?.docs.positioning.solution.value?.trim() ||
     undefined
   const signalRole = classifySignalRole([
-    member.lastSnippet,
-    ...member.messages.map((row) => row.text),
+    working.lastSnippet,
+    ...working.messages.map((row) => row.text),
   ])
-  const heuristic = heuristicEvaluate(member, offerLine, signalRole)
+  const heuristic = heuristicEvaluate(working, offerLine, signalRole)
   let judgment = heuristic
 
-  if (hasAnyAiKey() && pickConfiguredModelId() && (history.trim() || member.lastSnippet.trim())) {
+  if (hasAnyAiKey() && pickConfiguredModelId() && (history.trim() || working.lastSnippet.trim())) {
     try {
       const modelId = pickConfiguredModelId()!
       const learnings = await compactLearningsBlock({
-        workspaceId: member.workspaceId,
-        listenerId: member.listenerId,
+        workspaceId: working.workspaceId,
+        listenerId: working.listenerId,
       })
       const { output } = await generateText({
         model: resolveLanguageModel(modelId),
@@ -123,6 +156,7 @@ export async function evaluateMemberMind(input: {
           'Never invent quotes. Ground only on their message history + the listener purpose/brief.',
           'If history is thin or no pain signal: cant-reach-yet / passive — do not force outreach.',
           'should-reach + high-intent only when a clear pain or buying signal appears.',
+          'Never invent or guess a phone number. If the handle is not a real WhatsApp number, do not recommend should-reach.',
           signalRoleInstructions(),
           'If Operator learnings say shipper / referral follow-up, proposedDraft must NOT pitch dispatch software.',
           'proposedDraft: natural WhatsApp/Telegram first DM (never a group post, never a formal email). Match the signal role.',
@@ -145,10 +179,10 @@ export async function evaluateMemberMind(input: {
             : workspace?.docs.commercial.calendarLink.value
               ? `Booking link (do NOT put in proposedDraft first DM): ${workspace.docs.commercial.calendarLink.value}`
               : '',
-          `Member: ${member.name} (${member.channelUserId})`,
+          `Member: ${working.name} (${working.channelUserId})`,
           `Heuristic signal role: ${signalRole} — ${draftAngleForRole(signalRole)}`,
-          `Messages count: ${member.messagesCount}`,
-          `Last snippet: ${member.lastSnippet || '(none)'}`,
+          `Messages count: ${working.messagesCount}`,
+          `Last snippet: ${working.lastSnippet || '(none)'}`,
           'History:',
           history || '(empty)',
         ]
@@ -163,12 +197,18 @@ export async function evaluateMemberMind(input: {
   }
 
   const canMindOnWhatsApp =
-    listener.channel !== 'whatsapp' || isWaSendableHandle(member.channelUserId)
+    listener.channel !== 'whatsapp' ||
+    Boolean(
+      resolveWaSendableHandle({
+        handle: working.channelUserId,
+        texts: [working.lastSnippet, ...working.messages.map((row) => row.text)],
+      }),
+    )
   const shouldAddToMind = Boolean(input.addToMind) && canMindOnWhatsApp
   const stamped = nowIso()
 
   const next = await saveMember({
-    ...member,
+    ...working,
     status: judgment.status,
     aiMindCategory: judgment.aiMindCategory,
     aiMindThought: judgment.aiMindThought,
@@ -181,10 +221,10 @@ export async function evaluateMemberMind(input: {
     ...(shouldAddToMind
       ? {
           inMind: true,
-          mindAddedAt: member.mindAddedAt ?? stamped,
+          mindAddedAt: working.mindAddedAt ?? stamped,
         }
       : {}),
-    ...(!canMindOnWhatsApp && member.inMind ? { inMind: false } : {}),
+    ...(!canMindOnWhatsApp && working.inMind ? { inMind: false } : {}),
   })
 
   return {

@@ -46,6 +46,7 @@ export type RadarMember = {
   aiMindCategory?: string
   aiMindThought?: string
   inMind?: boolean
+  needsMindReview?: boolean
   mindAddedAt?: string
   aiMindUpdatedAt?: string
   proposedDraft?: string
@@ -83,6 +84,7 @@ export function ListenerRadarPanel({
   onProfilesUpdated,
   onFocusMember,
   onMindChanged,
+  onSoftRefresh,
   mindPulse = 0,
 }: {
   channel: 'whatsapp' | 'telegram'
@@ -110,6 +112,8 @@ export function ListenerRadarPanel({
   onFocusMember?: (member: RadarMember) => void
   /** After Mind approve / skip so parent can revalidate members. */
   onMindChanged?: () => void
+  /** Quiet roster revalidate (no Mind-tab switch) while background live-eval runs. */
+  onSoftRefresh?: () => void
   /** Bumped when agent tools mutate Mind — switches to the Mind tab. */
   mindPulse?: number
 }) {
@@ -186,15 +190,38 @@ export function ListenerRadarPanel({
   const mindFeedAll = useMemo(
     () =>
       [...members]
-        .filter((member) => member.inMind === true)
+        .filter((member) => {
+          if (member.inMind !== true) return false
+          // Never surface LID / junk WA ids on Mind — quality over volume.
+          if (channel === 'whatsapp' && !isWaSendableHandle(member.channelUserId || '')) {
+            return false
+          }
+          return true
+        })
         .sort((a, b) => {
           const aReady = isReadyToApprove(a) ? 1 : 0
           const bReady = isReadyToApprove(b) ? 1 : 0
           if (aReady !== bReady) return bReady - aReady
           return (b.messagesCount ?? 0) - (a.messagesCount ?? 0)
         }),
+    [members, channel],
+  )
+
+  const hasPendingMindEval = useMemo(
+    () =>
+      members.some(
+        (member) => member.needsMindReview === true || member.status === 'evaluating',
+      ),
     [members],
   )
+
+  // Soft-poll only while a live-eval is in flight so after() success/failure lands
+  // in Mind without a hard refresh (and without forever-polling the roster).
+  useEffect(() => {
+    if (!onSoftRefresh || !hasPendingMindEval) return
+    const id = window.setInterval(() => onSoftRefresh(), 8000)
+    return () => window.clearInterval(id)
+  }, [onSoftRefresh, hasPendingMindEval])
   const mindFeed = useMemo(
     () => (mindReadyOnly ? mindFeedAll.filter((member) => isReadyToApprove(member)) : mindFeedAll),
     [mindFeedAll, mindReadyOnly],

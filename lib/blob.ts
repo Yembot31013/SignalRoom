@@ -31,6 +31,9 @@ export async function storeBlob(
     access: 'public',
     contentType,
     token: env.BLOB_READ_WRITE_TOKEN,
+    // Archive/sync retries can rewrite the same logical chunk path after a
+    // partial failure — without this, Vercel throws and Telegram backfill pauses.
+    allowOverwrite: true,
   })
   return { url: blob.url, pathname: blob.pathname }
 }

@@ -20,7 +20,6 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react'
-import { LearningsPanel } from '@/components/docs/learnings-panel'
 import {
   ChipEditor,
   CriteriaEditor,
@@ -401,8 +400,6 @@ export function ListenerTargetingBrief({
           </p>
         ) : null}
       </div>
-
-      <LearningsPanel listenerId={listenerId} compact />
 
       {renderBookingLinkSection()}
       {renderTextSection(

@@ -194,6 +194,10 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
     setMindPulse((pulse) => pulse + 1)
   }, [mutateMembers])
 
+  const softRefreshRoster = useCallback(() => {
+    void mutateMembers()
+  }, [mutateMembers])
+
   return (
     <Shell>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -408,6 +412,7 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
                 onTargetingSaved={() => void mutateShell()}
                 onProfilesUpdated={applyProfilePatches}
                 onMindChanged={refreshRoster}
+                onSoftRefresh={softRefreshRoster}
                 mindPulse={mindPulse}
                 onFocusMember={(member) => {
                   setRadarExpanded(false)

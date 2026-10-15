@@ -6,6 +6,7 @@ import { AppError, errorResponse, ok } from '@/lib/errors'
 import { enqueueArchiveBackfill } from '@/lib/listeners/archive-backfill-queue'
 import { syncListenerChannelRoster } from '@/lib/listeners/sync-channel-roster'
 import { resolveTelegramSyncStatus } from '@/lib/listeners/telegram-sync-status'
+import { healWhatsAppMindRoster } from '@/lib/channels/wa-mind-heal'
 import { listMembers, requireListener } from '@/lib/repos'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
 
@@ -24,7 +25,10 @@ export async function GET(_request: Request, { params }: Params): Promise<Respon
     if (listener.workspaceId !== workspace.id) {
       throw new AppError('forbidden', 'Listener is not in this workspace.')
     }
-    const members = await listMembers(listener.id)
+    let members = await listMembers(listener.id)
+    if (listener.channel === 'whatsapp') {
+      members = await healWhatsAppMindRoster(members)
+    }
     members.sort((a, b) => {
       const byCount = (b.messagesCount ?? 0) - (a.messagesCount ?? 0)
       if (byCount !== 0) return byCount

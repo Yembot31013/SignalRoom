@@ -13,6 +13,7 @@ import {
   filterMessagesNewerThan,
   shouldStopBackfillForBudget,
 } from '@/lib/channels/telegram-archive-budget'
+import { isTelegramThrottleError } from '@/lib/channels/telegram-errors'
 import { resolveTelegramMemberCount } from '@/lib/channels/telegram-group-meta'
 import { telegramClientFromSession } from '@/lib/channels/telegram-login'
 import { createId } from '@/lib/ids'
@@ -203,7 +204,7 @@ async function walkOlderTelegramArchive(
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    redFlag = /FLOOD|RATE|WAIT|AUTH_KEY/i.test(message)
+    redFlag = isTelegramThrottleError(message)
     warning = redFlag
       ? `Telegram rate-limited archive backfill (${message.slice(0, 100)}). Cron will resume later.`
       : message.slice(0, 160)
@@ -297,7 +298,7 @@ async function catchUpTelegramArchive(
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    redFlag = /FLOOD|RATE|WAIT|AUTH_KEY/i.test(message)
+    redFlag = isTelegramThrottleError(message)
     warning = redFlag
       ? `Telegram rate-limited archive catch-up (${message.slice(0, 100)}).`
       : message.slice(0, 160)

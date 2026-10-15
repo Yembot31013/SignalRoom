@@ -1,5 +1,6 @@
 import { recordArchiveActivity } from '@/lib/channels/archive-activity'
 import { storeTextBlob } from '@/lib/blob'
+import { createId } from '@/lib/ids'
 import { getKv } from '@/lib/kv'
 import { keys } from '@/lib/repos/keys'
 import { nowIso } from '@/lib/schemas'
@@ -123,7 +124,8 @@ export async function appendArchiveMessages(
   for (let i = 0; i < fresh.length; i += CHUNK_SIZE) {
     const batch = fresh.slice(i, i + CHUNK_SIZE)
     const chunkIndex = next.chunkCount
-    const pathname = `signalroom/${next.workspaceId}/archive/${next.listenerId}/chunk-${chunkIndex}.jsonl`
+    // Unique pathname per write so concurrent syncs never collide on chunk-N.jsonl.
+    const pathname = `signalroom/${next.workspaceId}/archive/${next.listenerId}/chunk-${chunkIndex}-${createId('chk')}.jsonl`
     const body = batch.map((row) => JSON.stringify(row)).join('\n') + '\n'
     const stored = await storeTextBlob(pathname, body, 'application/x-ndjson')
     const memoryKey =

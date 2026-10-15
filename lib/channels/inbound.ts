@@ -30,17 +30,20 @@ import {
 import { indexSystemDmAliases, resolveSystemInitiatedLead } from '@/lib/channels/system-dm'
 import { tryArchiveWassenderChat } from '@/lib/channels/wassender-client'
 import { jidToHandle } from '@/lib/channels/wassender-parse'
-import { refreshQueuedReplyOnInbound } from '@/lib/leads/refresh-queued-reply'
 import type { DeliveryStatus, ParsedInboundMessage, ParsedWebhookEvent } from '@/lib/channels/types'
 import type { GroupMember, Lead, Listener, ThreadMessage } from '@/lib/schemas'
 
 type MessageAnchor = { kind: 'member' | 'lead'; id: string }
 
-type IngestResult = {
+export type IngestResult = {
   accepted: boolean
   duplicate?: boolean
   ignored?: boolean
   reason?: string
+  /** Member ids to re-evaluate after the webhook responds (use Next `after()`). */
+  pendingLiveEvaluateMemberIds?: string[]
+  /** Lead id to refresh queued reply after the webhook responds. */
+  pendingQueuedReplyRefreshLeadId?: string
 }
 
 export async function ingestWebhookEvent(
@@ -169,6 +172,11 @@ export async function ingestInboundMessage(
     // Searchable archive (Telegram history + WhatsApp live) — best-effort.
     void appendLiveMessageToArchive(listener, message).catch(() => undefined)
   }
+  // Live path only (not quiet backfill): hand member ids to the route so it can
+  // schedule evaluate via Next `after()` — never block Wasender's webhook ACK.
+  const pendingLiveEvaluateMemberIds = quiet
+    ? undefined
+    : [...new Set(storedUnder.map((row) => row.memberId))]
   log('webhook.inbound', 'stored group message', {
     channel,
     groupId: message.groupId,
@@ -178,8 +186,16 @@ export async function ingestInboundMessage(
     listenerCount: listeners.length,
     storedUnder,
     reason: 'stored_group',
+    liveEvaluateQueued: Boolean(pendingLiveEvaluateMemberIds?.length),
   })
-  return { accepted: true, duplicate: false, reason: 'stored_group' }
+  return {
+    accepted: true,
+    duplicate: false,
+    reason: 'stored_group',
+    ...(pendingLiveEvaluateMemberIds?.length
+      ? { pendingLiveEvaluateMemberIds }
+      : {}),
+  }
 }
 
 async function upsertGroupMember(listener: Listener, message: ParsedInboundMessage): Promise<string> {
@@ -310,14 +326,6 @@ async function ingestDirectReply(
   if (needsProfileRefresh(lead)) {
     void enrichLeadProfile(lead).catch(() => undefined)
   }
-  // If a reply is already queued, rewrite/cancel it from the full thread and adjust labels.
-  const refresh = await refreshQueuedReplyOnInbound(lead.id).catch((error) => {
-    logger.error('webhook.inbound', 'queued-reply refresh failed', {
-      leadId: lead.id,
-      error: error instanceof Error ? error.message : String(error),
-    })
-    return null
-  })
   // Replies un-archive on the phone — tuck outreach chats back so they stay out of the main list.
   if (channel === 'whatsapp') {
     void tryArchiveWassenderChat(handle).catch(() => undefined)
@@ -330,9 +338,15 @@ async function ingestDirectReply(
     listenerId: lead.listenerId,
     textPreview: message.text.slice(0, 80),
     reason: 'stored_dm',
-    queuedReplyAction: refresh?.action ?? 'none',
+    queuedReplyRefreshPending: true,
   })
-  return { accepted: true, duplicate: false, reason: 'stored_dm' }
+  // Queued-reply rewrite (LLM) runs after the webhook ACK via Next `after()`.
+  return {
+    accepted: true,
+    duplicate: false,
+    reason: 'stored_dm',
+    pendingQueuedReplyRefreshLeadId: lead.id,
+  }
 }
 
 async function claimMessage(channel: 'whatsapp' | 'telegram', externalId: string): Promise<boolean> {

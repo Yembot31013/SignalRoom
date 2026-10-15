@@ -1,5 +1,7 @@
+import { after } from 'next/server'
 import { ensureChannelAdapters, getChannelAdapter } from '@/lib/channels'
 import { ingestWebhookEvent } from '@/lib/channels/inbound'
+import { runWebhookAfterWork } from '@/lib/channels/webhook-after'
 import {
   buildWebhookRequestTrace,
   explainIngestDecision,
@@ -84,6 +86,14 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const result = await ingestWebhookEvent('whatsapp', parsed)
+    const hasAfterWork = Boolean(
+      result.pendingLiveEvaluateMemberIds?.length || result.pendingQueuedReplyRefreshLeadId,
+    )
+    if (hasAfterWork) {
+      after(() => {
+        void runWebhookAfterWork(result)
+      })
+    }
     logger.info('webhook.whatsapp', explainIngestDecision(result), {
       event: eventHint || parsed.kind,
       kind: parsed.kind,
@@ -93,12 +103,19 @@ export async function POST(request: Request): Promise<Response> {
       reason: result.reason,
       path: requestTrace.path,
       ms: Date.now() - started,
+      afterWork: hasAfterWork,
     })
     logger.info(
       'webhook.whatsapp',
       `Finished ${result.accepted ? 'accepted' : 'not accepted'} in ${Date.now() - started}ms.`,
     )
-    return ok({ received: true, ...result })
+    return ok({
+      received: true,
+      accepted: result.accepted,
+      duplicate: result.duplicate,
+      ignored: result.ignored,
+      reason: result.reason,
+    })
   } catch (error) {
     logger.error('webhook.whatsapp', 'Handler FAILED — unexpected error before done.', {
       path: requestTrace.path,

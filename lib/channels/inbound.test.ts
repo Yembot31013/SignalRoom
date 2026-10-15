@@ -195,7 +195,11 @@ describe('webhook ingest', () => {
         isDirect: true,
       },
     })
-    expect(result).toMatchObject({ accepted: true, duplicate: false })
+    expect(result).toMatchObject({
+      accepted: true,
+      duplicate: false,
+      pendingQueuedReplyRefreshLeadId: 'lead_1',
+    })
     const lead = await getLead('lead_1')
     expect(lead?.messages.some((item) => item.id === 'dm.reply' && item.sender === 'lead')).toBe(
       true,

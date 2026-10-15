@@ -1,5 +1,6 @@
 import { shouldExcludeChannelRole } from '@/lib/channels/member-roles'
 import { backfillTelegramMessageArchive } from '@/lib/channels/telegram-archive-backfill'
+import { isTelegramThrottleError } from '@/lib/channels/telegram-errors'
 import {
   listTelegramParticipants,
   listTelegramPrivilegedParticipants,
@@ -160,7 +161,7 @@ export async function syncListenerChannelRoster(
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    redFlag = /FLOOD|RATE|WAIT|AUTH_KEY/i.test(message)
+    redFlag = isTelegramThrottleError(message)
     warning = message.slice(0, 180)
     await enqueueArchiveBackfill(listener.id)
     await setTelegramSyncStatus(listener.id, {
