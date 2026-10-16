@@ -22,4 +22,16 @@ describe('shouldExcludeChannelRole', () => {
     expect(shouldExcludeChannelRole({}).exclude).toBe(false)
     expect(shouldExcludeChannelRole({ isAdmin: false, isBot: false }).exclude).toBe(false)
   })
+
+  it('excludes management-style display names even without isAdmin', () => {
+    expect(
+      shouldExcludeChannelRole({ displayName: 'Gofernets Management' }).exclude,
+    ).toBe(true)
+    expect(
+      shouldExcludeChannelRole(
+        { displayName: 'Gofernets Management' },
+        { avoidAdmins: false },
+      ).exclude,
+    ).toBe(false)
+  })
 })

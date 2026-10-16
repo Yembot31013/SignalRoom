@@ -281,6 +281,43 @@ describe('telegram mind pipeline', () => {
     expect(member?.needsMindReview).toBe(false)
   })
 
+  it('re-evaluates in-Mind cards queued for re-classify', async () => {
+    await saveListener(tgListener())
+    await saveMember({
+      id: 'mem_reeval',
+      workspaceId: 'ws_1',
+      listenerId: 'lsn_tg',
+      channelUserId: '303',
+      name: 'Yogi Express Logistics',
+      company: '',
+      messagesCount: 8,
+      status: 'high-intent',
+      aiMindCategory: 'should-reach',
+      aiMindThought: 'Signal looks like a shipper',
+      signalRole: 'fleet',
+      inMind: true,
+      needsMindReview: true,
+      lastSnippet: 'Rider at Ayobo send us to Agege Ogba Berger',
+      reasoning: 'Queued for re-classify',
+      lastActiveAt: '2026-10-15T10:00:00.000Z',
+      messages: [
+        {
+          id: 'm1',
+          text: 'Rider at Ayobo send us to Agege Ogba Berger',
+          time: '2026-10-15T10:00:00.000Z',
+          direction: 'received',
+        },
+      ],
+    })
+
+    const drain = await drainTelegramNeedsMindReview('lsn_tg')
+    expect(drain.evaluated).toBe(1)
+    const member = await getMember('mem_reeval')
+    expect(member?.inMind).toBe(true)
+    expect(member?.needsMindReview).toBe(false)
+    expect(member?.signalRole).toBe('fleet')
+  })
+
   it('queues catch-up live evals and drains them on pipeline tick', async () => {
     await saveListener(tgListener())
     await seedReadyArchive('lsn_tg')

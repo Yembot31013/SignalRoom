@@ -8,8 +8,11 @@ import {
 import {
   classifySignalRole,
   draftAngleForRole,
+  looksLikeGroupManagement,
+  looksLikeGroupStaffContent,
   signalRoleInstructions,
 } from '@/lib/agent/signal-role'
+import { shouldExcludeChannelRole } from '@/lib/channels/member-roles'
 import {
   hydrateMemberFromArchive,
   pickEvidenceQuote,
@@ -40,6 +43,10 @@ const evaluateOutputSchema = z.object({
   evidenceQuote: z.string().max(280).optional(),
   /** One-line behaviour pattern grounded in their posts (for draft voice). */
   behaviorPattern: z.string().max(220).optional(),
+  /** Role label for filters — fleet | shipper | unclear (or brief-aligned synonym). */
+  signalRole: z.enum(['fleet', 'shipper', 'unclear']).optional(),
+  /** Short thinking flow the operator can read. */
+  mindThinking: z.string().max(500).optional(),
 })
 
 export type EvaluateMemberResult = z.infer<typeof evaluateOutputSchema> & {
@@ -58,10 +65,28 @@ export async function evaluateMemberMind(input: {
   if (!listener) {
     return skipped(member.id, 'Listener missing')
   }
-  if (member.isBot || (listener.avoidAdmins !== false && member.isAdmin)) {
-    const reasoning = member.isBot
-      ? 'Bot / helper account — not a human lead.'
-      : 'Skipped for outreach because avoidAdmins is enabled.'
+  const roleGate = shouldExcludeChannelRole(
+    {
+      isBot: member.isBot,
+      isAdmin: member.isAdmin,
+      displayName: member.name,
+      handle: member.channelUserId,
+    },
+    { avoidAdmins: listener.avoidAdmins },
+  )
+  const staffContent = looksLikeGroupStaffContent(
+    [member.lastSnippet, ...(member.messages ?? []).map((row) => row.text)],
+    { groupName: listener.name },
+  )
+  if (
+    roleGate.exclude ||
+    looksLikeGroupManagement(member.name, member.channelUserId) ||
+    staffContent
+  ) {
+    const reasoning = staffContent
+      ? 'Group staff / welcome-onboarding post — not an outreach target.'
+      : roleGate.reason ||
+        'Group management / admin-style account — not an outreach target.'
     const next = await saveMember({
       ...member,
       status: 'excluded',
@@ -70,6 +95,10 @@ export async function evaluateMemberMind(input: {
       reasoning,
       inMind: false,
       needsMindReview: false,
+      signalRole: 'unclear',
+      proposedDraft: undefined,
+      outreachDirection: undefined,
+      mindThinking: undefined,
     })
     return {
       memberId: next.id,
@@ -79,7 +108,13 @@ export async function evaluateMemberMind(input: {
       reasoning: next.reasoning,
       intentScore: 0,
       skipped: true,
-      skipReason: member.isBot ? 'bot_excluded' : 'admin_excluded',
+      skipReason: member.isBot
+        ? 'bot_excluded'
+        : staffContent
+          ? 'staff_excluded'
+          : looksLikeGroupManagement(member.name, member.channelUserId)
+            ? 'management_excluded'
+            : 'admin_excluded',
     }
   }
   if (!input.force && (member.status === 'reached-out' || member.aiMindCategory === 'already-reached')) {
@@ -146,11 +181,11 @@ export async function evaluateMemberMind(input: {
     workspace?.docs.positioning.oneLiner.value?.trim() ||
     workspace?.docs.positioning.solution.value?.trim() ||
     undefined
-  const signalRole = classifySignalRole([
-    working.lastSnippet,
-    ...working.messages.map((row) => row.text),
-  ])
-  const heuristic = heuristicEvaluate(working, offerLine, signalRole)
+  const heuristicRole = classifySignalRole(
+    [working.lastSnippet, ...working.messages.map((row) => row.text)],
+    { name: working.name },
+  )
+  const heuristic = heuristicEvaluate(working, offerLine, heuristicRole)
   let judgment = heuristic
 
   if (hasAnyAiKey() && pickConfiguredModelId() && (history.trim() || working.lastSnippet.trim())) {
@@ -164,18 +199,24 @@ export async function evaluateMemberMind(input: {
         model: resolveLanguageModel(modelId),
         instructions: [
           'You evaluate one WhatsApp/Telegram group member for SignalRoom outreach.',
-          'Never invent quotes. Ground only on their FULL message history below + the listener purpose/brief.',
-          'Judge the person across multiple posts when available — not a single line in isolation.',
+          'Never invent quotes. Ground only on their FULL message history below + THIS workspace purpose/brief/learnings.',
+          'Judge across multiple posts + their display name — not a single line in isolation.',
+          'A name containing Logistics / Express / Courier / Fleet is usually a capacity operator (fleet), even if they posted a route.',
+          'Group Management / Admin / Official — exclude, never draft outreach.',
+          'Room staff welcome/onboarding that names THIS listener/group (Install App, vehicle docs, Message support) — exclude / blacklist.',
           'If history is thin or no pain signal: cant-reach-yet / passive — do not force outreach.',
-          'should-reach + high-intent only when a clear pain or buying signal appears.',
+          'should-reach + high-intent only when a clear fit for THIS workspace ICP appears.',
           'Never invent or guess a phone number. If the handle is not a real WhatsApp number, do not recommend should-reach.',
           signalRoleInstructions(),
-          'If Operator learnings say shipper / referral follow-up, proposedDraft must NOT pitch dispatch software.',
-          'proposedDraft: natural WhatsApp/Telegram first DM (never a group post, never a formal email). Match the signal role and any repeating behaviour pattern.',
-          'outreachDirection: who + role (fleet|shipper) + pain cited + first-DM angle (operator-facing, not the message body).',
-          'aiMindThought: one plain operator-facing paragraph — name the role (fleet vs shipper), what you think from their pattern across posts, and why reach or wait.',
+          'proposedDraft must quote ONLY the workspace brief/learnings offer. NEVER invent “connect you with a courier/rider/fleet” unless that is literally the offer.',
+          'If role is shipper and the ICP/offer is fleet or ops software: cant-reach-yet, empty proposedDraft, do not push Mind.',
+          'If role is fleet: pitch the brief offer to them.',
+          'outreachDirection: plain words — who they are, why we care, what first DM does.',
+          'aiMindThought: 2–4 plain sentences a non-technical operator gets — who, why reach or skip, what we will say.',
+          'mindThinking: explain like to a smart teen — (1) what I noticed (2) what that means (3) what I will do. No jargon.',
+          'signalRole: fleet | shipper | unclear (required). unclear = not enough signal — do not invent a role.',
           'evidenceQuote: copy ONE exact line from History that best proves your call (empty if none).',
-          'behaviorPattern: optional one short line on how they show up (hiring often, posting loads, silent lurker, etc.).',
+          'behaviorPattern: optional one short line on how they show up.',
           outreachVoiceInstructions(listener.channel === 'telegram' ? 'telegram' : 'whatsapp'),
         ].join('\n'),
         prompt: [
@@ -193,8 +234,9 @@ export async function evaluateMemberMind(input: {
             : workspace?.docs.commercial.calendarLink.value
               ? `Booking link (do NOT put in proposedDraft first DM): ${workspace.docs.commercial.calendarLink.value}`
               : '',
-          `Member: ${working.name} (${working.channelUserId})`,
-          `Heuristic signal role: ${signalRole} — ${draftAngleForRole(signalRole)}`,
+          `Member display name: ${working.name}`,
+          `Handle: ${working.channelUserId}`,
+          `Heuristic signal role (name+history): ${heuristicRole} — ${draftAngleForRole(heuristicRole)}`,
           `Messages in history block: ${working.messages.length} (roster count ${working.messagesCount})`,
           `Last snippet: ${working.lastSnippet || '(none)'}`,
           'History (oldest → newest):',
@@ -223,6 +265,10 @@ export async function evaluateMemberMind(input: {
   const evidenceQuote = pickEvidenceQuote(working.messages, judgment.evidenceQuote)
   const evidenceSnippets = pickEvidenceSnippets(working.messages, evidenceQuote, 4)
   const behaviorPattern = judgment.behaviorPattern?.trim().slice(0, 220) || undefined
+  const signalRole = judgment.signalRole ?? heuristicRole
+  const mindThinking =
+    judgment.mindThinking?.trim().slice(0, 500) ||
+    buildFriendlyMindThinking(working, signalRole, judgment.reasoning)
 
   const next = await saveMember({
     ...working,
@@ -231,6 +277,8 @@ export async function evaluateMemberMind(input: {
     aiMindThought: judgment.aiMindThought,
     reasoning: judgment.reasoning,
     intentScore: judgment.intentScore,
+    signalRole,
+    mindThinking,
     ...(judgment.proposedDraft ? { proposedDraft: judgment.proposedDraft } : {}),
     ...(judgment.outreachDirection ? { outreachDirection: judgment.outreachDirection } : {}),
     ...(evidenceQuote ? { evidenceQuote } : {}),
@@ -293,28 +341,38 @@ function heuristicEvaluate(
   }
   if (hit) {
     const pain = member.lastSnippet.slice(0, 90)
-    const roleLabel =
-      signalRole === 'fleet' ? 'fleet/ops' : signalRole === 'shipper' ? 'shipper' : 'unclear role'
-    const shipperOffer =
-      'we help people who need a reliable courier get drama-free same-day moves — happy to point you to someone solid'
+    // One-off shippers are usually not fleet/ops ICPs — never invent courier intros.
+    if (signalRole === 'shipper') {
+      return {
+        aiMindCategory: 'cant-reach-yet',
+        status: 'passive',
+        aiMindThought:
+          `They posted needing a one-off move (“${pain}”). That is a shipper, not a logistics company — skipping outreach unless the brief explicitly sells to shippers.`,
+        reasoning: 'Shipper signal — not default Mind ICP.',
+        intentScore: 28,
+        signalRole: 'shipper',
+        mindThinking: buildFriendlyMindThinking(member, 'shipper'),
+      }
+    }
+    const briefOffer = offerLine?.trim()
     const fleetOffer =
-      offerLine ||
-      'we help courier fleets run cleaner dispatch and rider assignment'
+      briefOffer || 'curious whether what we offer could help your ops'
     const unclearOffer =
-      'curious whether you move packages yourself or run riders — happy to share the angle that fits'
-    const offerForRole =
-      signalRole === 'shipper'
-        ? shipperOffer
-        : signalRole === 'fleet'
-          ? fleetOffer
-          : unclearOffer
+      briefOffer || 'curious what you are trying to solve — happy to share the angle that fits'
+    const offerForRole = signalRole === 'fleet' ? fleetOffer : unclearOffer
     return {
       aiMindCategory: 'should-reach',
       status: 'high-intent',
-      aiMindThought: `Signal looks like a ${roleLabel}. Latest: “${member.lastSnippet.slice(0, 120)}”. ${draftAngleForRole(signalRole)}`,
-      reasoning: `Heuristic matched (${roleLabel}).`,
-      intentScore: signalRole === 'fleet' ? 82 : signalRole === 'shipper' ? 74 : 68,
-      outreachDirection: `${draftAngleForRole(signalRole)} Cite (“${pain}”). Soft CTA, no calendar.`,
+      aiMindThought:
+        signalRole === 'fleet'
+          ? `They look like a logistics/ops company. Latest: “${member.lastSnippet.slice(0, 120)}”. Worth a first DM with the workspace offer.`
+          : `Signal is unclear. Latest: “${member.lastSnippet.slice(0, 120)}”. Soft qualify only.`,
+      reasoning:
+        signalRole === 'fleet' ? 'Logistics/ops brand signal.' : 'Weak but reachable signal.',
+      intentScore: signalRole === 'fleet' ? 82 : 68,
+      signalRole,
+      mindThinking: buildFriendlyMindThinking(member, signalRole),
+      outreachDirection: `${member.name} · ${signalRole} · cite (“${pain}”) · soft CTA, no calendar.`,
       proposedDraft: composeHeuristicOutreachDraft({
         memberName: member.name,
         pain,
@@ -333,6 +391,33 @@ function heuristicEvaluate(
     reasoning: 'Active but no clear pain match.',
     intentScore: 35,
   }
+}
+
+function buildFriendlyMindThinking(
+  member: GroupMember,
+  signalRole: ReturnType<typeof classifySignalRole>,
+  reasoning?: string,
+): string {
+  const msgCount = Math.max(member.messages.length, member.messagesCount ?? 0, 1)
+  const noticed =
+    msgCount > 1
+      ? `I read ${msgCount} of their posts and their name (“${member.name}”).`
+      : `I only have one clear post so far, plus their name (“${member.name}”).`
+  const means =
+    signalRole === 'fleet'
+      ? 'That looks like a logistics/ops company (they move packages for others), not a random person needing one delivery.'
+      : signalRole === 'shipper'
+        ? 'That looks like a person/SME needing one delivery — usually not our customer if we sell to fleets.'
+        : 'I still cannot tell if they run logistics or just need a delivery.'
+  const action =
+    signalRole === 'fleet'
+      ? 'So I draft a first DM using only what this workspace offers them.'
+      : signalRole === 'shipper'
+        ? 'So I skip Mind outreach (no fake “I will find you a rider” pitch).'
+        : 'So I wait — better than guessing wrong.'
+  const extra =
+    reasoning?.trim() && !/heuristic|matched/i.test(reasoning) ? ` (${reasoning.trim()})` : ''
+  return `${noticed} ${means} ${action}${extra}`.trim().slice(0, 500)
 }
 
 function skipped(memberId: string, reason: string): EvaluateMemberResult {

@@ -61,6 +61,11 @@ export const groupMemberSchema = z.object({
   reasoning: z.string(),
   intentScore: z.number().min(0).max(100).optional(),
   /**
+   * Dynamic outreach role label for Mind filters (e.g. fleet | shipper | unclear).
+   * Computed from name + history — not hardcoded to one workspace product.
+   */
+  signalRole: z.string().max(40).optional(),
+  /**
    * Strongest grounded quote from their group history (UI “no-brainer” evidence).
    * Prefer this over lastSnippet when present.
    */
@@ -71,6 +76,8 @@ export const groupMemberSchema = z.object({
   evidenceMessageCount: z.number().int().nonnegative().optional(),
   /** Short behaviour pattern for draft voice (e.g. “hires riders often, Lagos mainland”). */
   behaviorPattern: z.string().max(220).optional(),
+  /** Short operator-facing “how I thought” line (role + key evidence). */
+  mindThinking: z.string().max(500).optional(),
   inboxLeadId: z.string().optional(),
   /** When set, first DM is queued for this local send-window instant. */
   outboundScheduledAt: isoDateSchema.optional(),

@@ -42,7 +42,12 @@ export async function promoteArchiveSpeaker(input: {
   const rosterHandle = sendable ?? input.handle
   const displayName = input.name || rows[0]?.senderName || sendable || input.handle
   const role = shouldExcludeChannelRole(
-    { isBot: member?.isBot, isAdmin: member?.isAdmin },
+    {
+      isBot: member?.isBot,
+      isAdmin: member?.isAdmin,
+      displayName,
+      handle: rosterHandle,
+    },
     { avoidAdmins: listener.avoidAdmins },
   )
 

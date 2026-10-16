@@ -8,6 +8,11 @@ import { syncListenerChannelRoster } from '@/lib/listeners/sync-channel-roster'
 import { resolveTelegramSyncStatus } from '@/lib/listeners/telegram-sync-status'
 import { healWhatsAppMindRoster } from '@/lib/channels/wa-mind-heal'
 import { getBackgroundHuntStatus } from '@/lib/hunt/background-hunt'
+import { healMindMisclassifications } from '@/lib/listeners/heal-mind-reclassify'
+import {
+  drainTelegramNeedsMindReview,
+  enqueueTelegramMindPipeline,
+} from '@/lib/listeners/telegram-mind-pipeline'
 import { listMembers, requireListener } from '@/lib/repos'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
 
@@ -29,6 +34,33 @@ export async function GET(_request: Request, { params }: Params): Promise<Respon
     let members = await listMembers(listener.id)
     if (listener.channel === 'whatsapp') {
       members = await healWhatsAppMindRoster(members)
+    }
+    if (listener.channel === 'telegram') {
+      const beforeById = new Map(members.map((row) => [row.id, row]))
+      members = await healMindMisclassifications(listener, members)
+      const healed = members.some((row) => {
+        const prev = beforeById.get(row.id)
+        if (!prev) return false
+        return (
+          prev.status !== row.status ||
+          prev.needsMindReview !== row.needsMindReview ||
+          prev.signalRole !== row.signalRole ||
+          prev.inMind !== row.inMind
+        )
+      })
+      if (healed) {
+        // Kick pipeline + drain a few re-evals soon so Mind actually refreshes
+        // (heal alone only clears drafts / flags — drafts rewrite on eval).
+        await enqueueTelegramMindPipeline(listener.id)
+        after(async () => {
+          try {
+            await drainTelegramNeedsMindReview(listener.id, { maxEvals: 3 })
+          } catch {
+            /* pipeline cron will retry */
+          }
+        })
+        members = await listMembers(listener.id)
+      }
     }
     members.sort((a, b) => {
       const byCount = (b.messagesCount ?? 0) - (a.messagesCount ?? 0)

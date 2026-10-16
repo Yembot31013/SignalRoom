@@ -33,11 +33,14 @@ export async function listTelegramMindPipelineQueue(): Promise<string[]> {
   return getKv().smembers(keys.telegramMindPipelineQueue())
 }
 
+/**
+ * Drain catch-up evals — includes in-Mind cards queued for re-classify
+ * (e.g. fleet mislabel heal cleared draft + set needsMindReview).
+ */
 function isDrainableMindReview(member: GroupMember): boolean {
   return (
     member.needsMindReview === true &&
     !member.isBot &&
-    member.inMind !== true &&
     member.status !== 'reached-out' &&
     member.aiMindCategory !== 'already-reached' &&
     !member.inboxLeadId &&

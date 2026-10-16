@@ -7,7 +7,7 @@ const MAX_ACTIVE_WORKSPACE = 40
 const MAX_ACTIVE_LISTENER = 15
 
 const SEED_RULE =
-  'Rider-seekers and route posts (need rider, X to Y, who does interstate) are not fleet software ICPs. Ask if they got someone and request that contact for a warm intro — never pitch dispatch software to them.'
+  'Shippers (need-a-rider / bare A→B): skip Mind when ICP is fleet/ops — never invent courier intros. Logistics/Express brands are fleets — pitch the brief. Group welcome/onboarding staff naming this room → exclude.'
 
 export async function listWorkspaceLearnings(workspaceId: string): Promise<Learning[]> {
   const raw = await getKv().get(keys.workspaceLearnings(workspaceId))
@@ -37,6 +37,8 @@ export async function listActiveLearningsForPrompt(input: {
   let workspace = await listWorkspaceLearnings(input.workspaceId)
   if (workspace.length === 0) {
     workspace = [await seedDefaultWorkspaceLearning(input.workspaceId)]
+  } else {
+    workspace = await upgradeLegacyShipperSeedIfNeeded(input.workspaceId, workspace)
   }
   const listener = input.listenerId
     ? await listListenerLearnings(input.listenerId)
@@ -127,15 +129,44 @@ async function seedDefaultWorkspaceLearning(workspaceId: string): Promise<Learni
     workspaceId,
     scope: 'workspace',
     kind: 'role',
-    title: 'Rider-seekers are not fleet ICPs',
+    title: 'Shipper vs logistics brand',
     rule: SEED_RULE,
-    when: 'They ask for a rider, post A→B, or “who does interstate”',
+    when:
+      'Shipper posts vs Logistics/Express brand posts vs group welcome/onboarding staff',
     doInstead:
-      'Ask if they got someone yet; if yes, thank them and pull that contact for a warm intro',
+      'Shipper → skip Mind. Fleet brand → pitch brief. Staff welcome naming this group → exclude',
     source: 'agent',
   })
   await getKv().set(keys.workspaceLearnings(workspaceId), [seed])
   return seed
+}
+
+/** Soft upgrade older shipper/fleet seed copy when it still pushes courier intros. */
+async function upgradeLegacyShipperSeedIfNeeded(
+  workspaceId: string,
+  rows: Learning[],
+): Promise<Learning[]> {
+  const legacy = rows.find(
+    (row) =>
+      row.status === 'active' &&
+      (row.title === 'Rider-seekers are not fleet ICPs' ||
+        row.title === 'Shipper vs logistics brand' ||
+        /never pitch dispatch software to them/i.test(row.rule) ||
+        /soft referral/i.test(row.rule) ||
+        /connect you with a courier/i.test(row.rule)),
+  )
+  if (!legacy) return rows
+  if (legacy.rule === SEED_RULE) return rows
+  const upgraded = await saveLearning({
+    ...legacy,
+    title: 'Shipper vs logistics brand',
+    rule: SEED_RULE,
+    when:
+      'Shipper posts vs Logistics/Express brand posts vs group welcome/onboarding staff',
+    doInstead:
+      'Shipper → skip Mind. Fleet brand → pitch brief. Staff welcome naming this group → exclude',
+  })
+  return rows.map((row) => (row.id === upgraded.id ? upgraded : row))
 }
 
 function upsertCapped(rows: Learning[], next: Learning, maxActive: number): Learning[] {

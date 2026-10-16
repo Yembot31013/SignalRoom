@@ -453,12 +453,18 @@ async function upsertSpeakerMessages(
     return { outcome: 'skipped', hadFresh: false, blocked: false }
   }
   const newest = rows[rows.length - 1]!
-  const role = shouldExcludeChannelRole(
-    { isBot: options.isBot },
-    { avoidAdmins: listener.avoidAdmins },
-  )
   const handle = newest.senderId
   const prior = await getMemberByHandle(listener.id, handle)
+  const displayName = newest.senderName || prior?.name || handle
+  const role = shouldExcludeChannelRole(
+    {
+      isBot: options.isBot,
+      isAdmin: prior?.isAdmin,
+      displayName,
+      handle,
+    },
+    { avoidAdmins: listener.avoidAdmins },
+  )
   const inbound = rows.map((row) => ({
     id: row.id,
     text: row.text.slice(0, 280),

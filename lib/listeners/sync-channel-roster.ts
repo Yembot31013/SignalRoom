@@ -223,7 +223,12 @@ async function upsertParticipant(
   const isAdmin = Boolean(participant.isAdmin)
   const isBot = Boolean(participant.isBot)
   const role = shouldExcludeChannelRole(
-    { isAdmin, isBot },
+    {
+      isAdmin,
+      isBot,
+      displayName: participant.name || prior?.name || handle,
+      handle,
+    },
     { avoidAdmins: listener.avoidAdmins },
   )
   const blocked = role.exclude

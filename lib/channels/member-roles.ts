@@ -1,3 +1,5 @@
+import { looksLikeGroupManagement } from '@/lib/agent/signal-role'
+
 /** Roles we never treat as normal outreach targets. */
 export type ChannelMemberRoleFlags = {
   isAdmin?: boolean
@@ -5,11 +7,15 @@ export type ChannelMemberRoleFlags = {
   isDeleted?: boolean
   /** Custom title like Owner / MD still maps to admin/creator on Telegram. */
   roleTitle?: string
+  /** Display name — catches “Gofernets Management” style staff accounts. */
+  displayName?: string
+  handle?: string
 }
 
 /**
  * Exclude bots, deleted accounts, and (when avoidAdmins) admins/owners/creators.
- * Normal members stay eligible even if they have a vanity chat title.
+ * Also excludes obvious group-management display names even when Telegram
+ * did not flag isAdmin (common on TG).
  */
 export function shouldExcludeChannelRole(
   flags: ChannelMemberRoleFlags,
@@ -25,6 +31,15 @@ export function shouldExcludeChannelRole(
     return {
       exclude: true,
       reason: 'Admin / owner / privileged role — skipped because avoidAdmins is enabled.',
+    }
+  }
+  if (
+    options?.avoidAdmins !== false &&
+    looksLikeGroupManagement(flags.displayName ?? '', flags.handle)
+  ) {
+    return {
+      exclude: true,
+      reason: 'Group management / admin-style display name — not an outreach target.',
     }
   }
   return { exclude: false, reason: '' }

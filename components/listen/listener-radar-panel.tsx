@@ -27,6 +27,7 @@ import { SendEtaChip, SendEtaLine } from '@/components/schedule/send-eta-chip'
 import { PROFILE_PAGE_SIZE, needsProfileRefresh } from '@/lib/channels/profile-freshness'
 import { displayHandle, memberDisplayName } from '@/lib/channels/display-handle'
 import { isWaSendableHandle, waSendableHandle } from '@/lib/channels/sendable-handle'
+import { formatSignalRoleLabel } from '@/lib/agent/signal-role'
 import { mindTimestampLine } from '@/lib/inbox/display'
 import type { TargetingBriefSource } from '@/lib/listeners/targeting-brief'
 
@@ -57,6 +58,10 @@ export type RadarMember = {
   evidenceSnippets?: string[]
   evidenceMessageCount?: number
   behaviorPattern?: string
+  /** Dynamic role label for Mind filters (fleet | shipper | unclear | …). */
+  signalRole?: string
+  /** Operator-facing thinking flow from the last Mind judgment. */
+  mindThinking?: string
   inboxLeadId?: string
   outboundScheduledAt?: string
 }
@@ -143,6 +148,7 @@ export function ListenerRadarPanel({
   const [rosterVisible, setRosterVisible] = useState(PROFILE_PAGE_SIZE)
   const [mindVisible, setMindVisible] = useState(PROFILE_PAGE_SIZE)
   const [mindReadyOnly, setMindReadyOnly] = useState(false)
+  const [mindRoleFilter, setMindRoleFilter] = useState<string>('all')
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkError, setBulkError] = useState<string | null>(null)
   /** Member ids already sent to enrich this session — never re-hit Wasender for them. */
@@ -239,10 +245,28 @@ export function ListenerRadarPanel({
     const id = window.setInterval(() => onSoftRefresh(), 8000)
     return () => window.clearInterval(id)
   }, [onSoftRefresh, hasPendingMindEval])
-  const mindFeed = useMemo(
-    () => (mindReadyOnly ? mindFeedAll.filter((member) => isReadyToApprove(member)) : mindFeedAll),
-    [mindFeedAll, mindReadyOnly],
-  )
+  const mindRoleOptions = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const member of mindFeedAll) {
+      const role = (member.signalRole || 'unclear').trim().toLowerCase() || 'unclear'
+      counts.set(role, (counts.get(role) ?? 0) + 1)
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([role, count]) => ({ role, count }))
+  }, [mindFeedAll])
+
+  const mindFeed = useMemo(() => {
+    let rows = mindFeedAll
+    if (mindReadyOnly) rows = rows.filter((member) => isReadyToApprove(member))
+    if (mindRoleFilter !== 'all') {
+      rows = rows.filter(
+        (member) =>
+          (member.signalRole || 'unclear').trim().toLowerCase() === mindRoleFilter,
+      )
+    }
+    return rows
+  }, [mindFeedAll, mindReadyOnly, mindRoleFilter])
   const pendingApproveCount = useMemo(
     () =>
       mindFeedAll.filter((member) => {
@@ -571,6 +595,43 @@ export function ListenerRadarPanel({
                     Needs approval only
                     {pendingApproveCount > 0 ? ` (${pendingApproveCount})` : ''}
                   </button>
+                  {mindRoleOptions.length > 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMindRoleFilter('all')
+                          setMindVisible(PROFILE_PAGE_SIZE)
+                        }}
+                        className={classNames(
+                          'rounded-full px-3 py-1.5 text-[10px] font-black capitalize',
+                          mindRoleFilter === 'all'
+                            ? 'bg-[var(--ink)] text-white dark:bg-white dark:text-[#111114]'
+                            : 'border border-[var(--border)] bg-white text-[var(--muted)] dark:border-[#222226] dark:bg-[#161619]',
+                        )}
+                      >
+                        All roles ({mindFeedAll.length})
+                      </button>
+                      {mindRoleOptions.map(({ role, count }) => (
+                        <button
+                          key={role}
+                          type="button"
+                          onClick={() => {
+                            setMindRoleFilter(role)
+                            setMindVisible(PROFILE_PAGE_SIZE)
+                          }}
+                          className={classNames(
+                            'rounded-full px-3 py-1.5 text-[10px] font-black',
+                            mindRoleFilter === role
+                              ? 'bg-[#c2410c] text-white'
+                              : 'border border-[var(--border)] bg-white text-[var(--muted)] dark:border-[#222226] dark:bg-[#161619]',
+                          )}
+                        >
+                          {formatSignalRoleLabel(role)} ({count})
+                        </button>
+                      ))}
+                    </>
+                  ) : null}
                   <button
                     type="button"
                     disabled={!listenerId || pendingApproveCount === 0 || bulkBusy}
@@ -1085,6 +1146,11 @@ function MindFeed({
                       <Check size={9} /> Ready to approve
                     </span>
                   ) : null}
+                  {member.signalRole ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#fff3d6] px-2 py-0.5 text-[9px] font-black text-[#9a3412] dark:bg-[#3a2a10] dark:text-[#fdba74]">
+                      <Zap size={9} /> {formatSignalRoleLabel(member.signalRole)}
+                    </span>
+                  ) : null}
                   {scheduled && member.outboundScheduledAt && !reached ? (
                     <SendEtaChip scheduledAt={member.outboundScheduledAt} now={now} />
                   ) : null}
@@ -1175,6 +1241,19 @@ function MindFeed({
                       'First DM sent — inbox agent owns replies for this thread.'
                     : member.aiMindThought || member.reasoning || 'No analysis yet.'}
                 </p>
+                {!reached && !member.proposedDraft?.trim() && member.needsMindReview ? (
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--muted)]">
+                    Still rewriting this card — Approve appears when a full draft is ready.
+                  </p>
+                ) : null}
+                {member.mindThinking && !reached ? (
+                  <p className="mt-1.5 rounded-lg border border-dashed border-[var(--border)] bg-[#faf6ee]/60 px-2.5 py-1.5 text-[11px] leading-relaxed text-[var(--ink)] dark:border-[#2a2a30] dark:bg-[#141418] dark:text-zinc-200">
+                    <span className="font-bold text-[#c2410c] dark:text-[#fdba74]">
+                      Why this card:
+                    </span>{' '}
+                    {member.mindThinking}
+                  </p>
+                ) : null}
                 {member.behaviorPattern && !reached ? (
                   <p className="mt-1.5 text-[10px] text-[var(--muted)]">
                     <span className="font-bold text-[var(--ink)] dark:text-white">Pattern:</span>{' '}
