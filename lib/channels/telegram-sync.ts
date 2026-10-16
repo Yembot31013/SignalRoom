@@ -7,6 +7,8 @@ export type TelegramParticipantRow = {
   handle: string
   isAdmin: boolean
   isBot: boolean
+  /** Decimal string — needed for cold 1:1 DMs. */
+  accessHash?: string
 }
 
 type UserWithParticipant = Api.User & {
@@ -25,12 +27,21 @@ function userRow(user: UserWithParticipant): TelegramParticipantRow | null {
       participant instanceof Api.ChatParticipantAdmin ||
       participant instanceof Api.ChatParticipantCreator,
   )
+  let accessHash: string | undefined
+  if (user.accessHash != null) {
+    try {
+      accessHash = String(user.accessHash)
+    } catch {
+      accessHash = undefined
+    }
+  }
   return {
     id,
     name: name || username || id,
     handle: username || id,
     isAdmin,
     isBot: Boolean(user.bot),
+    ...(accessHash ? { accessHash } : {}),
   }
 }
 

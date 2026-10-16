@@ -361,7 +361,10 @@ function parseTelegramBatch(
   newestInPage: number
 } {
   const rows: ArchiveMessage[] = []
-  const speakerMeta = new Map<string, { isBot: boolean; name: string }>()
+  const speakerMeta = new Map<
+    string,
+    { isBot: boolean; name: string; accessHash?: string; username?: string }
+  >()
   let oldestInPage = seeds.oldestSeed || Number.MAX_SAFE_INTEGER
   let newestInPage = seeds.newestSeed
 
@@ -382,7 +385,29 @@ function parseTelegramBatch(
         ? [sender.firstName, sender.lastName].filter(Boolean).join(' ').trim() ||
           (sender.username ? `@${sender.username}` : senderId)
         : senderId
-    speakerMeta.set(senderId, { isBot, name: senderName })
+    let accessHash: string | undefined
+    let username: string | undefined
+    if (sender instanceof Api.User) {
+      if (sender.accessHash != null) {
+        try {
+          accessHash = String(sender.accessHash)
+        } catch {
+          accessHash = undefined
+        }
+      }
+      if (sender.username) username = `@${sender.username}`
+    }
+    const priorMeta = speakerMeta.get(senderId)
+    speakerMeta.set(senderId, {
+      isBot: isBot || priorMeta?.isBot === true,
+      name: senderName || priorMeta?.name || senderId,
+      ...(accessHash || priorMeta?.accessHash
+        ? { accessHash: accessHash || priorMeta?.accessHash }
+        : {}),
+      ...(username || priorMeta?.username
+        ? { username: username || priorMeta?.username }
+        : {}),
+    })
     rows.push({
       id: `tg_${groupId}_${telegramMsgId}`,
       telegramMsgId,
@@ -399,7 +424,10 @@ function parseTelegramBatch(
 async function promoteSpeakers(
   listener: Listener,
   rows: ArchiveMessage[],
-  speakerMeta: Map<string, { isBot: boolean; name: string }>,
+  speakerMeta: Map<
+    string,
+    { isBot: boolean; name: string; accessHash?: string; username?: string }
+  >,
   rosterSize: number,
   options?: { collectLiveEval?: boolean },
 ): Promise<{ rosterSize: number; liveEvaluateMemberIds: string[] }> {
@@ -421,6 +449,8 @@ async function promoteSpeakers(
           isBot: meta?.isBot === true,
           rosterSize: nextSize,
           allowCreate: nextSize < ROSTER_SPEAKER_CAP,
+          ...(meta?.accessHash ? { accessHash: meta.accessHash } : {}),
+          ...(meta?.username ? { username: meta.username } : {}),
         })
       }),
     )
@@ -442,7 +472,13 @@ async function promoteSpeakers(
 async function upsertSpeakerMessages(
   listener: Listener,
   rows: ArchiveMessage[],
-  options: { isBot: boolean; rosterSize: number; allowCreate: boolean },
+  options: {
+    isBot: boolean
+    rosterSize: number
+    allowCreate: boolean
+    accessHash?: string
+    username?: string
+  },
 ): Promise<{
   outcome: 'created' | 'updated' | 'skipped'
   memberId?: string
@@ -472,11 +508,17 @@ async function upsertSpeakerMessages(
     direction: 'received' as const,
     isLeadSignal: false,
   }))
+  const accessHash = options.accessHash || prior?.telegramAccessHash
 
   if (prior) {
     const known = new Set(prior.messages.map((item) => item.id))
     const fresh = inbound.filter((item) => !known.has(item.id))
-    if (fresh.length === 0 && !options.isBot && !role.exclude) {
+    const hashOnlyUpdate =
+      fresh.length === 0 &&
+      !options.isBot &&
+      !role.exclude &&
+      Boolean(accessHash && accessHash !== prior.telegramAccessHash)
+    if (fresh.length === 0 && !options.isBot && !role.exclude && !hashOnlyUpdate) {
       return {
         outcome: 'updated',
         memberId: prior.id,
@@ -493,6 +535,7 @@ async function upsertSpeakerMessages(
         prior.name && !prior.name.includes('@') && prior.name !== prior.channelUserId
           ? prior.name
           : newest.senderName || prior.name,
+      ...(accessHash ? { telegramAccessHash: accessHash } : {}),
       lastActiveAt: newest.sentAt,
       messagesCount: prior.messagesCount + fresh.length,
       lastSnippet: newest.text.slice(0, 280),
@@ -533,6 +576,7 @@ async function upsertSpeakerMessages(
     name: newest.senderName || handle,
     company: '',
     isBot: options.isBot,
+    ...(accessHash ? { telegramAccessHash: accessHash } : {}),
     messagesCount: inbound.length,
     lastActiveAt: newest.sentAt,
     status: blocked ? 'excluded' : 'passive',

@@ -76,6 +76,7 @@ export function buildFollowUpDraft(lead: Lead, offerLine?: string): string {
     signalQuote: usableSignalText(lead.signalQuote, ''),
     company: lead.company,
     role: lead.role,
+    signalRole: lead.reasons.find((row) => /^(fleet|shipper|unclear)$/i.test(row)) || undefined,
     stage: 'followup',
     offerLine,
   })

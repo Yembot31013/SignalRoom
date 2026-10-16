@@ -72,6 +72,14 @@ export interface ChannelAdapter {
     workspaceId: string
     to: string
     text: string
+    /** Telegram: listener group id — helps resolve group-only peers. */
+    groupId?: string
+    /** Telegram: @username when known. */
+    username?: string
+    /** Telegram: cached access_hash from peer prepare / Mind capture. */
+    accessHash?: string
+    /** Telegram: message ids they sent in the listener group (cold DM resolve). */
+    groupMessageIds?: number[]
   }): Promise<{ externalId: string; alternateIds?: string[]; deferredUntil?: string }>
   verifyWebhook(headers: Headers, rawBody: string): Promise<boolean>
   parseWebhook(payload: unknown): Promise<ParsedWebhookEvent | null>

@@ -69,4 +69,41 @@ describe('withHealedInboxStatus', () => {
     })
     expect(withHealedInboxStatus(row)).toBe(row)
   })
+
+  it('keeps empty reply-lane send failures under Needs reply', () => {
+    const row = lead({
+      inboxStatus: 'needs-reply',
+      threadLabel: 'Send failed',
+      messages: [],
+      notes: [
+        {
+          id: 'n1',
+          author: 'system',
+          text: 'Follow-up failed — nothing was delivered. PEER_FLOOD',
+          time: 't1',
+        },
+      ],
+    })
+    expect(withHealedInboxStatus(row).inboxStatus).toBe('needs-reply')
+  })
+
+  it('moves empty First DM failures back under Sent', () => {
+    const next = withHealedInboxStatus(
+      lead({
+        inboxStatus: 'needs-reply',
+        threadLabel: 'Needs reply',
+        messages: [],
+        notes: [
+          {
+            id: 'n1',
+            author: 'system',
+            text: 'First DM failed — nothing was delivered. Could not find the input entity.',
+            time: 't1',
+          },
+        ],
+      }),
+    )
+    expect(next.inboxStatus).toBe('sent')
+    expect(next.threadLabel).toBe('Send failed')
+  })
 })

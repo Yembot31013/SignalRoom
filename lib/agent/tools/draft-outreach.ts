@@ -20,6 +20,8 @@ const inputSchema = z.object({
   stage: z.enum(['first', 'followup', 'reply']).default('first'),
   companyOrContext: z.string().max(200).optional(),
   role: z.string().max(120).optional(),
+  /** Mind role (fleet | shipper | …) — injects role voice hints only when set. */
+  signalRole: z.string().max(40).optional(),
 })
 
 const outputSchema = z.object({
@@ -48,7 +50,15 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
         return `${label} for ${parsed.data.memberName}`
       },
     },
-    execute: async ({ memberName, pain, signalQuote, stage, companyOrContext, role }) => {
+    execute: async ({
+      memberName,
+      pain,
+      signalQuote,
+      stage,
+      companyOrContext,
+      role,
+      signalRole,
+    }) => {
       const listener = await getListener(ctx.listenerId)
       const workspace = await getWorkspace(ctx.workspaceId)
       const targeting = listener?.targetingScopeId
@@ -70,15 +80,17 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
 
       const cleanPain = usableSignalText(pain, 'your note')
       const cleanSignal = signalQuote ? usableSignalText(signalQuote, '') : undefined
+      const fleetFirst = (signalRole ?? '').toLowerCase() === 'fleet' && stage === 'first'
       let draft = composeHeuristicOutreachDraft({
         memberName,
         pain: cleanPain,
-        signalQuote: cleanSignal || undefined,
+        signalQuote: fleetFirst ? undefined : cleanSignal || undefined,
         company: companyOrContext,
         role,
+        signalRole,
         stage: stage as OutreachStage,
         offerLine,
-        ...(softAsset ? { softAsset } : {}),
+        ...(softAsset && !fleetFirst ? { softAsset } : {}),
         ...(stage === 'reply' && bookingLink ? { bookingLink } : {}),
       })
 
@@ -88,18 +100,20 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
           const { text } = await generateText({
             model: resolveLanguageModel(modelId),
             instructions: [
-              outreachVoiceInstructions(channel),
+              outreachVoiceInstructions(channel, { signalRole }),
               'Return ONLY the message body the operator would send 1:1. No quotes, no markdown fences, no commentary.',
               'Ground on the brief. Do not invent customers, prices, or booking URLs.',
               'Quality bar: short, scannable, one varied soft CTA. Never stamp every draft with the same one-pager closer. No email prose.',
               stage === 'reply' && bookingLink
                 ? `Booking link available (use only because stage=reply): ${bookingLink}`
                 : 'Do not include a calendar/booking link in this draft.',
-              stage === 'first'
-                ? 'This is a FIRST DM after a real group signal. Hook from role/company/signal, one value line, soft CTA.'
-                : stage === 'followup'
-                  ? 'This is a FOLLOW-UP after quiet days with no reply. Re-anchor the pain; invite a yes or a clear no.'
-                  : 'This is a REPLY after the lead showed interest. Share ideas/details first; booking only if natural.',
+              fleetFirst
+                ? 'This is a FIRST DM to a fleet lead. Do not quote their group message. Confirm ops, one value line, soft yes/no.'
+                : stage === 'first'
+                  ? 'This is a FIRST DM after a real group signal. Hook from role/company/signal, one value line, soft CTA.'
+                  : stage === 'followup'
+                    ? 'This is a FOLLOW-UP after quiet days with no reply. Re-anchor the pain; invite a yes or a clear no.'
+                    : 'This is a REPLY after the lead showed interest. Share ideas/details first; booking only if natural.',
             ].join('\n'),
             prompt: [
               projectBrief(workspace.docs),
@@ -109,8 +123,13 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
               `Member: ${memberName}`,
               companyOrContext ? `Context: ${companyOrContext}` : '',
               role ? `Role: ${role}` : '',
+              signalRole ? `Mind signalRole: ${signalRole}` : '',
               `Pain / angle: ${pain}`,
-              signalQuote ? `Their signal: ${signalQuote}` : '',
+              fleetFirst
+                ? 'Their group signal: (omit from the DM — do not cite it)'
+                : signalQuote
+                  ? `Their signal: ${signalQuote}`
+                  : '',
               `Stage: ${stage}`,
             ]
               .filter(Boolean)

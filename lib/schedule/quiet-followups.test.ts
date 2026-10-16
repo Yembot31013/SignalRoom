@@ -102,7 +102,7 @@ describe('quiet follow-ups', () => {
 
   it('builds a short natural follow-up without calendar', () => {
     const draft = buildFollowUpDraft(lead())
-    expect(draft.toLowerCase()).toContain('follow-up')
+    expect(draft.toLowerCase()).toMatch(/bump|follow|yes or no|close this out|pass/)
     expect(draft).not.toMatch(/https?:\/\//)
     expect(draft).not.toMatch(/\u2014|--/)
     expect(lastOutboundAt(lead())).toBe(Date.parse('2026-10-01T10:00:00.000Z'))
@@ -113,6 +113,6 @@ describe('quiet follow-ups', () => {
       lead({ signalQuote: '<Media omitted>', preview: '<Media omitted>' }),
     )
     expect(draft.toLowerCase()).not.toContain('media omitted')
-    expect(draft.toLowerCase()).toContain('your note')
+    expect(draft.toLowerCase()).toMatch(/bump|earlier note|yes or no|close this out|pass/)
   })
 })

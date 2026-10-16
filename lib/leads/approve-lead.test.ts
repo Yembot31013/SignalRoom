@@ -11,6 +11,14 @@ vi.mock('@/lib/schedule/start-outreach-workflow', () => ({
   startOutreachWorkflow: vi.fn(async () => ({ runId: 'run_test', send: null })),
 }))
 
+vi.mock('@/lib/leads/warm-telegram-dm', () => ({
+  warmTelegramDmPeer: vi.fn(async () => ({
+    ready: true,
+    lead: { id: 'lead_tg' },
+    accessHash: '9876543210',
+  })),
+}))
+
 function lead(overrides: Partial<Lead> = {}): Lead {
   return {
     id: 'lead_mrs',
@@ -116,5 +124,33 @@ describe('applyLeadApproval', () => {
     const member = await getMember('mem_mrs')
     expect(member?.status).toBe('high-intent')
     expect(member?.needsMindReview).toBe(false)
+  })
+
+  it('prepares Telegram peer at Mind approve and caches access_hash', async () => {
+    const { warmTelegramDmPeer } = await import('@/lib/leads/warm-telegram-dm')
+    await saveLead(
+      lead({
+        id: 'lead_tg',
+        memberId: 'mem_tg',
+        channel: 'telegram',
+        source: 'telegram',
+        phone: '1332060747',
+        handle: '1332060747',
+      }),
+    )
+
+    const result = await applyLeadApproval({
+      lead: (await getLead('lead_tg'))!,
+      workspaceId: 'ws_1',
+      decision: 'approved',
+    })
+
+    expect(warmTelegramDmPeer).toHaveBeenCalledWith({
+      leadId: 'lead_tg',
+      workspaceId: 'ws_1',
+      persist: false,
+    })
+    expect(result.lead.telegramAccessHash).toBe('9876543210')
+    expect(result.lead.notes.some((n) => /peer prepared at approve/i.test(n.text))).toBe(true)
   })
 })

@@ -32,6 +32,11 @@ export const groupMemberSchema = z.object({
   workspaceId: z.string().min(1),
   listenerId: z.string().min(1),
   channelUserId: z.string().min(1),
+  /**
+   * Telegram access_hash (decimal string) captured when we saw this user in the
+   * group — required for cold 1:1 DMs without them messaging us first.
+   */
+  telegramAccessHash: z.string().min(1).optional(),
   name: z.string().min(1),
   company: z.string(),
   role: z.string().optional(),

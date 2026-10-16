@@ -144,6 +144,21 @@ describe('resolveThreadLabelAfterOutbound', () => {
       }),
     ).toBe('Interested')
   })
+
+  it('clears Reply scheduled / Send failed once outbound lands', () => {
+    expect(
+      resolveThreadLabelAfterOutbound({
+        previousLabel: 'Reply scheduled',
+        fallbackLabel: 'Sent',
+      }),
+    ).toBe('Sent')
+    expect(
+      resolveThreadLabelAfterOutbound({
+        previousLabel: 'Send failed',
+        fallbackLabel: 'Sent',
+      }),
+    ).toBe('Sent')
+  })
 })
 
 describe('displayThreadLabel', () => {

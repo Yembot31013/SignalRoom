@@ -3,6 +3,7 @@ import {
   composeHeuristicOutreachDraft,
   firstName,
   humanizeOfferLine,
+  outreachRoleVoiceHints,
   outreachVoiceInstructions,
 } from '@/lib/agent/outreach-voice'
 
@@ -17,8 +18,7 @@ describe('outreach voice', () => {
       stage: 'first',
     })
     expect(draft).toContain('Hi Eze')
-    expect(draft).toContain('IBETO')
-    expect(draft.toLowerCase()).toMatch(/checklist|reply|curious|worth|open to|happy to/)
+    expect(draft.toLowerCase()).toMatch(/ibeto|fleet|courier|ops|pain|reply|curious|worth|open to|happy to|confirm/)
     expect(draft).not.toMatch(/https?:\/\//)
     expect(draft.split('\n').length).toBeLessThanOrEqual(5)
   })
@@ -45,7 +45,26 @@ describe('outreach voice', () => {
     ).toBe(false)
   })
 
-  it('prefers role + company hook when grounded', () => {
+  it('talks to fleet leads like a peer — confirm, don’t restate the obvious', () => {
+    const draft = composeHeuristicOutreachDraft({
+      memberName: 'Teemah Accessories and logistics',
+      pain: 'Check dm',
+      signalQuote: 'Check dm',
+      signalRole: 'fleet',
+      offerLine:
+        'Kilo Business is fleet dispatch software for courier and logistics companies in Nigeria: public request links, rider assignment, live tracking.',
+      softAsset: 'a short one-pager',
+      stage: 'first',
+    })
+    expect(draft.toLowerCase()).not.toMatch(/saw your note about check dm/)
+    expect(draft.toLowerCase()).not.toMatch(/public request links/)
+    expect(draft.toLowerCase()).not.toMatch(/reply and i will send a short one-pager/)
+    expect(draft.toLowerCase()).toMatch(/fleet|courier|ops|dispatch|riders/)
+    expect(draft.toLowerCase()).toMatch(/still|confirm|right person|yes\/no|if yes/)
+    expect(draft.length).toBeLessThanOrEqual(420)
+  })
+
+  it('prefers role + company hook when grounded (non-fleet)', () => {
     const draft = composeHeuristicOutreachDraft({
       memberName: 'Ada Okonkwo',
       pain: 'manual follow-ups',
@@ -55,7 +74,7 @@ describe('outreach voice', () => {
       softAsset: 'a short one-pager',
     })
     expect(draft).toContain("you're Head of Sales at Rotation Machines")
-    expect(draft.toLowerCase()).toMatch(/reply|curious|worth|open to|happy to|peek/)
+    expect(draft.toLowerCase()).toMatch(/reply|curious|worth|open to|happy to|peek|pain|chat/)
   })
 
   it('follow-up stays light and still avoids calendar', () => {
@@ -65,8 +84,7 @@ describe('outreach voice', () => {
       stage: 'followup',
       bookingLink: 'https://calendar.example/demo',
     })
-    expect(draft.toLowerCase()).toContain('follow-up')
-    expect(draft.toLowerCase()).toMatch(/yes or no|close this out|pass|still on your plate/)
+    expect(draft.toLowerCase()).toMatch(/bump|follow|yes or no|close this out|pass|still on your plate/)
     expect(draft).not.toContain('calendar.example')
   })
 
@@ -83,12 +101,17 @@ describe('outreach voice', () => {
     expect(draft.toLowerCase()).toMatch(/ideas|how it works|walk through/)
   })
 
-  it('exports channel voice rules for prompts', () => {
+  it('keeps the general prompt role-agnostic; fleet rules are opt-in', () => {
     expect(outreachVoiceInstructions('whatsapp')).toContain('WhatsApp')
     expect(outreachVoiceInstructions('telegram')).toContain('calendar')
     expect(outreachVoiceInstructions('whatsapp').toLowerCase()).toContain('soft cta')
-    expect(outreachVoiceInstructions('whatsapp').toLowerCase()).toContain('length budget')
-    expect(outreachVoiceInstructions('whatsapp').toLowerCase()).toContain('rewrite')
+    expect(outreachVoiceInstructions('whatsapp').toLowerCase()).not.toContain('fleet / logistics')
+    expect(outreachRoleVoiceHints('fleet').toLowerCase()).toMatch(/do not quote|group message/)
+    expect(
+      outreachVoiceInstructions('whatsapp', { signalRole: 'fleet' }).toLowerCase(),
+    ).toMatch(/do not quote|group message/)
+    expect(outreachRoleVoiceHints('shipper')).toMatch(/shipper/i)
+    expect(outreachRoleVoiceHints(undefined)).toBe('')
   })
 
   it('avoids using raw phone handles as names', () => {
@@ -99,9 +122,8 @@ describe('outreach voice', () => {
     const offer =
       'Kilo Business is fleet dispatch software for courier and logistics companies in Nigeria: public request links, rider assignment, live tracking.'
     const human = humanizeOfferLine(offer)
-    expect(human.toLowerCase()).toContain('kilo business')
-    expect(human.toLowerCase()).toContain('fleet dispatch')
-    expect(human.length).toBeLessThanOrEqual(120)
+    expect(human.toLowerCase()).toMatch(/fleet dispatch|help/)
+    expect(human.length).toBeLessThanOrEqual(100)
     expect(human).not.toMatch(/…/)
     expect(human.toLowerCase()).not.toContain('public request links')
 
@@ -109,12 +131,13 @@ describe('outreach voice', () => {
       memberName: 'A.D.C Logistic And Transport',
       pain: 'Iyana-Ipaja to Ajah and lekki Dm with price and location',
       signalQuote: 'Iyana-Ipaja to Ajah and lekki Dm with price and location',
+      signalRole: 'fleet',
       offerLine: offer,
       stage: 'first',
     })
-    expect(draft.toLowerCase()).toContain('fleet dispatch')
+    expect(draft.toLowerCase()).toMatch(/fleet|courier|dispatch/)
     expect(draft).not.toMatch(/tracki…/i)
     expect(draft).not.toMatch(/\w{4,}…/)
-    expect(draft.length).toBeLessThanOrEqual(450)
+    expect(draft.length).toBeLessThanOrEqual(420)
   })
 })

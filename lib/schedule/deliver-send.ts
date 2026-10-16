@@ -2,8 +2,9 @@ import { ensureChannelAdapters, getChannelAdapter } from '@/lib/channels'
 import { recordSystemDirectSend } from '@/lib/channels/system-dm'
 import { AppError } from '@/lib/errors'
 import { createId } from '@/lib/ids'
-import { getLead, getMember, saveLead, saveMember } from '@/lib/repos'
+import { getLead, getListener, getMember, saveLead, saveMember } from '@/lib/repos'
 import { getScheduledSend, saveScheduledSend } from '@/lib/repos/send-repo'
+import { ensureQuietFollowUpAfterFirstDm } from '@/lib/schedule/ensure-quiet-followup'
 import { leadHasInboundReply } from '@/lib/schedule/quiet-followups'
 import { nowIso, type Lead } from '@/lib/schemas'
 
@@ -67,10 +68,31 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
     let externalId = createId('dm')
     let sendAlternateIds: string[] | undefined
     try {
+      const listener = row.listenerId ? await getListener(row.listenerId) : null
+      const member = row.memberId ? await getMember(row.memberId) : null
+      const usernameHint =
+        member?.channelUserId?.startsWith('@')
+          ? member.channelUserId
+          : member?.name?.startsWith('@')
+            ? member.name
+            : undefined
+      const leadForPeer = row.leadId ? await getLead(row.leadId) : null
+      const accessHash =
+        leadForPeer?.telegramAccessHash || member?.telegramAccessHash || undefined
+      const groupMessageIds = (member?.messages ?? [])
+        .map((item) => {
+          const match = item.id.trim().match(/_(\d+)$/)
+          return match ? Number(match[1]) : NaN
+        })
+        .filter((id) => Number.isFinite(id) && id > 0)
       const result = await adapter.sendDirectMessage({
         workspaceId: row.workspaceId,
         to: row.to,
         text: row.body,
+        ...(listener?.groupId ? { groupId: listener.groupId } : {}),
+        ...(usernameHint ? { username: usernameHint } : {}),
+        ...(accessHash ? { accessHash } : {}),
+        ...(groupMessageIds.length ? { groupMessageIds } : {}),
       })
       externalId = result.externalId || externalId
       sendAlternateIds = result.alternateIds
@@ -109,6 +131,24 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
           autoReply: undefined,
           followUpCount,
         })
+        // First outbound (approve / Send now / cron) — queue quiet follow-up for TG + WA.
+        const agentOutbound = (freshLead.messages ?? []).filter(
+          (message) => message.sender === 'agent',
+        ).length
+        if (
+          row.purpose === 'first-dm' ||
+          (row.purpose === 'manual' && agentOutbound <= 1 && followUpCount === 0)
+        ) {
+          try {
+            const ensured = await ensureQuietFollowUpAfterFirstDm({
+              leadId: row.leadId,
+              anchorSendId: sendId,
+            })
+            if (ensured.lead) freshLead = ensured.lead
+          } catch (error) {
+            console.error('Failed to queue quiet follow-up after first DM', error)
+          }
+        }
       }
     }
 
@@ -157,20 +197,23 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
       reason: message,
     })
 
-    // Clear "scheduled" UI so we never look delivered after a channel failure.
+    // Keep the inbox lane (Sent / Needs reply / Got reply); mark Send failed for UI.
     if (row.leadId) {
       const lead = await getLead(row.leadId)
       if (lead) {
+        const purposeLabel =
+          row.purpose === 'follow-up' ? 'Follow-up' : row.purpose === 'manual' ? 'DM' : 'First DM'
         await saveLead({
           ...lead,
           autoReply: undefined,
-          threadLabel: 'Needs reply',
+          threadLabel: 'Send failed',
+          currentDraft: lead.currentDraft?.trim() || row.body,
           notes: [
             ...lead.notes,
             {
               id: createId('note'),
               author: 'system',
-              text: `First DM failed to send (${message}). Re-approve when the channel is ready — nothing was delivered.`,
+              text: `${purposeLabel} failed — nothing was delivered. ${message}`,
               time: failedAt,
             },
           ].slice(-40),

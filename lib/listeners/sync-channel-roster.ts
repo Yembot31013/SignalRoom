@@ -216,6 +216,7 @@ async function upsertParticipant(
     handle?: string
     isAdmin?: boolean
     isBot?: boolean
+    accessHash?: string
   },
 ): Promise<void> {
   const handle = jidToHandle(participant.handle ?? participant.id)
@@ -232,6 +233,7 @@ async function upsertParticipant(
     { avoidAdmins: listener.avoidAdmins },
   )
   const blocked = role.exclude
+  const accessHash = participant.accessHash || prior?.telegramAccessHash
 
   if (prior) {
     await saveMember({
@@ -242,6 +244,7 @@ async function upsertParticipant(
         prior.name && !prior.name.includes('@') && prior.name !== prior.channelUserId
           ? prior.name
           : participant.name || prior.name,
+      ...(accessHash ? { telegramAccessHash: accessHash } : {}),
       ...(blocked
         ? {
             status: 'excluded' as const,
@@ -267,6 +270,7 @@ async function upsertParticipant(
     company: '',
     isAdmin,
     isBot,
+    ...(accessHash ? { telegramAccessHash: accessHash } : {}),
     messagesCount: 0,
     lastActiveAt: nowIso(),
     status: blocked ? 'excluded' : 'passive',

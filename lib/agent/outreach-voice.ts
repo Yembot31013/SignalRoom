@@ -1,6 +1,7 @@
 /**
  * Shared outreach voice for WhatsApp / Telegram 1:1 drafts.
- * Pattern: short clean pitches — personal hook, one value line, soft CTA.
+ * Pattern: short human chat — light value, soft ask. Role-specific rules stay out of
+ * the general prompt and are injected only when Mind knows the role (e.g. fleet).
  */
 
 import { toChatPunctuation, usableSignalText } from '@/lib/agent/usable-signal-text'
@@ -13,6 +14,8 @@ export type OutreachDraftInput = {
   signalQuote?: string
   company?: string
   role?: string
+  /** Mind role label when known (fleet | shipper | …). */
+  signalRole?: string
   stage?: OutreachStage
   /** One-line offer from brief / targeting */
   offerLine?: string
@@ -22,32 +25,60 @@ export type OutreachDraftInput = {
   softAsset?: string
 }
 
-/** Shared instruction block for evaluate, draftOutreach, listener + inbox agents. */
-export function outreachVoiceInstructions(channel: 'whatsapp' | 'telegram' = 'whatsapp'): string {
+/**
+ * Shared channel voice — role-agnostic. Pass `signalRole` only when drafting for a
+ * classified Mind lead so fleet rules don’t bleed into every prompt.
+ */
+export function outreachVoiceInstructions(
+  channel: 'whatsapp' | 'telegram' = 'whatsapp',
+  options?: { signalRole?: string },
+): string {
   const label = channel === 'telegram' ? 'Telegram' : 'WhatsApp'
-  return [
+  const base = [
     `${label} 1:1 voice (short, clean, human chat — never email prose):`,
-    '- Length budget (hard): first DM ≤ ~450 characters total; value line ≤ ~120 characters. Follow-up ≤ ~280. Write so it already fits — never paste a long brief and cut it with “…” mid-word.',
+    '- Length budget (hard): first DM ≤ ~420 characters total; value line ≤ ~100 characters. Follow-up ≤ ~260. Write so it already fits — never paste a long brief and cut it with “…” mid-word.',
     '- REWRITE the workspace offer into one natural chat sentence. Do NOT dump the full positioning one-liner, feature list, or website copy.',
-    '- Structure every draft as: (1) personal hook from their role, company, or signal, (2) one clear value line, (3) one soft CTA.',
-    '- Soft CTAs only — and VARY them. Do not reuse the same closer on every lead. Rotate naturally (curious question, offer to share how it works, invite a yes/no, light asset only when the brief has one).',
+    '- Structure: (1) human open, (2) one light value line, (3) one soft CTA that invites a reply before the pitch deepens.',
+    '- Soft CTAs only — and VARY them. Never stamp every draft with the same closer.',
     '- Never default every draft to “Reply and I will send a short one-pager. No obligation.” That reads like spam.',
     '- Sound like a sharp peer on chat in the operator’s market (natural local phrasing from the brief / geography, not stiff corporate English). Prefer concrete ops language over buzzwords.',
-    '- Never cite WhatsApp stubs like "<Media omitted>" — only real speech.',
+    '- Never cite WhatsApp stubs like "<Media omitted>" — only real speech. Skip useless signals like “check dm”, “dm”, “hi”.',
     '- Too much copy kills replies. No walls of text, no "Dear…", no "Best regards", no pitch decks, no multi-paragraph essays.',
     '- Skip em dashes and double hyphens. Use commas or a new line. Never end a draft with ellipsis because you ran out of space.',
     '- Never pitch in the group. Never invent prices, customers, or calendar URLs.',
-    '- First DM: cite a real detail (role, company, or their signal), one value line, soft ask. Do NOT include a calendar/booking link.',
-    '- Follow-up (after quiet days): shorter bump that re-anchors the same pain; invite a yes or a clear no — still no calendar.',
+    '- First DM: light value + soft ask. No calendar/booking link. Hold one-pagers / deep pitch until they reply when the ask is just a confirm.',
+    '- Follow-up (after quiet days): shorter bump; invite a yes or a clear no — still no calendar.',
     '- After clear interest (e.g. "interested", "share more", pricing questions, yes): answer briefly, offer ideas or details, THEN include booking link only if one exists in the brief.',
     '- Use workspace First DM / Do say / Never say / Booking fields when present. Personalize with grounded company/role/city — never invent facts.',
   ].join('\n')
+  const roleHints = outreachRoleVoiceHints(options?.signalRole)
+  return roleHints ? `${base}\n${roleHints}` : base
+}
+
+/** Role-only addendum — empty for unknown roles so the general prompt stays clean. */
+export function outreachRoleVoiceHints(signalRole?: string | null): string {
+  const role = (signalRole ?? '').trim().toLowerCase()
+  if (role === 'fleet') {
+    return [
+      'Role addendum (fleet / logistics capacity — only for this lead):',
+      '- Do NOT quote or paraphrase their group message (“saw your note about…”, “you posted…”). They already know what they posted.',
+      '- Do NOT tell them they are a logistics/fleet company — that is obvious.',
+      '- Open by confirming they still run fleet/courier ops (or that they are the right person on dispatch), one light value line, soft yes/no. Deep pitch / one-pager only after they reply.',
+    ].join('\n')
+  }
+  if (role === 'shipper') {
+    return [
+      'Role addendum (shipper — only for this lead):',
+      '- You may lightly ground on a real route/load detail if it is concrete — never invent one.',
+      '- Keep the ask soft; do not dump a product feature list.',
+    ].join('\n')
+  }
+  return ''
 }
 
 export function composeHeuristicOutreachDraft(input: OutreachDraftInput): string {
   const first = firstName(input.memberName)
-  const pain = clampPhrase(usableSignalText(input.pain, 'your note'), 90)
-  // Distill brief copy into a chat-sized value line (human rewrite, not a hard chop).
+  const pain = clampPhrase(usableSignalText(input.pain, 'ops'), 90)
   const offer = humanizeOfferLine(
     input.offerLine || 'we help teams cut the busywork around follow-ups and handoffs',
   )
@@ -57,12 +88,13 @@ export function composeHeuristicOutreachDraft(input: OutreachDraftInput): string
   const stage = input.stage ?? 'first'
   const booking = input.bookingLink?.trim()
   const hook = personalHook(input)
-  const seed = `${input.memberName}|${input.pain}|${input.signalQuote ?? ''}|${stage}`
+  const seed = `${input.memberName}|${input.pain}|${input.signalQuote ?? ''}|${input.signalRole ?? ''}|${stage}`
+  const fleetish = isFleetish(input)
 
   const draft =
     stage === 'followup'
       ? [
-          `Hi ${first}, quick follow-up on my note about ${pain}.`,
+          `Hi ${first}, quick bump on my earlier note.`,
           pickVariant(FOLLOWUP_CTAS, seed, soft),
         ].join('\n')
       : stage === 'reply'
@@ -74,7 +106,7 @@ export function composeHeuristicOutreachDraft(input: OutreachDraftInput): string
         : [
             `Hi ${first}, ${hook}.`,
             `${capitalize(offer)}.`,
-            pickVariant(FIRST_CTAS, seed, soft),
+            pickVariant(fleetish ? FLEET_FIRST_CTAS : FIRST_CTAS, seed, soft),
           ].join('\n')
 
   return toChatPunctuation(draft)
@@ -83,28 +115,33 @@ export function composeHeuristicOutreachDraft(input: OutreachDraftInput): string
 type CtaTemplate = (soft?: string) => string
 
 const FIRST_CTAS: CtaTemplate[] = [
-  () => 'Curious if cleaner dispatch would help your ops?',
-  () => 'Worth a quick reply if that pain still shows up?',
-  () => 'Open to a short chat about how fleets handle this?',
-  () => 'If useful I can show how it works in one reply.',
+  () => 'Curious if that still shows up on your side?',
+  () => 'Worth a quick reply if that pain is real?',
+  () => 'If useful I can share how it works in one reply.',
+  () => 'Open to a short chat about how teams handle this?',
   (soft) =>
     soft
-      ? `Happy to send ${soft} if you want a peek.`
-      : 'Happy to share how it works if you want a peek.',
-  (soft) =>
-    soft
-      ? `Reply and I will send ${soft}.`
-      : 'Reply if you want the short version of how it works.',
+      ? `Happy to send ${soft} after you reply — only if useful.`
+      : 'Happy to share how it works after you reply.',
+]
+
+/** Confirm-first CTAs for fleet/logistics — hold the asset until they engage. */
+const FLEET_FIRST_CTAS: CtaTemplate[] = [
+  () => 'You still running fleet / courier ops day to day?',
+  () => 'Are you the right person on dispatch / riders?',
+  () => 'If yes, I can share how we keep requests and riders cleaner — no long pitch.',
+  () => 'Just confirming before I share anything longer.',
+  () => 'Reply yes/no and I will keep it short either way.',
 ]
 
 const FOLLOWUP_CTAS: CtaTemplate[] = [
   () => 'Still on your plate, or should I close this out?',
   () => 'Worth a quick yes or no when you have a sec?',
+  () => 'If that ops pain cooled off, all good — just say so.',
   (soft) =>
     soft
       ? `I can still send ${soft} if helpful — or say pass.`
       : 'I can share a quick how-it-works if helpful — or say pass.',
-  () => 'If that ops pain cooled off, all good — just say so.',
 ]
 
 const REPLY_CTAS: CtaTemplate[] = [
@@ -132,11 +169,47 @@ function hashSeed(seed: string): number {
   return hash
 }
 
+const WEAK_SIGNAL =
+  /^(check\s*dm|dm|hi+|hello|good\s*morning|good\s*evening|available|pls|please|ok|okay)\.?$/i
+
+function isWeakSignal(signal: string): boolean {
+  const cleaned = signal.replace(/\s+/g, ' ').trim()
+  if (cleaned.length < 12) return true
+  if (WEAK_SIGNAL.test(cleaned)) return true
+  if (/^check\s*dm\b/i.test(cleaned) && cleaned.length < 40) return true
+  return false
+}
+
+function isFleetish(input: OutreachDraftInput): boolean {
+  const blob = [
+    input.signalRole,
+    input.role,
+    input.company,
+    input.pain,
+    input.signalQuote,
+    input.memberName,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase()
+  return /\b(fleet|courier|logistics|rider|dispatch|delivery|transport|truck|haulage)\b/.test(
+    blob,
+  )
+}
+
 function personalHook(input: OutreachDraftInput): string {
   const company = input.company?.trim()
   const role = input.role?.trim()
   const signal = usableSignalText(input.signalQuote, '')
-  const pain = clampPhrase(usableSignalText(input.pain, 'your note'), 90)
+  const fleetish = isFleetish(input)
+
+  // Fleet: never cite their group post — confirm ops instead.
+  if (fleetish) {
+    if (company && !/telegram|whatsapp|group/i.test(company)) {
+      return `quick one — is ${company} still moving loads / riders day to day`
+    }
+    return 'quick one — you still running fleet or courier ops day to day'
+  }
 
   if (company && role) {
     return `you're ${role} at ${company}`
@@ -144,20 +217,23 @@ function personalHook(input: OutreachDraftInput): string {
   if (company) {
     return `you work at ${company}`
   }
-  if (signal) {
-    return `saw your note about ${clampPhrase(signal, 100)}`
+  // Non-fleet only: cite a real group signal when it is concrete (not “check dm”).
+  if (signal && !isWeakSignal(signal)) {
+    return `caught your note on ${clampPhrase(signal, 80)}`
   }
-  return `saw your note about ${pain}`
+  return 'quick one for you'
 }
 
 export function firstName(fullName: string): string {
   const part = fullName.trim().split(/\s+/)[0] || 'there'
   if (part.length <= 1 || /^\+?\d+$/.test(part)) return 'there'
+  // "Teemah Accessories..." — keep first token if it looks like a name/brand
+  if (part.length > 18) return 'there'
   return part
 }
 
 /** Chat-sized value line — humans don’t paste website blurbs into DMs. */
-const OFFER_LINE_MAX = 120
+const OFFER_LINE_MAX = 100
 
 /**
  * Turn a long brief/one-liner into one natural value sentence.
@@ -166,13 +242,27 @@ const OFFER_LINE_MAX = 120
 export function humanizeOfferLine(value: string): string {
   const cleaned = value.replace(/\s+/g, ' ').trim()
   if (!cleaned) return cleaned
+
+  // "X is fleet dispatch software for Y: features..." → peer-sounding rewrite
+  const softwareFor = cleaned.match(
+    /^(.+?)\s+is\s+(.+?)\s+software\s+for\s+(.+?)(?:[:.—–]|$)/i,
+  )
+  if (softwareFor) {
+    const product = softwareFor[1]!.trim()
+    const kind = softwareFor[2]!.trim()
+    const who = softwareFor[3]!.trim().replace(/\s+in\s+.+$/i, '').trim()
+    const rewritten = `we help ${who} run ${kind} without the WhatsApp scramble`
+    if (rewritten.length <= OFFER_LINE_MAX) return rewritten
+    return clampPhrase(`${product} helps with ${kind}`, OFFER_LINE_MAX)
+  }
+
   if (cleaned.length <= OFFER_LINE_MAX) {
     return cleaned.replace(/[.!?]+$/, '')
   }
 
   const beforeBreak = cleaned.split(/\s*[:;—–]\s*/)[0]?.trim() ?? cleaned
   if (
-    beforeBreak.length >= 36 &&
+    beforeBreak.length >= 28 &&
     beforeBreak.length <= OFFER_LINE_MAX &&
     /\b(is|helps?|lets?|for|with)\b/i.test(beforeBreak)
   ) {
@@ -180,12 +270,11 @@ export function humanizeOfferLine(value: string): string {
   }
 
   const firstSentence = cleaned.match(/^(.+?[.!?])(?:\s|$)/)?.[1]?.trim()
-  if (firstSentence && firstSentence.length >= 36 && firstSentence.length <= OFFER_LINE_MAX) {
+  if (firstSentence && firstSentence.length >= 28 && firstSentence.length <= OFFER_LINE_MAX) {
     return firstSentence.replace(/[.!?]+$/, '')
   }
 
-  // Last resort: end on a whole word, no mid-word ellipsis.
-  return clampPhrase(beforeBreak.length >= 36 ? beforeBreak : cleaned, OFFER_LINE_MAX)
+  return clampPhrase(beforeBreak.length >= 28 ? beforeBreak : cleaned, OFFER_LINE_MAX)
 }
 
 function clampPhrase(value: string, max: number): string {
@@ -195,7 +284,6 @@ function clampPhrase(value: string, max: number): string {
   const lastSpace = sliced.lastIndexOf(' ')
   const atWord = lastSpace > Math.floor(max * 0.55) ? sliced.slice(0, lastSpace).trim() : sliced
   const neat = atWord.replace(/[,:;.\-–—/]+$/u, '').trim()
-  // Prefer a clean shorter phrase with no ellipsis when we can stop at a word.
   if (neat && neat.length >= Math.floor(max * 0.55)) return neat
   return neat ? `${neat}…` : `${sliced}…`
 }

@@ -18,6 +18,7 @@ import { deliverScheduledSend } from '@/lib/schedule/deliver-send'
 import { isCronDeliverable } from '@/lib/schedule/due-send-policy'
 import { nextSendSlot } from '@/lib/schedule/next-slot'
 import { urgencyForPurpose } from '@/lib/schedule/send-urgency'
+import { ensureMissingFollowUpsForWorkspace } from '@/lib/schedule/ensure-quiet-followup'
 import {
   buildFollowUpDraft,
   diagnoseQuietForFollowUp,
@@ -148,6 +149,8 @@ export async function flushDueSends(limit = 40): Promise<{
     }
   }
 
+  // Legacy: first DMs that landed without a follow-up (Send now / failed workflow).
+  const healed = await healMissingFollowUps(Math.max(5, Math.floor(limit / 2)))
   const quiet = await startOrphanQuietWorkflows(Math.max(5, Math.floor(limit / 2)))
   const durationMs = Date.now() - startedAt
 
@@ -159,7 +162,7 @@ export async function flushDueSends(limit = 40): Promise<{
     missing,
     skippedWithWorkflow: skippedWithWorkflow.length,
     dueTotal: due.length,
-    workflowsStarted: quiet.started,
+    workflowsStarted: quiet.started + healed.queued,
     workflowStartFailures: quiet.failures,
     workspacesScanned: quiet.workspacesScanned,
     quietLeadsConsidered: quiet.leadsConsidered,
@@ -179,6 +182,28 @@ export async function flushDueSends(limit = 40): Promise<{
     workflowStartFailures: summary.workflowStartFailures,
     durationMs: summary.durationMs,
   }
+}
+
+async function healMissingFollowUps(limit: number): Promise<{ queued: number }> {
+  const kv = getKv()
+  const workspaceIds = await kv.smembers(keys.allWorkspaces())
+  let queued = 0
+  for (const workspaceId of workspaceIds) {
+    if (queued >= limit) break
+    const result = await ensureMissingFollowUpsForWorkspace(
+      workspaceId,
+      Math.max(1, limit - queued),
+    )
+    queued += result.queued
+  }
+  if (queued > 0) {
+    logger.info(
+      SCOPE,
+      `Follow-up heal — queued ${queued} missing quiet follow-up(s) for sent threads (TG + WA).`,
+      { queued },
+    )
+  }
+  return { queued }
 }
 
 async function startOrphanQuietWorkflows(limit: number): Promise<{

@@ -313,15 +313,23 @@ export const telegramAdapter: ChannelAdapter = {
     if (!connection?.sessionRef || connection.status !== 'connected') {
       throw new AppError('channel_disconnected', 'Telegram is not connected yet')
     }
+    const { resolveTelegramDmPeer, friendlyTelegramDmError } = await import(
+      '@/lib/channels/telegram-dm'
+    )
     const client = await telegramClientFromSession(connection.sessionRef)
     try {
-      const result = await client.sendMessage(input.to, { message: input.text })
+      const peer = await resolveTelegramDmPeer(client, input.to, {
+        ...(input.groupId ? { groupId: input.groupId } : {}),
+        ...(input.username ? { username: input.username } : {}),
+        ...(input.accessHash ? { accessHash: input.accessHash } : {}),
+        ...(input.groupMessageIds?.length
+          ? { groupMessageIds: input.groupMessageIds }
+          : {}),
+      })
+      const result = await client.sendMessage(peer, { message: input.text })
       return { externalId: String(result.id ?? createId('dm')) }
     } catch (error) {
-      throw new AppError(
-        'upstream',
-        error instanceof Error ? error.message : 'Telegram DM failed',
-      )
+      throw new AppError('upstream', friendlyTelegramDmError(error))
     } finally {
       try {
         await client.disconnect()

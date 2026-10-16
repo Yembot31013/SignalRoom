@@ -7,6 +7,7 @@ export const threadLabelSchema = z.enum([
   'Interested',
   'Reply scheduled',
   'Needs reply',
+  'Send failed',
   'Got reply',
   'Demo Booked',
   'Out of office',
@@ -78,6 +79,11 @@ export const leadSchema = z.object({
   /** Durable direction from the listener agent for the inbox agent. */
   strategyNotes: z.string().optional(),
   memberId: z.string().optional(),
+  /**
+   * Telegram access_hash for this user (decimal string), cached after a light
+   * peer prepare so Send now does not depend on a full archive sync.
+   */
+  telegramAccessHash: z.string().min(1).optional(),
   messages: z.array(threadMessageSchema),
   notes: z.array(leadNoteSchema),
   autoReply: z

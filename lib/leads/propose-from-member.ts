@@ -105,6 +105,9 @@ function buildLeadProfile(input: {
     flaggedAsHot: false,
     ...(member.avatarUrl ? { avatarUrl: member.avatarUrl } : {}),
     ...(member.profileAbout ? { profileAbout: member.profileAbout } : {}),
+    ...(listener.channel === 'telegram' && member.telegramAccessHash
+      ? { telegramAccessHash: member.telegramAccessHash }
+      : {}),
   }
 }
 

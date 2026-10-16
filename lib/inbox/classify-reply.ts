@@ -117,13 +117,15 @@ const PROTECTED_LABELS = new Set<ThreadLabel>(['Demo Booked'])
 /** Semantic labels that stick across outbound / neutral follow-ups. */
 const STICKY_LABELS = new Set<ThreadLabel>([
   'Demo Booked',
-  'Reply scheduled',
   'Hot',
   'Interested',
   'Out of office',
   'Not interested',
   'Wrong number',
 ])
+
+/** Ephemeral — clear once the outbound actually lands (or fails and is retried). */
+const EPHEMERAL_OUTBOUND_LABELS = new Set<ThreadLabel>(['Reply scheduled', 'Send failed'])
 
 /**
  * After an inbound lead message: keep Demo Booked, else apply reply class.
@@ -158,11 +160,14 @@ export function resolveThreadLabelAfterInbound(input: {
   return { threadLabel: input.previousLabel || input.fallbackLabel }
 }
 
-/** After our outbound message: keep sticky semantic labels; otherwise keep previous. */
+/** After our outbound message: keep sticky semantic labels; clear ephemeral queue/fail pills. */
 export function resolveThreadLabelAfterOutbound(input: {
   previousLabel: ThreadLabel
   fallbackLabel: ThreadLabel
 }): ThreadLabel {
+  if (EPHEMERAL_OUTBOUND_LABELS.has(input.previousLabel)) {
+    return input.fallbackLabel
+  }
   if (STICKY_LABELS.has(input.previousLabel) || isSemanticThreadLabel(input.previousLabel)) {
     return input.previousLabel
   }

@@ -35,11 +35,12 @@ export function fixedThreadLabelCatalog(): string {
 
 /**
  * What to show on the thread pill:
- * semantic label when set, otherwise the lane derived from inboxStatus.
+ * semantic label when set, Send failed when set, otherwise the lane from inboxStatus.
  */
 export function displayThreadLabel(
   lead: Pick<Lead, 'threadLabel' | 'inboxStatus'>,
 ): ThreadLabel {
+  if (lead.threadLabel === 'Send failed') return 'Send failed'
   if (isSemanticThreadLabel(lead.threadLabel)) return lead.threadLabel
   return inboxThreadLabel((lead.inboxStatus ?? 'needs-reply') as InboxFilterTab)
 }

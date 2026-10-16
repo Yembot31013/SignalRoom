@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { hasAnyAiKey, pickConfiguredModelId, resolveLanguageModel } from '@/lib/ai/provider'
 import {
   composeHeuristicOutreachDraft,
+  outreachRoleVoiceHints,
   outreachVoiceInstructions,
 } from '@/lib/agent/outreach-voice'
 import {
@@ -218,6 +219,10 @@ export async function evaluateMemberMind(input: {
           'evidenceQuote: copy ONE exact line from History that best proves your call (empty if none).',
           'behaviorPattern: optional one short line on how they show up.',
           outreachVoiceInstructions(listener.channel === 'telegram' ? 'telegram' : 'whatsapp'),
+          'If you set signalRole=fleet, proposedDraft must follow:',
+          outreachRoleVoiceHints('fleet'),
+          'If you set signalRole=shipper, proposedDraft must follow:',
+          outreachRoleVoiceHints('shipper'),
         ].join('\n'),
         prompt: [
           `Listener: ${listener.name}`,
@@ -379,6 +384,7 @@ function heuristicEvaluate(
         signalQuote: member.lastSnippet.slice(0, 100),
         company: member.company,
         role: member.role,
+        signalRole,
         stage: 'first',
         offerLine: offerForRole,
       }),

@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Calendar, ChevronDown, Clock, Flame, Tag } from 'lucide-react'
+import { AlertCircle, Calendar, ChevronDown, Clock, Flame, Tag } from 'lucide-react'
 import { classNames } from '@/components/signalroom/ui'
 import { readApiEnvelope } from '@/lib/http/envelope'
 import { SEMANTIC_LABELS } from '@/lib/inbox/thread-labels'
@@ -44,6 +44,34 @@ export function ThreadLabelPill({ label }: { label?: string | null }) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-[#fee2e2] px-2 py-0.5 text-[9px] font-black text-[#b91c1c] dark:bg-[#3f1515] dark:text-[#fca5a5]">
         <Tag size={10} /> Wrong number
+      </span>
+    )
+  }
+  if (label === 'Send failed') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#fee2e2] px-2 py-0.5 text-[9px] font-black text-[#b91c1c] dark:bg-[#3f1515] dark:text-[#fca5a5]">
+        <AlertCircle size={10} /> Send failed
+      </span>
+    )
+  }
+  if (label === 'Needs reply') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#e8f1ff] px-2 py-0.5 text-[9px] font-black text-[#1d4ed8] dark:bg-[#152238] dark:text-[#93c5fd]">
+        <Tag size={10} /> Needs reply
+      </span>
+    )
+  }
+  if (label === 'Got reply') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#e8f8e8] px-2 py-0.5 text-[9px] font-black text-[#15803d] dark:bg-[#122e18] dark:text-[#4ade80]">
+        <Tag size={10} /> Got reply
+      </span>
+    )
+  }
+  if (label === 'Sent') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#fff4c9] px-2 py-0.5 text-[9px] font-black text-[#92400e] dark:bg-[#332608] dark:text-[#fcd34d]">
+        <Tag size={10} /> Sent
       </span>
     )
   }

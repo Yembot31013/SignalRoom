@@ -2,6 +2,7 @@ import { waSendableHandle } from '@/lib/channels/sendable-handle'
 import { AppError } from '@/lib/errors'
 import { createId } from '@/lib/ids'
 import { syncLeadContactFromMember } from '@/lib/leads/sync-lead-contact'
+import { warmTelegramDmPeer } from '@/lib/leads/warm-telegram-dm'
 import { requireWorkspaceSchedule } from '@/lib/repos/schedule-repo'
 import { saveScheduledSend } from '@/lib/repos/send-repo'
 import { getMember, saveLead, saveMember } from '@/lib/repos'
@@ -80,9 +81,45 @@ export async function applyLeadApproval(input: {
   if (!to) {
     throw new AppError(
       'validation',
-      'This lead has no valid WhatsApp number to send to. Fix the phone/handle before approving.',
+      lead.channel === 'telegram'
+        ? 'This lead has no Telegram user id / username to DM. Fix the handle before approving.'
+        : 'This lead has no valid WhatsApp number to send to. Fix the phone/handle before approving.',
     )
   }
+
+  // Telegram Mind approve: prefer Mind-captured hash, then light peer prepare.
+  // Best-effort — never blocks approve; Inbox Prepare contact remains the recovery path.
+  let telegramAccessHash = lead.telegramAccessHash
+  if (!telegramAccessHash && lead.memberId && lead.channel === 'telegram') {
+    const member = await getMember(lead.memberId)
+    if (member?.telegramAccessHash) telegramAccessHash = member.telegramAccessHash
+  }
+  let peerPrepareNote: string | undefined
+  if (lead.channel === 'telegram') {
+    if (telegramAccessHash) {
+      peerPrepareNote = 'Telegram peer hash ready from Mind/group capture (cold DM identity).'
+    }
+    try {
+      const warm = await warmTelegramDmPeer({
+        leadId: lead.id,
+        workspaceId: input.workspaceId,
+        persist: false,
+      })
+      if (warm.ready) {
+        if (warm.accessHash) telegramAccessHash = warm.accessHash
+        peerPrepareNote = 'Telegram peer prepared at approve (light group lookup — cold outreach OK).'
+      } else if (!telegramAccessHash) {
+        peerPrepareNote = `Telegram peer not ready at approve — ${warm.error ?? 'resolve failed'}. Use Prepare contact in Inbox before Send now if delivery fails.`
+      }
+    } catch (error) {
+      if (!telegramAccessHash) {
+        peerPrepareNote = `Telegram peer prepare skipped at approve — ${
+          error instanceof Error ? error.message : 'unexpected error'
+        }. Use Prepare contact in Inbox if delivery fails.`
+      }
+    }
+  }
+
   const staggerMs =
     (input.staggerIndex ?? 0) * Math.max(0, schedule.staggerMinutes) * 60_000
   const notBefore = nextSendSlot({
@@ -124,6 +161,10 @@ export async function applyLeadApproval(input: {
     console.error('Failed to start outreach workflow', error)
   }
 
+  const queueNote = workflowRunId
+    ? `Queued — first DM will send at ${notBefore} (workflow ${workflowRunId}). Not delivered yet.`
+    : `Queued — first DM will send at ${notBefore} (${scheduledSend.id}). Cron safety-net owns delivery if workflow is deferred. Not delivered yet.`
+
   // inboxStatus "sent" = approved outbound lane (tab). threadLabel stays
   // "Reply scheduled" until deliverScheduledSend succeeds — never claim delivered here.
   const next = await saveLead({
@@ -139,6 +180,7 @@ export async function applyLeadApproval(input: {
     preview: draft.slice(0, 180),
     timestamp: nowIso(),
     unread: false,
+    ...(telegramAccessHash ? { telegramAccessHash } : {}),
     // No outbound messages yet — autoReply is the scheduled copy, not a sent bubble.
     messages: lead.messages,
     autoReply: {
@@ -150,11 +192,19 @@ export async function applyLeadApproval(input: {
       {
         id: createId('note'),
         author: 'system',
-        text: workflowRunId
-          ? `Queued — first DM will send at ${notBefore} (workflow ${workflowRunId}). Not delivered yet.`
-          : `Queued — first DM will send at ${notBefore} (${scheduledSend.id}). Cron safety-net owns delivery if workflow is deferred. Not delivered yet.`,
+        text: queueNote,
         time: nowIso(),
       },
+      ...(peerPrepareNote
+        ? [
+            {
+              id: createId('note'),
+              author: 'system' as const,
+              text: peerPrepareNote,
+              time: nowIso(),
+            },
+          ]
+        : []),
     ].slice(-40),
   })
 

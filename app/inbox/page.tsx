@@ -25,11 +25,13 @@ import { classNames, type InboxFilterTab } from '@/components/signalroom/ui'
 import { LeadInfoPanel } from '@/components/inbox/lead-info-panel'
 import { ThreadBubble } from '@/components/inbox/thread-bubble'
 import { ThreadLabelMenu, ThreadLabelPill } from '@/components/inbox/thread-label-menu'
+import { ThreadSendFailureNotice } from '@/components/inbox/thread-send-failure'
 import { SendEtaChip } from '@/components/schedule/send-eta-chip'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ProfileAvatar } from '@/components/ui/profile-avatar'
 import { readApiEnvelope } from '@/lib/http/envelope'
 import { dash, initials, shortDate, timeAgo, toneFromId } from '@/lib/inbox/display'
+import { extractSendFailure } from '@/lib/inbox/send-failure'
 import { displayThreadLabel } from '@/lib/inbox/thread-labels'
 import { formatSendEta } from '@/lib/schedule/format-send-eta'
 import type { ThreadLabel } from '@/lib/schemas'
@@ -65,6 +67,7 @@ type LeadRow = {
   unread?: boolean
   flaggedAsHot?: boolean
   notes?: Array<{ id: string; author: string; text: string; time: string }>
+  telegramAccessHash?: string
   autoReply?: { scheduledAt: string; draft: string }
   messages?: Array<{
     id: string
@@ -183,6 +186,8 @@ function InboxContent() {
   const [suggestedSendAt, setSuggestedSendAt] = useState<string | null>(null)
   const [sendBusy, setSendBusy] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
+  const [warmBusy, setWarmBusy] = useState(false)
+  const [warmNotice, setWarmNotice] = useState<string | null>(null)
   const [noteText, setNoteText] = useState('')
   const [directionDraft, setDirectionDraft] = useState('')
   const [approveBusy, setApproveBusy] = useState(false)
@@ -269,6 +274,7 @@ function InboxContent() {
     setComposerEditing(false)
     setDraftGenerating(false)
     setSendError(null)
+    setWarmNotice(null)
     setSuggestedSendAt(selected.autoReply?.scheduledAt ?? null)
 
     const needsOpenDraft =
@@ -487,20 +493,76 @@ function InboxContent() {
   const hasReplyDraftBody = Boolean(
     draft.trim() || selected?.currentDraft?.trim() || selected?.autoReply?.draft?.trim(),
   )
+  const sendFailure = !pendingApproval ? extractSendFailure(selected) : null
+  const sendFailureBlocksComposer = Boolean(sendFailure && !sendFailure.retryable)
+  const sendFailureDraftMode = Boolean(sendFailure?.retryable && hasReplyDraftBody)
   const needsReplyDraft =
     !pendingApproval &&
     (selected?.inboxStatus ?? 'needs-reply') === 'needs-reply' &&
     (hasReplyDraftBody || draftGenerating)
+  const showOutboundActions =
+    !pendingApproval &&
+    !sendFailureBlocksComposer &&
+    (hasQueuedAutoReply || needsReplyDraft || sendFailureDraftMode)
   const composerLocked = Boolean(
     draftGenerating ||
-      ((hasQueuedAutoReply || needsReplyDraft) && !composerEditing && !pendingApproval),
+      sendFailureBlocksComposer ||
+      ((hasQueuedAutoReply || needsReplyDraft || sendFailureDraftMode) &&
+        !composerEditing &&
+        !pendingApproval),
+  )
+  const sendNowBlockedForPeer = Boolean(sendFailure?.needsPeerWarm)
+  const canWarmPeer = Boolean(
+    sendFailure?.needsPeerWarm && selected?.channel === 'telegram',
   )
   const selectedGroupAvatar = selected?.listenerId
     ? listenersById.get(selected.listenerId)?.groupAvatarUrl
     : undefined
 
+  async function prepareTelegramContact() {
+    if (!selected || warmBusy) return
+    setWarmBusy(true)
+    setWarmNotice(null)
+    setSendError(null)
+    try {
+      const response = await fetch(`/api/leads/${selected.id}/warm-dm`, { method: 'POST' })
+      const envelope = readApiEnvelope(await response.json())
+      if (!response.ok || !envelope?.success) {
+        throw new Error(envelope?.error ?? 'Could not prepare this Telegram contact.')
+      }
+      const payload =
+        envelope.data && typeof envelope.data === 'object'
+          ? (envelope.data as { ready?: boolean; error?: string })
+          : null
+      if (!payload?.ready) {
+        throw new Error(
+          payload?.error ||
+            'Still cannot resolve this contact from the group. Try again after they post, or check they are still a member.',
+        )
+      }
+      setWarmNotice('Contact prepared — Send now is unlocked.')
+      await mutate()
+      await globalMutate('/api/workspace')
+    } catch (caught) {
+      setSendError(
+        caught instanceof Error ? caught.message : 'Could not prepare this Telegram contact.',
+      )
+    } finally {
+      setWarmBusy(false)
+    }
+  }
+
   async function queueOrSendReply(mode: 'schedule' | 'now') {
     if (!selected || sendBusy || draftGenerating) return
+    const failure = extractSendFailure(selected)
+    if (failure && !failure.retryable) {
+      setSendError('This send error is not fixable from here — composer stays locked.')
+      return
+    }
+    if (failure?.needsPeerWarm) {
+      setSendError('Prepare contact first — Send now stays disabled until Telegram peer is ready.')
+      return
+    }
     const body = draft.trim() || selected.currentDraft?.trim() || ''
     if (body.length < 8) {
       setSendError('Write a short reply before scheduling or sending.')
@@ -508,6 +570,7 @@ function InboxContent() {
     }
     setSendBusy(true)
     setSendError(null)
+    setWarmNotice(null)
     try {
       const response = await fetch(`/api/leads/${selected.id}/send`, {
         method: 'POST',
@@ -520,12 +583,17 @@ function InboxContent() {
       }
       const payload =
         envelope.data && typeof envelope.data === 'object'
-          ? (envelope.data as { scheduledAt?: string })
+          ? (envelope.data as { scheduledAt?: string; delivered?: boolean })
           : null
-      if (typeof payload?.scheduledAt === 'string') {
+      setComposerEditing(false)
+      if (mode === 'now' && payload?.delivered) {
+        // Clear first-DM composer residue; mutate reloads follow-up autoReply if queued.
+        setDraft('')
+        setSuggestedSendAt(null)
+        setSendError(null)
+      } else if (typeof payload?.scheduledAt === 'string') {
         setSuggestedSendAt(payload.scheduledAt)
       }
-      setComposerEditing(false)
       await mutate()
       await globalMutate('/api/workspace')
     } catch (caught) {
@@ -1043,7 +1111,7 @@ function InboxContent() {
                   </span>
                 </div>
 
-                {(selected.messages ?? []).length === 0 ? (
+                {(selected.messages ?? []).length === 0 && !sendFailure ? (
                   <EmptyState
                     icon={<MessageSquareText size={22} strokeWidth={1.75} />}
                     title={pendingApproval ? 'Waiting on approval' : 'No messages yet'}
@@ -1065,6 +1133,17 @@ function InboxContent() {
                     />
                   ))
                 )}
+                {sendFailure ? (
+                  <ThreadSendFailureNotice
+                    message={sendFailure.message}
+                    retryable={sendFailure.retryable}
+                    actionHint={sendFailure.actionHint}
+                    needsPeerWarm={sendFailure.needsPeerWarm}
+                    warmAvailable={canWarmPeer}
+                    warmBusy={warmBusy}
+                    onWarm={() => void prepareTelegramContact()}
+                  />
+                ) : null}
                 <div ref={messagesEndRef} />
               </div>
             </div>
@@ -1115,42 +1194,74 @@ function InboxContent() {
                         onChange={(event) => setDraft(event.target.value)}
                         rows={3}
                         readOnly={composerLocked}
+                        disabled={sendFailureBlocksComposer}
                         placeholder={
-                          draftGenerating
-                            ? 'Generating draft…'
-                            : hasQueuedAutoReply
-                              ? 'Scheduled message…'
-                              : 'Draft a short reply…'
+                          sendFailureBlocksComposer
+                            ? 'Composer locked — this send error is not fixable from here'
+                            : sendFailureDraftMode && !composerEditing
+                              ? sendNowBlockedForPeer
+                                ? 'Draft locked — Prepare contact first (Send now disabled)'
+                                : 'Draft locked — Edit to change, or Send now to retry'
+                              : draftGenerating
+                                ? 'Generating draft…'
+                                : hasQueuedAutoReply
+                                  ? 'Scheduled message…'
+                                  : 'Draft a short reply…'
                         }
                         className={classNames(
                           'w-full resize-none bg-transparent px-2 text-xs outline-none',
-                          composerLocked ? 'opacity-80' : '',
+                          composerLocked ? 'opacity-70' : '',
+                          sendFailureBlocksComposer ? 'cursor-not-allowed' : '',
                         )}
                       />
-                      {selectedEta && selectedScheduledAt ? (
+                      {sendFailureBlocksComposer ? (
+                        <p className="mt-1 px-2 text-[10px] font-semibold text-red-700 dark:text-red-300">
+                          {sendFailure?.actionHint ??
+                            'Input disabled until this contact can receive DMs.'}
+                        </p>
+                      ) : sendFailureDraftMode ? (
+                        <p className="mt-1 px-2 text-[10px] font-semibold text-red-700 dark:text-red-300">
+                          {sendError || sendFailure?.actionHint}
+                          {!sendError && sendNowBlockedForPeer
+                            ? ''
+                            : !sendError && composerLocked
+                              ? ' Draft is locked until you press Edit.'
+                              : !sendError
+                                ? ' Edit the draft if needed, then Send now.'
+                                : ''}
+                        </p>
+                      ) : selectedEta && selectedScheduledAt ? (
                         <p className="mt-1 px-2 text-[10px] font-semibold text-[#4527a0] dark:text-[#d8b4fe]">
                           Sends {selectedEta.label}
                           {selectedEta.absolute ? ` · ${selectedEta.absolute}` : ''}
                         </p>
                       ) : suggestedEta && suggestedSendAt ? (
                         <p className="mt-1 px-2 text-[10px] font-semibold text-[#4527a0] dark:text-[#d8b4fe]">
-                          Next WhatsApp window {suggestedEta.label}
+                          Next {selected.channel === 'telegram' ? 'Telegram' : 'WhatsApp'} window{' '}
+                          {suggestedEta.label}
                           {suggestedEta.absolute ? ` · ${suggestedEta.absolute}` : ''}
                         </p>
                       ) : draftGenerating ? (
                         <p className="mt-1 px-2 text-[10px] text-[var(--muted)]">
-                          Writing a reply and queuing it for your WhatsApp window…
+                          Writing a reply and queuing it for your{' '}
+                          {selected.channel === 'telegram' ? 'Telegram' : 'WhatsApp'} window…
                         </p>
                       ) : (
                         <p className="mt-1 px-2 text-[10px] text-[var(--muted)]">
-                          AI queues this for your WhatsApp window (sooner when they sound hot). Edit
-                          to change it, or Send now.
+                          AI queues this for your{' '}
+                          {selected.channel === 'telegram' ? 'Telegram' : 'WhatsApp'} window
+                          (sooner when they sound hot). Edit to change it, or Send now.
                         </p>
                       )}
-                      {sendError ? (
+                      {warmNotice ? (
+                        <p className="mt-1 px-2 text-[10px] font-semibold text-[#15803d] dark:text-[#4ade80]">
+                          {warmNotice}
+                        </p>
+                      ) : null}
+                      {sendError && !sendFailureDraftMode ? (
                         <p className="mt-1 px-2 text-[10px] font-semibold text-red-600">{sendError}</p>
                       ) : null}
-                      {(hasQueuedAutoReply || needsReplyDraft) && !pendingApproval ? (
+                      {showOutboundActions ? (
                         <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border)] pt-2 dark:border-[#242429]">
                           {composerEditing ? (
                             <button
@@ -1166,12 +1277,26 @@ function InboxContent() {
                               Cancel
                             </button>
                           ) : null}
+                          {canWarmPeer && !composerEditing ? (
+                            <button
+                              type="button"
+                              disabled={draftGenerating || sendBusy || warmBusy}
+                              onClick={() => void prepareTelegramContact()}
+                              className="rounded-full border border-red-300 px-3 py-1.5 text-[11px] font-bold text-red-800 disabled:opacity-40 dark:border-red-800 dark:text-red-200"
+                            >
+                              {warmBusy ? 'Preparing…' : 'Prepare contact'}
+                            </button>
+                          ) : null}
                           <button
                             type="button"
-                            disabled={draftGenerating || sendBusy}
+                            disabled={draftGenerating || sendBusy || sendFailureBlocksComposer}
                             onClick={() => {
                               if (composerEditing) {
-                                // Re-queue the edited body into the WhatsApp window.
+                                // Peer not ready — save draft locally only, do not queue send.
+                                if (sendNowBlockedForPeer) {
+                                  setComposerEditing(false)
+                                  return
+                                }
                                 void queueOrSendReply('schedule')
                                 return
                               }
@@ -1179,14 +1304,32 @@ function InboxContent() {
                             }}
                             className="rounded-full border border-[var(--border)] px-3 py-1.5 text-[11px] font-bold disabled:opacity-40 dark:border-[#333]"
                           >
-                            {composerEditing ? (sendBusy ? 'Saving…' : 'Done editing') : 'Edit'}
+                            {composerEditing
+                              ? sendBusy
+                                ? 'Saving…'
+                                : sendNowBlockedForPeer
+                                  ? 'Done'
+                                  : 'Done editing'
+                              : 'Edit'}
                           </button>
-                          {(needsReplyDraft || hasQueuedAutoReply) && !composerEditing ? (
+                          {!composerEditing ? (
                             <button
                               type="button"
-                              disabled={draftGenerating || sendBusy || !hasReplyDraftBody}
+                              disabled={
+                                draftGenerating ||
+                                sendBusy ||
+                                warmBusy ||
+                                !hasReplyDraftBody ||
+                                sendFailureBlocksComposer ||
+                                sendNowBlockedForPeer
+                              }
                               onClick={() => void queueOrSendReply('now')}
                               className="rounded-full bg-[var(--ink)] px-3 py-1.5 text-[11px] font-black text-white disabled:opacity-40 dark:bg-white dark:text-[#0c0c0e]"
+                              title={
+                                sendNowBlockedForPeer
+                                  ? 'Prepare contact first — peer is not ready to DM'
+                                  : undefined
+                              }
                             >
                               {sendBusy ? 'Sending…' : 'Send now'}
                             </button>

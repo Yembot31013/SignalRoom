@@ -1,19 +1,9 @@
 import { FatalError, sleep } from 'workflow'
-import { createId } from '@/lib/ids'
-import { getLead, saveLead } from '@/lib/repos'
-import { requireWorkspaceSchedule } from '@/lib/repos/schedule-repo'
-import { getScheduledSend, saveScheduledSend } from '@/lib/repos/send-repo'
-import { getWorkspace } from '@/lib/repos/workspace-repo'
+import { getLead } from '@/lib/repos'
+import { getScheduledSend } from '@/lib/repos/send-repo'
 import { deliverScheduledSend } from '@/lib/schedule/deliver-send'
-import { nextSendSlot } from '@/lib/schedule/next-slot'
-import { urgencyForPurpose } from '@/lib/schedule/send-urgency'
-import {
-  buildFollowUpDraft,
-  hasPendingOutbound,
-  lastOutboundAt,
-  leadHasInboundReply,
-} from '@/lib/schedule/quiet-followups'
-import { nowIso } from '@/lib/schemas'
+import { queueQuietFollowUpForLead } from '@/lib/schedule/ensure-quiet-followup'
+import { leadHasInboundReply } from '@/lib/schedule/quiet-followups'
 
 export type OutreachLeadInput = {
   leadId: string
@@ -95,60 +85,8 @@ async function prepareQuietFollowUpSend(leadId: string) {
   if (!lead) return null
   if (leadHasInboundReply(lead) || lead.inboxStatus === 'needs-reply') return null
   if ((lead.leadApproval ?? 'pending') !== 'approved') return null
-  if (await hasPendingOutbound(lead.id, lead.workspaceId)) return null
 
-  const schedule = await requireWorkspaceSchedule(lead.workspaceId)
-  const quietDays = schedule.quietFollowUpDays ?? 5
-  const maxFollowUps = schedule.maxFollowUps ?? 2
-  if ((lead.followUpCount ?? 0) >= maxFollowUps) return null
-
-  const lastOut = lastOutboundAt(lead)
-  if (lastOut == null) return null
-
-  const from = new Date(lastOut + quietDays * 24 * 60 * 60 * 1000)
-  const workspace = await getWorkspace(lead.workspaceId)
-  const offerLine =
-    workspace?.docs.positioning.oneLiner.value?.trim() ||
-    workspace?.docs.positioning.solution.value?.trim() ||
-    undefined
-  const draft = buildFollowUpDraft(lead, offerLine)
-  const notBefore = nextSendSlot({
-    windows: schedule.windows,
-    handle: lead.handle,
-    phone: lead.phone,
-    from: from.getTime() > Date.now() ? from : new Date(),
-    urgency: urgencyForPurpose('follow-up'),
-  })
-  const to = lead.phone.trim() || lead.handle.trim()
-  const send = await saveScheduledSend({
-    id: createId('snd'),
-    workspaceId: lead.workspaceId,
-    listenerId: lead.listenerId,
-    leadId: lead.id,
-    ...(lead.memberId ? { memberId: lead.memberId } : {}),
-    channel: lead.channel,
-    kind: 'direct',
-    purpose: 'follow-up',
-    to,
-    body: draft,
-    status: 'queued',
-    notBefore,
-    reason: `Quiet follow-up after ${quietDays} quiet day(s)`,
-    createdAt: nowIso(),
-  })
-  await saveLead({
-    ...lead,
-    threadLabel: 'Reply scheduled',
-    autoReply: { scheduledAt: notBefore, draft },
-    notes: [
-      ...lead.notes,
-      {
-        id: createId('note'),
-        author: 'system',
-        text: `Quiet follow-up queued for ${notBefore} (workflow).`,
-        time: nowIso(),
-      },
-    ].slice(-40),
-  })
-  return { sendId: send.id, notBefore: send.notBefore }
+  const queued = await queueQuietFollowUpForLead(leadId)
+  if (!queued.queued || !queued.send) return null
+  return { sendId: queued.send.id, notBefore: queued.send.notBefore }
 }

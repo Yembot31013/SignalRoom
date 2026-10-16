@@ -126,9 +126,12 @@ describe('deliverScheduledSend honesty', () => {
 
     const nextLead = await getLead('lead_fail')
     expect(nextLead?.autoReply).toBeUndefined()
-    expect(nextLead?.threadLabel).toBe('Needs reply')
+    expect(nextLead?.inboxStatus).toBe('sent')
+    expect(nextLead?.threadLabel).toBe('Send failed')
     expect(nextLead?.messages).toHaveLength(0)
-    expect(nextLead?.notes.some((note) => /failed to send/i.test(note.text))).toBe(true)
+    expect(nextLead?.notes.some((note) => /failed — nothing was delivered/i.test(note.text))).toBe(
+      true,
+    )
 
     const nextMember = await getMember('mem_fail')
     expect(nextMember?.outboundScheduledAt).toBeUndefined()
