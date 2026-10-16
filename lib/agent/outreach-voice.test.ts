@@ -70,4 +70,18 @@ describe('outreach voice', () => {
   it('avoids using raw phone handles as names', () => {
     expect(firstName('+2348012345678')).toBe('there')
   })
+
+  it('keeps long brief offers intact without mid-word ellipsis', () => {
+    const draft = composeHeuristicOutreachDraft({
+      memberName: 'A.D.C Logistic And Transport',
+      pain: 'Iyana-Ipaja to Ajah and lekki Dm with price and location',
+      signalQuote: 'Iyana-Ipaja to Ajah and lekki Dm with price and location',
+      offerLine:
+        'Kilo Business is fleet dispatch software for courier and logistics companies in Nigeria: public request links, rider assignment, live tracking.',
+      stage: 'first',
+    })
+    expect(draft.toLowerCase()).toContain('live tracking')
+    expect(draft).not.toMatch(/tracki…/i)
+    expect(draft).not.toMatch(/\w{4,}…/)
+  })
 })

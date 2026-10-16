@@ -45,9 +45,9 @@ export function outreachVoiceInstructions(channel: 'whatsapp' | 'telegram' = 'wh
 export function composeHeuristicOutreachDraft(input: OutreachDraftInput): string {
   const first = firstName(input.memberName)
   const pain = clampPhrase(usableSignalText(input.pain, 'your note'), 90)
-  const offer = clampPhrase(
+  // Prefer a full short sentence from the brief — never mid-word “tracki…”.
+  const offer = clampOfferLine(
     input.offerLine || 'we help teams cut the busywork around follow-ups and handoffs',
-    140,
   )
   const soft = clampPhrase(input.softAsset || 'a short one-pager', 80)
   const stage = input.stage ?? 'first'
@@ -99,10 +99,28 @@ export function firstName(fullName: string): string {
   return part
 }
 
+/** Keep first DM value lines readable — word-safe, prefer first sentence. */
+const OFFER_LINE_MAX = 220
+
+function clampOfferLine(value: string): string {
+  const cleaned = value.replace(/\s+/g, ' ').trim()
+  if (!cleaned) return cleaned
+  const firstSentence = cleaned.match(/^(.+?[.!?])(?:\s|$)/)?.[1]?.trim()
+  if (firstSentence && firstSentence.length >= 40 && firstSentence.length <= OFFER_LINE_MAX) {
+    return firstSentence.replace(/[.!?]+$/, '')
+  }
+  return clampPhrase(cleaned, OFFER_LINE_MAX)
+}
+
 function clampPhrase(value: string, max: number): string {
   const cleaned = value.replace(/\s+/g, ' ').trim()
   if (cleaned.length <= max) return cleaned
-  return `${cleaned.slice(0, max).trim()}…`
+  const sliced = cleaned.slice(0, max).trim()
+  const lastSpace = sliced.lastIndexOf(' ')
+  const atWord = lastSpace > Math.floor(max * 0.6) ? sliced.slice(0, lastSpace).trim() : sliced
+  // Drop dangling partial words / punctuation before any ellipsis.
+  const neat = atWord.replace(/[,:;.\-–—/]+$/u, '').trim()
+  return neat ? `${neat}…` : `${sliced}…`
 }
 
 function capitalize(value: string): string {
