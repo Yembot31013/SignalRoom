@@ -10,6 +10,11 @@ import {
   draftAngleForRole,
   signalRoleInstructions,
 } from '@/lib/agent/signal-role'
+import {
+  hydrateMemberFromArchive,
+  pickEvidenceQuote,
+  pickEvidenceSnippets,
+} from '@/lib/channels/hydrate-member-archive'
 import { resolveWaSendableHandle } from '@/lib/channels/sendable-handle'
 import { compactLearningsBlock } from '@/lib/agent/learnings-brief'
 import { projectBriefCompact } from '@/lib/docs/brief'
@@ -31,6 +36,10 @@ const evaluateOutputSchema = z.object({
   intentScore: z.number().min(0).max(100),
   proposedDraft: z.string().max(800).optional(),
   outreachDirection: z.string().max(280).optional(),
+  /** Exact quote from history that best justifies the judgment — never invent. */
+  evidenceQuote: z.string().max(280).optional(),
+  /** One-line behaviour pattern grounded in their posts (for draft voice). */
+  behaviorPattern: z.string().max(220).optional(),
 })
 
 export type EvaluateMemberResult = z.infer<typeof evaluateOutputSchema> & {
@@ -89,7 +98,9 @@ export async function evaluateMemberMind(input: {
     }
   }
 
-  let working = member
+  // Pull this sender’s archive rows by handle before judging — lean roster alone is too thin.
+  let working = await hydrateMemberFromArchive(member, { minCached: 8, limit: 40 })
+
   if (listener.channel === 'whatsapp') {
     const sendable = resolveWaSendableHandle({
       handle: working.channelUserId,
@@ -127,7 +138,7 @@ export async function evaluateMemberMind(input: {
     ? await getTargetingScope(listener.targetingScopeId)
     : null
   const history = working.messages
-    .slice(-24)
+    .slice(-40)
     .map((row) => `[${row.time}] ${row.text}`)
     .join('\n')
   const offerLine =
@@ -153,15 +164,18 @@ export async function evaluateMemberMind(input: {
         model: resolveLanguageModel(modelId),
         instructions: [
           'You evaluate one WhatsApp/Telegram group member for SignalRoom outreach.',
-          'Never invent quotes. Ground only on their message history + the listener purpose/brief.',
+          'Never invent quotes. Ground only on their FULL message history below + the listener purpose/brief.',
+          'Judge the person across multiple posts when available — not a single line in isolation.',
           'If history is thin or no pain signal: cant-reach-yet / passive — do not force outreach.',
           'should-reach + high-intent only when a clear pain or buying signal appears.',
           'Never invent or guess a phone number. If the handle is not a real WhatsApp number, do not recommend should-reach.',
           signalRoleInstructions(),
           'If Operator learnings say shipper / referral follow-up, proposedDraft must NOT pitch dispatch software.',
-          'proposedDraft: natural WhatsApp/Telegram first DM (never a group post, never a formal email). Match the signal role.',
+          'proposedDraft: natural WhatsApp/Telegram first DM (never a group post, never a formal email). Match the signal role and any repeating behaviour pattern.',
           'outreachDirection: who + role (fleet|shipper) + pain cited + first-DM angle (operator-facing, not the message body).',
-          'aiMindThought: one plain operator-facing paragraph — name the role (fleet vs shipper), what you think, and why reach or wait.',
+          'aiMindThought: one plain operator-facing paragraph — name the role (fleet vs shipper), what you think from their pattern across posts, and why reach or wait.',
+          'evidenceQuote: copy ONE exact line from History that best proves your call (empty if none).',
+          'behaviorPattern: optional one short line on how they show up (hiring often, posting loads, silent lurker, etc.).',
           outreachVoiceInstructions(listener.channel === 'telegram' ? 'telegram' : 'whatsapp'),
         ].join('\n'),
         prompt: [
@@ -181,9 +195,9 @@ export async function evaluateMemberMind(input: {
               : '',
           `Member: ${working.name} (${working.channelUserId})`,
           `Heuristic signal role: ${signalRole} — ${draftAngleForRole(signalRole)}`,
-          `Messages count: ${working.messagesCount}`,
+          `Messages in history block: ${working.messages.length} (roster count ${working.messagesCount})`,
           `Last snippet: ${working.lastSnippet || '(none)'}`,
-          'History:',
+          'History (oldest → newest):',
           history || '(empty)',
         ]
           .filter(Boolean)
@@ -206,6 +220,9 @@ export async function evaluateMemberMind(input: {
     )
   const shouldAddToMind = Boolean(input.addToMind) && canMindOnWhatsApp
   const stamped = nowIso()
+  const evidenceQuote = pickEvidenceQuote(working.messages, judgment.evidenceQuote)
+  const evidenceSnippets = pickEvidenceSnippets(working.messages, evidenceQuote, 4)
+  const behaviorPattern = judgment.behaviorPattern?.trim().slice(0, 220) || undefined
 
   const next = await saveMember({
     ...working,
@@ -216,6 +233,10 @@ export async function evaluateMemberMind(input: {
     intentScore: judgment.intentScore,
     ...(judgment.proposedDraft ? { proposedDraft: judgment.proposedDraft } : {}),
     ...(judgment.outreachDirection ? { outreachDirection: judgment.outreachDirection } : {}),
+    ...(evidenceQuote ? { evidenceQuote } : {}),
+    ...(evidenceSnippets.length > 0 ? { evidenceSnippets } : {}),
+    evidenceMessageCount: working.messages.length,
+    ...(behaviorPattern ? { behaviorPattern } : {}),
     aiMindUpdatedAt: stamped,
     needsMindReview: false,
     ...(shouldAddToMind
@@ -236,6 +257,8 @@ export async function evaluateMemberMind(input: {
     intentScore: next.intentScore ?? 0,
     proposedDraft: next.proposedDraft,
     outreachDirection: next.outreachDirection,
+    evidenceQuote: next.evidenceQuote,
+    behaviorPattern: next.behaviorPattern,
   }
 }
 

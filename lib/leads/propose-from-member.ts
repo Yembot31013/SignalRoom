@@ -38,13 +38,23 @@ function buildLeadProfile(input: {
     ''
   const role = member.role?.trim() || ''
   const bio = (member.profileAbout ?? '').trim()
-  const signalQuote = (member.lastSnippet || '').slice(0, 180)
-  const signalContext =
-    outreachDirection ||
-    reason ||
-    (company
+  const signalQuote = (
+    member.evidenceQuote ||
+    member.lastSnippet ||
+    ''
+  ).slice(0, 180)
+  const signalContext = [
+    member.behaviorPattern?.trim(),
+    outreachDirection || reason,
+    member.evidenceMessageCount && member.evidenceMessageCount > 1
+      ? `Grounded in ${member.evidenceMessageCount} of their group messages.`
+      : null,
+    company
       ? `Active in ${company}${role ? ` as ${role}` : ''} — flagged by listener ${listener.name}.`
-      : `Flagged by listener ${listener.name}.`)
+      : `Flagged by listener ${listener.name}.`,
+  ]
+    .filter((row): row is string => Boolean(row && row.trim()))
+    .join(' ')
 
   const reasons = Array.from(
     new Set(
@@ -52,7 +62,12 @@ function buildLeadProfile(input: {
         reason,
         company ? `From ${company}` : null,
         role ? `Role: ${role}` : null,
-        member.messagesCount > 0 ? `${member.messagesCount} group messages seen` : null,
+        member.behaviorPattern ? member.behaviorPattern.slice(0, 80) : null,
+        member.evidenceMessageCount && member.evidenceMessageCount > 0
+          ? `${member.evidenceMessageCount} messages used for Mind`
+          : member.messagesCount > 0
+            ? `${member.messagesCount} group messages seen`
+            : null,
         listener.groupName ? `Group: ${listener.groupName}` : null,
         member.status === 'high-intent' ? 'High-intent signal' : null,
       ].filter((row): row is string => Boolean(row && row.trim())),

@@ -60,6 +60,17 @@ export const groupMemberSchema = z.object({
   lastSnippet: z.string(),
   reasoning: z.string(),
   intentScore: z.number().min(0).max(100).optional(),
+  /**
+   * Strongest grounded quote from their group history (UI “no-brainer” evidence).
+   * Prefer this over lastSnippet when present.
+   */
+  evidenceQuote: z.string().max(280).optional(),
+  /** Extra supporting quotes for expandable evidence (not the hero). */
+  evidenceSnippets: z.array(z.string().max(220)).max(6).optional(),
+  /** How many of their messages grounded the last Mind judgment. */
+  evidenceMessageCount: z.number().int().nonnegative().optional(),
+  /** Short behaviour pattern for draft voice (e.g. “hires riders often, Lagos mainland”). */
+  behaviorPattern: z.string().max(220).optional(),
   inboxLeadId: z.string().optional(),
   /** When set, first DM is queued for this local send-window instant. */
   outboundScheduledAt: isoDateSchema.optional(),

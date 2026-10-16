@@ -205,6 +205,11 @@ export function LeadInfoPanel({
           ) : (
             <p className="mt-2 text-[11px] text-[#594b6f] dark:text-[#d8b4fe]">Signal quote: ---</p>
           )}
+          {/Grounded in \d+ of their group messages/i.test(lead.signalContext || '') ? (
+            <p className="mt-1.5 text-[10px] font-bold text-[#5e35b1] dark:text-[#c4b5fd]">
+              Strongest quote from multi-message Mind evidence — not a one-liner guess.
+            </p>
+          ) : null}
 
           <div className="mt-3 flex flex-wrap gap-1.5">
             <span className="rounded-full border border-[#e1d5f8] bg-white px-2.5 py-0.5 text-[9px] font-bold text-[#5e35b1] dark:border-[#4a2e7c] dark:bg-[#281b45] dark:text-[#d8b4fe]">

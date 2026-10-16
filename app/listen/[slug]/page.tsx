@@ -48,6 +48,10 @@ type RadarMemberRow = {
   outreachDirection?: string
   reasoning?: string
   intentScore?: number
+  evidenceQuote?: string
+  evidenceSnippets?: string[]
+  evidenceMessageCount?: number
+  behaviorPattern?: string
   inboxLeadId?: string
   outboundScheduledAt?: string
 }

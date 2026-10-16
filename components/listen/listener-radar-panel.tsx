@@ -53,6 +53,10 @@ export type RadarMember = {
   outreachDirection?: string
   reasoning?: string
   intentScore?: number
+  evidenceQuote?: string
+  evidenceSnippets?: string[]
+  evidenceMessageCount?: number
+  behaviorPattern?: string
   inboxLeadId?: string
   outboundScheduledAt?: string
 }
@@ -946,6 +950,7 @@ function MindFeed({
 }) {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [evidenceOpenId, setEvidenceOpenId] = useState<string | null>(null)
   const [now, setNow] = useState(() => new Date())
   const { mutate: globalMutate } = useSWRConfig()
 
@@ -1089,11 +1094,67 @@ function MindFeed({
                   )}
                 </div>
               </div>
-              {member.lastSnippet ? (
-                <blockquote className="mt-2 rounded-xl bg-[#faf6ee] px-3 py-2 text-[12px] dark:bg-[#1a1a20]">
-                  “{member.lastSnippet}”
-                </blockquote>
-              ) : null}
+              {(() => {
+                const hero =
+                  member.evidenceQuote?.trim() || member.lastSnippet?.trim() || ''
+                const support = member.evidenceSnippets ?? []
+                const grounded = member.evidenceMessageCount ?? 0
+                const evidenceOpen = evidenceOpenId === member.id
+                if (!hero) return null
+                return (
+                  <div className="mt-2 space-y-1.5">
+                    <blockquote className="rounded-xl bg-[#faf6ee] px-3 py-2 text-[12px] dark:bg-[#1a1a20]">
+                      “{hero}”
+                    </blockquote>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-0.5">
+                      {grounded > 1 ? (
+                        <span className="text-[9px] font-bold text-[var(--muted)]">
+                          Grounded in {grounded} of their messages
+                        </span>
+                      ) : null}
+                      {support.length > 0 || grounded > 1 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEvidenceOpenId((id) => (id === member.id ? null : member.id))
+                          }
+                          className="text-[10px] font-bold text-[#c2410c] underline-offset-2 hover:underline dark:text-[#fdba74]"
+                        >
+                          {evidenceOpen ? 'Hide full evidence' : 'See full evidence'}
+                        </button>
+                      ) : null}
+                    </div>
+                    {evidenceOpen ? (
+                      <div className="space-y-1.5 rounded-xl border border-[var(--border)] bg-white/70 px-3 py-2 dark:border-[#222226] dark:bg-[#141418]">
+                        {member.behaviorPattern ? (
+                          <p className="text-[10px] text-[var(--muted)]">
+                            <span className="font-bold text-[var(--ink)] dark:text-white">
+                              Pattern:
+                            </span>{' '}
+                            {member.behaviorPattern}
+                          </p>
+                        ) : null}
+                        {support.length > 0 ? (
+                          <ul className="space-y-1.5">
+                            {support.map((line) => (
+                              <li
+                                key={line.slice(0, 48)}
+                                className="text-[11px] leading-relaxed text-[var(--ink)] dark:text-zinc-200"
+                              >
+                                “{line}”
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="text-[10px] text-[var(--muted)]">
+                            Hero quote above is the strongest line from their hydrated history.
+                          </p>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+                )
+              })()}
               <div className="mt-2 rounded-xl border border-[var(--border)] px-3 py-2 dark:border-[#222226]">
                 <div className="flex items-center justify-between gap-2">
                   <p className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wide text-[#f48a5b]">
@@ -1114,6 +1175,12 @@ function MindFeed({
                       'First DM sent — inbox agent owns replies for this thread.'
                     : member.aiMindThought || member.reasoning || 'No analysis yet.'}
                 </p>
+                {member.behaviorPattern && !reached ? (
+                  <p className="mt-1.5 text-[10px] text-[var(--muted)]">
+                    <span className="font-bold text-[var(--ink)] dark:text-white">Pattern:</span>{' '}
+                    {member.behaviorPattern}
+                  </p>
+                ) : null}
                 {member.outreachDirection && !reached ? (
                   <p className="mt-1.5 text-[10px] text-[var(--muted)]">
                     <span className="font-bold text-[var(--ink)] dark:text-white">Direction:</span>{' '}

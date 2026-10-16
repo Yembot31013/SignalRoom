@@ -1,9 +1,6 @@
 import { z } from 'zod'
-import {
-  getMessageArchive,
-  listArchiveMessagesBySender,
-} from '@/lib/channels/message-archive'
-import { getMember, getMemberByHandle, saveMember } from '@/lib/repos'
+import { hydrateMemberFromArchive } from '@/lib/channels/hydrate-member-archive'
+import { getMember, getMemberByHandle } from '@/lib/repos'
 import { listWorkspaceSends } from '@/lib/repos/send-repo'
 import { defineTool } from './types'
 import type { AgentToolContext } from './context'
@@ -19,7 +16,7 @@ export function createGetMemberHistoryTool(ctx: AgentToolContext) {
     name: 'getMemberHistory',
     label: 'Member history',
     description:
-      'Fetch one roster member’s stored group messages, mind fields, and profile. Pass memberId from searchMembers when possible.',
+      'Fetch one roster member’s group messages (hydrated from the searchable archive by their handle/id), mind fields, and profile. Pass memberId or handle — archive match is exact senderId with phone-match fallback. Pass memberId from searchMembers when possible.',
     inputSchema,
     outputSchema: z.object({
       found: z.boolean(),
@@ -71,35 +68,8 @@ export function createGetMemberHistoryTool(ctx: AgentToolContext) {
         }
       }
 
-      // Hydrate sparse roster cards from the searchable archive (bounded).
-      if (member.messages.length < 4) {
-        const archive = await getMessageArchive(ctx.listenerId)
-        if (archive) {
-          const rows = await listArchiveMessagesBySender(archive, member.channelUserId, {
-            limit: 12,
-          })
-          if (rows.length > 0) {
-            const known = new Set(member.messages.map((item) => item.id))
-            const fresh = rows
-              .filter((row) => !known.has(row.id))
-              .map((row) => ({
-                id: row.id,
-                text: row.text.slice(0, 280),
-                time: row.sentAt,
-                direction: 'received' as const,
-                isLeadSignal: false,
-              }))
-            if (fresh.length > 0) {
-              member = await saveMember({
-                ...member,
-                messagesCount: Math.max(member.messagesCount, rows.length),
-                lastSnippet: fresh[0]?.text ?? member.lastSnippet,
-                messages: [...member.messages, ...fresh.reverse()].slice(-12),
-              })
-            }
-          }
-        }
-      }
+      // Always try archive hydrate by handle — lean roster alone is often 1–8 msgs.
+      member = await hydrateMemberFromArchive(member, { minCached: 8, limit: 40 })
 
       const sends = await listWorkspaceSends(ctx.workspaceId)
       const relatedSend = sends.find(
