@@ -18,10 +18,31 @@ describe('outreach voice', () => {
     })
     expect(draft).toContain('Hi Eze')
     expect(draft).toContain('IBETO')
-    expect(draft.toLowerCase()).toContain('checklist')
-    expect(draft.toLowerCase()).toContain('reply and i will send')
+    expect(draft.toLowerCase()).toMatch(/checklist|reply|curious|worth|open to|happy to/)
     expect(draft).not.toMatch(/https?:\/\//)
     expect(draft.split('\n').length).toBeLessThanOrEqual(5)
+  })
+
+  it('does not stamp the same one-pager closer on every lead', () => {
+    const names = ['Ada', 'Ben', 'Chi', 'Dee', 'Efe', 'Fola']
+    const closers = names.map((name) => {
+      const draft = composeHeuristicOutreachDraft({
+        memberName: name,
+        pain: `${name} route pain`,
+        signalQuote: `${name} to VI`,
+        offerLine: 'Kilo Business helps fleets run cleaner dispatch',
+        stage: 'first',
+      })
+      const lines = draft.split('\n')
+      return lines[lines.length - 1] ?? ''
+    })
+    const unique = new Set(closers.map((line) => line.toLowerCase()))
+    expect(unique.size).toBeGreaterThan(1)
+    expect(
+      closers.every((line) =>
+        /reply and i will send a short one-pager\. no obligation/i.test(line),
+      ),
+    ).toBe(false)
   })
 
   it('prefers role + company hook when grounded', () => {
@@ -34,7 +55,7 @@ describe('outreach voice', () => {
       softAsset: 'a short one-pager',
     })
     expect(draft).toContain("you're Head of Sales at Rotation Machines")
-    expect(draft.toLowerCase()).toContain('no obligation')
+    expect(draft.toLowerCase()).toMatch(/reply|curious|worth|open to|happy to|peek/)
   })
 
   it('follow-up stays light and still avoids calendar', () => {
@@ -45,7 +66,7 @@ describe('outreach voice', () => {
       bookingLink: 'https://calendar.example/demo',
     })
     expect(draft.toLowerCase()).toContain('follow-up')
-    expect(draft.toLowerCase()).toContain('worth a quick reply')
+    expect(draft.toLowerCase()).toMatch(/yes or no|close this out|pass|still on your plate/)
     expect(draft).not.toContain('calendar.example')
   })
 
@@ -59,7 +80,7 @@ describe('outreach voice', () => {
     })
     expect(draft).toContain('https://calendar.app.google/demo')
     expect(draft.toLowerCase()).toContain('glad')
-    expect(draft.toLowerCase()).toContain('ideas')
+    expect(draft.toLowerCase()).toMatch(/ideas|how it works|walk through/)
   })
 
   it('exports channel voice rules for prompts', () => {

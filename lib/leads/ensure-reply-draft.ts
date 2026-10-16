@@ -168,10 +168,9 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
     workspace?.docs.positioning.oneLiner.value?.trim() ||
     workspace?.docs.positioning.solution.value?.trim() ||
     ''
-  const softAsset =
-    workspace?.docs.voice.doSay.find((line) =>
-      /checklist|one-pager|guide|template/i.test(line),
-    ) || 'a short one-pager'
+  const softAsset = workspace?.docs.voice.doSay.find((line) =>
+    /checklist|one-pager|guide|template/i.test(line),
+  )
 
   const leadReplies = lead.messages.filter(
     (item) => item.sender === 'lead' && item.text.trim() && !item.deletedAt,
@@ -206,7 +205,7 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
         role: lead.role || undefined,
         stage: 'reply',
         offerLine,
-        softAsset,
+        ...(softAsset ? { softAsset } : {}),
         ...(bookingLink ? { bookingLink } : {}),
       })
 

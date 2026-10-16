@@ -30,7 +30,8 @@ export function outreachVoiceInstructions(channel: 'whatsapp' | 'telegram' = 'wh
     '- Length budget (hard): first DM ≤ ~450 characters total; value line ≤ ~120 characters. Follow-up ≤ ~280. Write so it already fits — never paste a long brief and cut it with “…” mid-word.',
     '- REWRITE the workspace offer into one natural chat sentence. Do NOT dump the full positioning one-liner, feature list, or website copy.',
     '- Structure every draft as: (1) personal hook from their role, company, or signal, (2) one clear value line, (3) one soft CTA.',
-    '- Soft CTAs only, e.g. "Reply and I will send a short one-pager", "Worth a quick reply?". Never hard-sell or urgency tricks.',
+    '- Soft CTAs only — and VARY them. Do not reuse the same closer on every lead. Rotate naturally (curious question, offer to share how it works, invite a yes/no, light asset only when the brief has one).',
+    '- Never default every draft to “Reply and I will send a short one-pager. No obligation.” That reads like spam.',
     '- Sound like a sharp peer on chat in the operator’s market (natural local phrasing from the brief / geography, not stiff corporate English). Prefer concrete ops language over buzzwords.',
     '- Never cite WhatsApp stubs like "<Media omitted>" — only real speech.',
     '- Too much copy kills replies. No walls of text, no "Dear…", no "Best regards", no pitch decks, no multi-paragraph essays.',
@@ -50,30 +51,85 @@ export function composeHeuristicOutreachDraft(input: OutreachDraftInput): string
   const offer = humanizeOfferLine(
     input.offerLine || 'we help teams cut the busywork around follow-ups and handoffs',
   )
-  const soft = clampPhrase(input.softAsset || 'a short one-pager', 80)
+  const soft = input.softAsset?.trim()
+    ? clampPhrase(input.softAsset.trim(), 80)
+    : undefined
   const stage = input.stage ?? 'first'
   const booking = input.bookingLink?.trim()
   const hook = personalHook(input)
+  const seed = `${input.memberName}|${input.pain}|${input.signalQuote ?? ''}|${stage}`
 
   const draft =
     stage === 'followup'
       ? [
           `Hi ${first}, quick follow-up on my note about ${pain}.`,
-          `If that still shows up, I can share ${soft}. Worth a quick reply? If not, just say so.`,
+          pickVariant(FOLLOWUP_CTAS, seed, soft),
         ].join('\n')
       : stage === 'reply'
         ? [
             `Hi ${first}, glad that landed.`,
-            `Happy to share a few concrete ideas on ${pain}, or send ${soft} if you prefer async.`,
+            pickVariant(REPLY_CTAS, seed, soft),
             ...(booking ? [`If useful, grab a slot here: ${booking}`] : []),
           ].join('\n')
         : [
             `Hi ${first}, ${hook}.`,
             `${capitalize(offer)}.`,
-            `Reply and I will send ${soft}. No obligation.`,
+            pickVariant(FIRST_CTAS, seed, soft),
           ].join('\n')
 
   return toChatPunctuation(draft)
+}
+
+type CtaTemplate = (soft?: string) => string
+
+const FIRST_CTAS: CtaTemplate[] = [
+  () => 'Curious if cleaner dispatch would help your ops?',
+  () => 'Worth a quick reply if that pain still shows up?',
+  () => 'Open to a short chat about how fleets handle this?',
+  () => 'If useful I can show how it works in one reply.',
+  (soft) =>
+    soft
+      ? `Happy to send ${soft} if you want a peek.`
+      : 'Happy to share how it works if you want a peek.',
+  (soft) =>
+    soft
+      ? `Reply and I will send ${soft}.`
+      : 'Reply if you want the short version of how it works.',
+]
+
+const FOLLOWUP_CTAS: CtaTemplate[] = [
+  () => 'Still on your plate, or should I close this out?',
+  () => 'Worth a quick yes or no when you have a sec?',
+  (soft) =>
+    soft
+      ? `I can still send ${soft} if helpful — or say pass.`
+      : 'I can share a quick how-it-works if helpful — or say pass.',
+  () => 'If that ops pain cooled off, all good — just say so.',
+]
+
+const REPLY_CTAS: CtaTemplate[] = [
+  (soft) =>
+    soft
+      ? `Happy to share a few concrete ideas, or send ${soft} if you prefer async.`
+      : 'Happy to share a few concrete ideas, or keep it async if you prefer.',
+  () => 'Want the short version of how it works, or a couple of concrete ideas?',
+  (soft) =>
+    soft
+      ? `I can walk through it briefly, or send ${soft}.`
+      : 'I can walk through it briefly whenever works for you.',
+]
+
+function pickVariant(templates: CtaTemplate[], seed: string, soft?: string): string {
+  const index = hashSeed(seed) % templates.length
+  return templates[index]!(soft)
+}
+
+function hashSeed(seed: string): number {
+  let hash = 0
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0
+  }
+  return hash
 }
 
 function personalHook(input: OutreachDraftInput): string {

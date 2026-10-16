@@ -64,9 +64,9 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
         workspace?.docs.positioning.oneLiner.value?.trim() ||
         workspace?.docs.positioning.solution.value?.trim() ||
         ''
-      const softAsset =
-        workspace?.docs.voice.doSay.find((line) => /checklist|one-pager|guide|template/i.test(line)) ||
-        'a short one-pager'
+      const softAsset = workspace?.docs.voice.doSay.find((line) =>
+        /checklist|one-pager|guide|template/i.test(line),
+      )
 
       const cleanPain = usableSignalText(pain, 'your note')
       const cleanSignal = signalQuote ? usableSignalText(signalQuote, '') : undefined
@@ -78,7 +78,7 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
         role,
         stage: stage as OutreachStage,
         offerLine,
-        softAsset,
+        ...(softAsset ? { softAsset } : {}),
         ...(stage === 'reply' && bookingLink ? { bookingLink } : {}),
       })
 
@@ -91,7 +91,7 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
               outreachVoiceInstructions(channel),
               'Return ONLY the message body the operator would send 1:1. No quotes, no markdown fences, no commentary.',
               'Ground on the brief. Do not invent customers, prices, or booking URLs.',
-              'Quality bar: short, scannable, one soft CTA. Prefer "Reply and I will send…" over hard asks. No email prose.',
+              'Quality bar: short, scannable, one varied soft CTA. Never stamp every draft with the same one-pager closer. No email prose.',
               stage === 'reply' && bookingLink
                 ? `Booking link available (use only because stage=reply): ${bookingLink}`
                 : 'Do not include a calendar/booking link in this draft.',
