@@ -59,7 +59,7 @@ type LeadRow = {
   preview?: string
   timestamp?: string
   currentDraft?: string
-  threadLabel?: string
+  threadLabel?: ThreadLabel
   listenerId?: string
   listenerName?: string
   source?: string

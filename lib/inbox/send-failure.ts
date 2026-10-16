@@ -83,7 +83,11 @@ export function isRetryableSendFailure(message: string): boolean {
 
 /** Active outbound send failure — only while threadLabel is Send failed. */
 export function extractSendFailure(
-  lead: Pick<Lead, 'threadLabel' | 'notes' | 'telegramAccessHash'> | null | undefined,
+  lead: {
+    threadLabel?: Lead['threadLabel'] | string | null
+    notes?: Lead['notes'] | null
+    telegramAccessHash?: string | null
+  } | null | undefined,
 ): SendFailureInfo | null {
   if (!lead || lead.threadLabel !== 'Send failed') return null
   const notes = [...(lead.notes ?? [])].reverse()
