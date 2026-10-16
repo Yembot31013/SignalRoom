@@ -28,7 +28,7 @@ import { PROFILE_PAGE_SIZE, needsProfileRefresh } from '@/lib/channels/profile-f
 import { displayHandle, memberDisplayName } from '@/lib/channels/display-handle'
 import { isWaSendableHandle, waSendableHandle } from '@/lib/channels/sendable-handle'
 import { formatSignalRoleLabel } from '@/lib/agent/signal-role'
-import { mindTimestampLine } from '@/lib/inbox/display'
+import { huntActivityLine, mindTimestampLine, timeAgo } from '@/lib/inbox/display'
 import type { TargetingBriefSource } from '@/lib/listeners/targeting-brief'
 
 export type RadarMember = {
@@ -137,6 +137,8 @@ export function ListenerRadarPanel({
     addedToMind: number
     candidateCount: number
     note: string
+    createdAt?: string
+    updatedAt?: string
   } | null
 }) {
   const [rightTab, setRightTab] = useState<RightTab>('targeting')
@@ -147,7 +149,7 @@ export function ListenerRadarPanel({
   const [query, setQuery] = useState('')
   const [rosterVisible, setRosterVisible] = useState(PROFILE_PAGE_SIZE)
   const [mindVisible, setMindVisible] = useState(PROFILE_PAGE_SIZE)
-  const [mindReadyOnly, setMindReadyOnly] = useState(false)
+  const [mindReadyOnly, setMindReadyOnly] = useState(true)
   const [mindRoleFilter, setMindRoleFilter] = useState<string>('all')
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkError, setBulkError] = useState<string | null>(null)
@@ -181,6 +183,17 @@ export function ListenerRadarPanel({
     }
     return counts
   }, [members])
+
+  const huntLine = hunt
+    ? huntActivityLine({
+        status: hunt.status,
+        active: hunt.active,
+        evaluated: hunt.evaluated,
+        addedToMind: hunt.addedToMind,
+        candidateCount: hunt.candidateCount,
+        updatedAt: hunt.updatedAt,
+      })
+    : null
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -568,12 +581,15 @@ export function ListenerRadarPanel({
               </div>
             ) : (
               <>
-                {channel === 'telegram' && (hunt?.active || needsMindReviewCount > 0) ? (
-                  <p className="rounded-xl border border-[#b3e5fc] bg-[#e1f5fe]/80 px-3 py-2 text-[11px] leading-relaxed text-[#01579b] dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-200">
-                    {hunt?.active
-                      ? `Hunting speakers in the background — evaluated ${hunt.evaluated}/${hunt.candidateCount}, added ${hunt.addedToMind} to Mind.`
+                {huntLine || needsMindReviewCount > 0 ? (
+                  <p
+                    className="rounded-xl border border-[#b3e5fc] bg-[#e1f5fe]/80 px-3 py-2 text-[11px] leading-relaxed text-[#01579b] dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-200"
+                    title={huntLine?.title}
+                  >
+                    {huntLine
+                      ? huntLine.label
                       : `${needsMindReviewCount} speaker${needsMindReviewCount === 1 ? '' : 's'} waiting for AI review — draining automatically.`}
-                    {hunt?.active && needsMindReviewCount > 0
+                    {huntLine && needsMindReviewCount > 0
                       ? ` ${needsMindReviewCount} also waiting for review.`
                       : null}
                   </p>
@@ -694,6 +710,7 @@ export function ListenerRadarPanel({
                   listenerId={listenerId}
                   members={visibleMind}
                   huntActive={hunt?.active === true}
+                  huntUpdatedAt={hunt?.updatedAt}
                   needsMindReviewCount={needsMindReviewCount}
                   onFocusMember={onFocusMember}
                   onMindChanged={onMindChanged}
@@ -997,6 +1014,7 @@ function MindFeed({
   listenerId,
   members,
   huntActive = false,
+  huntUpdatedAt,
   needsMindReviewCount = 0,
   onFocusMember,
   onMindChanged,
@@ -1005,6 +1023,7 @@ function MindFeed({
   listenerId?: string
   members: RadarMember[]
   huntActive?: boolean
+  huntUpdatedAt?: string
   needsMindReviewCount?: number
   onFocusMember?: (member: RadarMember) => void
   onMindChanged?: () => void
@@ -1051,23 +1070,27 @@ function MindFeed({
   }
 
   if (members.length === 0) {
-    const telegramBusy = channel === 'telegram' && (huntActive || needsMindReviewCount > 0)
+    const pipelineBusy = huntActive || needsMindReviewCount > 0
+    const lastHuntHint =
+      !huntActive && huntUpdatedAt
+        ? ` Last hunt ${timeAgo(huntUpdatedAt, now)}.`
+        : ''
     return (
       <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[#faf6ee]/55 dark:border-[#2a2a30] dark:bg-[#141418]/80">
         <EmptyState
           icon={<Sparkles size={22} strokeWidth={1.75} />}
           title="Mind is empty"
           body={
-            telegramBusy
+            pipelineBusy
               ? huntActive
                 ? 'Hunting speakers in the background from the archive. Strong fits land here automatically — no need to ask the agent.'
                 : `${needsMindReviewCount} speaker${needsMindReviewCount === 1 ? '' : 's'} waiting for AI review. Cards appear here as evaluations finish.`
               : channel === 'telegram'
-                ? 'Once history sync has enough messages, a background hunt fills Mind with strong fits. You can still ask the agent to dig deeper.'
-                : 'Ask the agent to search the roster, evaluate speakers, and add insights here.'
+                ? `Once history sync has enough messages, a background hunt fills Mind with strong fits. You can still ask the agent to dig deeper.${lastHuntHint}`
+                : `Ask the agent to search the roster, evaluate speakers, and add insights here.${lastHuntHint}`
           }
           hint={
-            telegramBusy
+            pipelineBusy
               ? 'This tab updates as the hunt runs.'
               : channel === 'telegram'
                 ? 'Try Sync if history is still landing, or ask: “Who needs review?”'
@@ -1235,6 +1258,14 @@ function MindFeed({
                     </p>
                   ) : null}
                 </div>
+                {!reached && member.mindThinking?.trim() ? (
+                  <p className="mt-1.5 rounded-lg border border-dashed border-[var(--border)] bg-[#faf6ee]/60 px-2.5 py-1.5 text-[11px] leading-relaxed text-[var(--ink)] dark:border-[#2a2a30] dark:bg-[#141418] dark:text-zinc-200">
+                    <span className="font-bold text-[#c2410c] dark:text-[#fdba74]">
+                      Thinking:
+                    </span>{' '}
+                    {member.mindThinking.trim()}
+                  </p>
+                ) : null}
                 <p className="mt-1 text-[11px] leading-relaxed">
                   {reached
                     ? member.aiMindThought ||
@@ -1244,14 +1275,6 @@ function MindFeed({
                 {!reached && !member.proposedDraft?.trim() && member.needsMindReview ? (
                   <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--muted)]">
                     Still rewriting this card — Approve appears when a full draft is ready.
-                  </p>
-                ) : null}
-                {member.mindThinking && !reached ? (
-                  <p className="mt-1.5 rounded-lg border border-dashed border-[var(--border)] bg-[#faf6ee]/60 px-2.5 py-1.5 text-[11px] leading-relaxed text-[var(--ink)] dark:border-[#2a2a30] dark:bg-[#141418] dark:text-zinc-200">
-                    <span className="font-bold text-[#c2410c] dark:text-[#fdba74]">
-                      Why this card:
-                    </span>{' '}
-                    {member.mindThinking}
                   </p>
                 ) : null}
                 {member.behaviorPattern && !reached ? (

@@ -131,6 +131,8 @@ export async function GET(_request: Request, { params }: Params): Promise<Respon
             addedToMind: huntJob.stats.addedToMind,
             candidateCount: huntJob.candidates.length,
             note: huntStatus.note,
+            createdAt: huntJob.createdAt,
+            updatedAt: huntJob.updatedAt,
           }
         : null,
       archive: archive

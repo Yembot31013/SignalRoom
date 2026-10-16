@@ -10,6 +10,7 @@ import { ListenerRadarPanel, type RadarTargeting } from '@/components/listen/lis
 import { Shell } from '@/components/signalroom/shell'
 import { WhatsAppIcon, TelegramIcon } from '@/components/signalroom/channel-icons'
 import { readApiEnvelope } from '@/lib/http/envelope'
+import { huntActivityLine, timeAgo } from '@/lib/inbox/display'
 
 type ListenerShell = {
   listener: {
@@ -128,6 +129,8 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
           addedToMind: number
           candidateCount: number
           note: string
+          createdAt?: string
+          updatedAt?: string
         } | null
       }>(url),
     {
@@ -144,14 +147,25 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
   const groupMemberTotal = roster?.groupMemberTotal ?? null
   const needsMindReviewCount = roster?.needsMindReviewCount ?? 0
   const hunt = roster?.hunt ?? null
+  const huntLine = hunt
+    ? huntActivityLine({
+        status: hunt.status,
+        active: hunt.active,
+        evaluated: hunt.evaluated,
+        addedToMind: hunt.addedToMind,
+        candidateCount: hunt.candidateCount,
+        updatedAt: hunt.updatedAt,
+      })
+    : null
 
   // Soft-refresh while Telegram sync/backfill or background Mind hunt is live.
   useEffect(() => {
-    if (!listenerId || shell?.listener.channel !== 'telegram') return
-    const busy =
-      sync?.activelyRunning === true ||
-      (archive != null && !archive.backfillDone) ||
-      hunt?.active === true
+    if (!listenerId) return
+    const channel = shell?.listener.channel
+    const telegramBusy =
+      channel === 'telegram' &&
+      (sync?.activelyRunning === true || (archive != null && !archive.backfillDone))
+    const busy = telegramBusy || hunt?.active === true
     if (!busy) return
     const id = window.setInterval(() => {
       void mutateMembers()
@@ -276,11 +290,21 @@ export default function ListenerPage({ params }: { params: Promise<{ slug: strin
                           activity
                             ? `${activity.messagesToday.toLocaleString()} today · ${activity.messagesThisWeek.toLocaleString()} this week`
                             : null,
+                          hunt?.active
+                            ? 'hunting now'
+                            : hunt?.updatedAt
+                              ? `last hunt ${timeAgo(hunt.updatedAt)}`
+                              : null,
                         ]
                           .filter(Boolean)
                           .map((part) => ` · ${part}`)
                           .join('')}
                   </p>
+                  {huntLine ? (
+                    <p className="mt-1 text-[11px] text-[var(--muted)]" title={huntLine.title}>
+                      {huntLine.label}
+                    </p>
+                  ) : null}
                   {activity ? (
                     <div className="mt-2 flex flex-wrap gap-2">
                       <ActivityStat

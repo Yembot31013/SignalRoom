@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { dash, initials, mindTimestampLine, timeAgo, whyLeadFitsLine } from './display'
+import {
+  dash,
+  huntActivityLine,
+  initials,
+  mindTimestampLine,
+  timeAgo,
+  whyLeadFitsLine,
+} from './display'
 
 describe('inbox display helpers', () => {
   it('shows dashes for empty metadata', () => {
@@ -42,5 +49,34 @@ describe('inbox display helpers', () => {
       }),
     ).toContain('QuickChow')
     expect(whyLeadFitsLine({ listenerName: 'Fleet Ops' })).toContain('Fleet Ops')
+  })
+
+  it('builds hunt activity line for active and finished jobs', () => {
+    const now = new Date('2026-10-08T12:00:00.000Z')
+    const updatedAt = new Date(now.getTime() - 9 * 3600_000).toISOString()
+    const active = huntActivityLine({
+      status: 'running',
+      active: true,
+      evaluated: 12,
+      addedToMind: 3,
+      candidateCount: 40,
+      updatedAt,
+      now,
+    })
+    expect(active.label).toContain('Hunting in the background')
+    expect(active.label).toContain('12/40')
+    expect(active.label).toContain('last activity 9h ago')
+
+    const done = huntActivityLine({
+      status: 'done',
+      active: false,
+      evaluated: 40,
+      addedToMind: 5,
+      candidateCount: 40,
+      updatedAt,
+      now,
+    })
+    expect(done.label).toBe('Last hunt 9h ago (finished) · evaluated 40, added 5 to Mind.')
+    expect(done.title).toContain('Last hunt')
   })
 })

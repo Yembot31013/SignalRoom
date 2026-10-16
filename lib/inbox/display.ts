@@ -44,6 +44,48 @@ export function timeAgo(iso?: string | null, now = new Date()): string {
   return new Date(then).toLocaleDateString([], { month: 'short', day: 'numeric' })
 }
 
+/** Mind hunt strip: active progress or last finished time (TG + WA). */
+export function huntActivityLine(input: {
+  status: string
+  active: boolean
+  evaluated: number
+  addedToMind: number
+  candidateCount: number
+  updatedAt?: string | null
+  now?: Date
+}): { label: string; title: string } {
+  const now = input.now ?? new Date()
+  const when = input.updatedAt?.trim() || null
+  const whenAgo = when ? timeAgo(when, now) : null
+  const whenFull = when ? formatFullLocal(when) : null
+
+  if (input.active) {
+    const progress = `Hunting in the background — evaluated ${input.evaluated}/${input.candidateCount}, added ${input.addedToMind} to Mind`
+    const label = whenAgo ? `${progress} · last activity ${whenAgo}` : progress
+    return {
+      label: `${label}.`,
+      title: whenFull ? `Last hunt activity ${whenFull}` : 'Hunt running',
+    }
+  }
+
+  const statusLabel =
+    input.status === 'done'
+      ? 'finished'
+      : input.status === 'failed'
+        ? 'failed'
+        : input.status === 'cancelled'
+          ? 'cancelled'
+          : input.status
+  const base = whenAgo
+    ? `Last hunt ${whenAgo} (${statusLabel})`
+    : `Last hunt ${statusLabel}`
+  const stats = `evaluated ${input.evaluated}, added ${input.addedToMind} to Mind`
+  return {
+    label: `${base} · ${stats}.`,
+    title: whenFull ? `Last hunt ${whenFull}` : `Hunt ${statusLabel}`,
+  }
+}
+
 /** Quiet Mind-card line: "Added 2h ago · Updated just now" (never raw ISO). */
 export function mindTimestampLine(input: {
   mindAddedAt?: string | null
