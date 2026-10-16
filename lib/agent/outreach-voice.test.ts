@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   composeHeuristicOutreachDraft,
   firstName,
+  humanizeOfferLine,
   outreachVoiceInstructions,
 } from '@/lib/agent/outreach-voice'
 
@@ -65,23 +66,34 @@ describe('outreach voice', () => {
     expect(outreachVoiceInstructions('whatsapp')).toContain('WhatsApp')
     expect(outreachVoiceInstructions('telegram')).toContain('calendar')
     expect(outreachVoiceInstructions('whatsapp').toLowerCase()).toContain('soft cta')
+    expect(outreachVoiceInstructions('whatsapp').toLowerCase()).toContain('length budget')
+    expect(outreachVoiceInstructions('whatsapp').toLowerCase()).toContain('rewrite')
   })
 
   it('avoids using raw phone handles as names', () => {
     expect(firstName('+2348012345678')).toBe('there')
   })
 
-  it('keeps long brief offers intact without mid-word ellipsis', () => {
+  it('rewrites long brief offers into a short chat value line', () => {
+    const offer =
+      'Kilo Business is fleet dispatch software for courier and logistics companies in Nigeria: public request links, rider assignment, live tracking.'
+    const human = humanizeOfferLine(offer)
+    expect(human.toLowerCase()).toContain('kilo business')
+    expect(human.toLowerCase()).toContain('fleet dispatch')
+    expect(human.length).toBeLessThanOrEqual(120)
+    expect(human).not.toMatch(/…/)
+    expect(human.toLowerCase()).not.toContain('public request links')
+
     const draft = composeHeuristicOutreachDraft({
       memberName: 'A.D.C Logistic And Transport',
       pain: 'Iyana-Ipaja to Ajah and lekki Dm with price and location',
       signalQuote: 'Iyana-Ipaja to Ajah and lekki Dm with price and location',
-      offerLine:
-        'Kilo Business is fleet dispatch software for courier and logistics companies in Nigeria: public request links, rider assignment, live tracking.',
+      offerLine: offer,
       stage: 'first',
     })
-    expect(draft.toLowerCase()).toContain('live tracking')
+    expect(draft.toLowerCase()).toContain('fleet dispatch')
     expect(draft).not.toMatch(/tracki…/i)
     expect(draft).not.toMatch(/\w{4,}…/)
+    expect(draft.length).toBeLessThanOrEqual(450)
   })
 })

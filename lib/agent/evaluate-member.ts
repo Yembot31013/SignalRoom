@@ -208,7 +208,7 @@ export async function evaluateMemberMind(input: {
           'should-reach + high-intent only when a clear fit for THIS workspace ICP appears.',
           'Never invent or guess a phone number. If the handle is not a real WhatsApp number, do not recommend should-reach.',
           signalRoleInstructions(),
-          'proposedDraft must quote ONLY the workspace brief/learnings offer. NEVER invent “connect you with a courier/rider/fleet” unless that is literally the offer.',
+          'proposedDraft: rewrite the brief offer into a short human chat line (≤~120 chars value line, ≤~450 chars whole DM). Never paste the full one-liner/feature list. Never invent “connect you with a courier/rider/fleet” unless that is literally the offer. Never end with “…” from cutting text.',
           'If role is shipper and the ICP/offer is fleet or ops software: cant-reach-yet, empty proposedDraft, do not push Mind.',
           'If role is fleet: pitch the brief offer to them.',
           'outreachDirection: plain words — who they are, why we care, what first DM does.',
