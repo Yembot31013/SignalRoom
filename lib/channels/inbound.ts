@@ -3,6 +3,7 @@ import {
   enrichMemberProfile,
   needsProfileRefresh,
 } from '@/lib/channels/contact-profile'
+import { preferHumanDisplayName } from '@/lib/channels/display-handle'
 import { recordArchiveActivity } from '@/lib/channels/archive-activity'
 import {
   appendArchiveMessages,
@@ -213,6 +214,7 @@ async function upsertGroupMember(listener: Listener, message: ParsedInboundMessa
     )
     const next: GroupMember = {
       ...existing,
+      name: preferHumanDisplayName(existing.name, message.senderName),
       lastActiveAt: message.sentAt,
       messagesCount: existing.messagesCount + 1,
       lastSnippet: snippet(message.text, existing),
@@ -231,6 +233,7 @@ async function upsertGroupMember(listener: Listener, message: ParsedInboundMessa
         : existing.inboxLeadId || existing.status === 'reached-out'
           ? {}
           : {
+              // Flag for UI “Evaluating…” — live-eval after() clears it.
               needsMindReview: true,
             }),
     }
@@ -242,14 +245,8 @@ async function upsertGroupMember(listener: Listener, message: ParsedInboundMessa
       messagesCount: next.messagesCount,
       blockedRole,
     })
-    if (existing.inboxLeadId && !blockedRole) {
-      await appendLeadMessage(existing.inboxLeadId, {
-        id: message.externalId,
-        sender: 'lead',
-        text: message.text,
-        time: message.sentAt,
-      })
-    }
+    // Group posts for already-outreached members enrich inbox context in
+    // evaluateLiveGroupSpeaker — do NOT append them into the 1:1 thread.
     if (needsProfileRefresh(next)) {
       void enrichMemberProfile(next, listener.channel).catch(() => undefined)
     }
