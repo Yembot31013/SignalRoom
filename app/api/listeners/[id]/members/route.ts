@@ -12,7 +12,13 @@ import { healMindMisclassifications } from '@/lib/listeners/heal-mind-reclassify
 import {
   drainTelegramNeedsMindReview,
   enqueueTelegramMindPipeline,
+  maybeAutoStartTelegramHunt,
 } from '@/lib/listeners/telegram-mind-pipeline'
+import {
+  drainWhatsAppNeedsMindReview,
+  enqueueWhatsAppMindPipeline,
+  maybeAutoStartWhatsAppHunt,
+} from '@/lib/listeners/whatsapp-mind-pipeline'
 import { listMembers, requireListener } from '@/lib/repos'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
 
@@ -117,6 +123,42 @@ export async function GET(_request: Request, { params }: Params): Promise<Respon
     const huntJob = huntStatus.job
     const huntActive =
       huntJob?.status === 'queued' || huntJob?.status === 'running'
+
+    // Keep Mind moving: deep archive hunt + drain review backlog (TG + WA).
+    const activeMindCount = members.filter(
+      (row) =>
+        row.inMind === true &&
+        row.status !== 'reached-out' &&
+        row.aiMindCategory !== 'already-reached' &&
+        !row.inboxLeadId,
+    ).length
+    const mindNeedsWork =
+      needsMindReviewCount > 0 ||
+      activeMindCount === 0 ||
+      (!huntActive && (!huntJob || huntJob.status === 'done' || huntJob.status === 'failed'))
+    if (listener.status === 'active' && archive && archive.messageCount > 0 && mindNeedsWork) {
+      if (listener.channel === 'whatsapp') {
+        await enqueueWhatsAppMindPipeline(listener.id)
+        after(async () => {
+          try {
+            await maybeAutoStartWhatsAppHunt(listener)
+            await drainWhatsAppNeedsMindReview(listener.id, { maxEvals: 3 })
+          } catch {
+            /* hunt cron retries */
+          }
+        })
+      } else if (listener.channel === 'telegram') {
+        await enqueueTelegramMindPipeline(listener.id)
+        after(async () => {
+          try {
+            await maybeAutoStartTelegramHunt(listener)
+            await drainTelegramNeedsMindReview(listener.id, { maxEvals: 3 })
+          } catch {
+            /* hunt cron retries */
+          }
+        })
+      }
+    }
 
     return ok({
       members: leanMembers,

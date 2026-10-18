@@ -1,6 +1,7 @@
 import { errorResponse, ok } from '@/lib/errors'
 import { processHuntJobsTick } from '@/lib/hunt/background-hunt'
 import { processTelegramMindPipelineTick } from '@/lib/listeners/telegram-mind-pipeline'
+import { processWhatsAppMindPipelineTick } from '@/lib/listeners/whatsapp-mind-pipeline'
 import { logger } from '@/lib/logger'
 import { explainCronAuthDecision } from '@/lib/schedule/cron-trace'
 
@@ -36,19 +37,21 @@ export async function GET(request: Request): Promise<Response> {
 
     const result = await processHuntJobsTick()
     const tgMind = await processTelegramMindPipelineTick()
+    const waMind = await processWhatsAppMindPipelineTick()
 
     logger.info(
       SCOPE,
-      `Cron COMPLETED — requestId=${requestId} in ${Date.now() - startedAt}ms. jobs=${result.jobsProcessed}; evaluated=${result.evaluated}; added=${result.addedToMind}; skipped=${result.skipped}; done=${result.doneJobs}; tgMindListeners=${tgMind.listenersProcessed}; tgMindAdded=${tgMind.addedToMind}.`,
+      `Cron COMPLETED — requestId=${requestId} in ${Date.now() - startedAt}ms. jobs=${result.jobsProcessed}; evaluated=${result.evaluated}; added=${result.addedToMind}; skipped=${result.skipped}; done=${result.doneJobs}; tgMindListeners=${tgMind.listenersProcessed}; tgMindAdded=${tgMind.addedToMind}; waMindListeners=${waMind.listenersProcessed}; waMindAdded=${waMind.addedToMind}.`,
       {
         requestId,
         wallClockMs: Date.now() - startedAt,
         ...result,
         tgMind,
+        waMind,
       },
     )
 
-    return ok({ requestId, ...result, tgMind })
+    return ok({ requestId, ...result, tgMind, waMind })
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     logger.error(

@@ -97,8 +97,14 @@ export async function startBackgroundHunt(
   const byHandle = new Map(roster.map((row) => [row.channelUserId, row]))
   const hits: WaveHit[] = []
 
+  // Deep wave: scan most of the archive (not only the newest window) so old
+  // logistics posts still surface as hunt candidates.
+  const deepChunks = Math.max(archive.chunkCount || 0, 40)
   for (const angle of angles) {
-    const found = await searchMessageArchive(archive, angle.query, { limit: 12 })
+    const found = await searchMessageArchive(archive, angle.query, {
+      limit: 28,
+      maxChunks: deepChunks,
+    })
     for (const row of found) {
       const member = byHandle.get(row.senderId)
       hits.push({

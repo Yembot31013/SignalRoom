@@ -78,4 +78,12 @@ export const keys = {
   /** Member ids awaiting catch-up live-eval after Telegram forward sync. */
   listenerTelegramPendingLiveEval: (listenerId: string) =>
     `listener:${listenerId}:tg-pending-live-eval`,
+  /**
+   * WhatsApp listeners that need Mind pipeline work (auto archive hunt +
+   * needsMindReview drain). Enqueued from members GET / inbound; drained by hunt cron.
+   */
+  whatsappMindPipelineQueue: () => 'queue:whatsapp:mind-pipeline',
+  /** Cooldown marker so WA auto-hunt does not restart every tick. */
+  listenerWhatsAppAutoHuntAt: (listenerId: string) =>
+    `listener:${listenerId}:wa-auto-hunt-at`,
 } as const

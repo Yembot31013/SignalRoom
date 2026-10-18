@@ -209,14 +209,18 @@ export type ArchiveSearchHit = ArchiveMessage & { chunkIndex: number }
 export async function searchMessageArchive(
   index: MessageArchiveIndex,
   query: string,
-  options?: { limit?: number },
+  options?: { limit?: number; maxChunks?: number },
 ): Promise<ArchiveSearchHit[]> {
   const variants = expandQueryVariants(query)
   if (variants.length === 0) return []
-  const limit = Math.max(1, Math.min(options?.limit ?? 20, 40))
+  const limit = Math.max(1, Math.min(options?.limit ?? 20, 80))
+  const maxChunks = Math.max(
+    1,
+    Math.min(options?.maxChunks ?? MAX_SEARCH_CHUNKS, index.chunks.length || MAX_SEARCH_CHUNKS),
+  )
   const hits: ArchiveSearchHit[] = []
   const seen = new Set<string>()
-  const chunksNewestFirst = [...index.chunks].reverse().slice(0, MAX_SEARCH_CHUNKS)
+  const chunksNewestFirst = [...index.chunks].reverse().slice(0, maxChunks)
   const phoneNeedle = digitsOnly(query)
   const lookingForPhone = phoneNeedle.length >= 7
 

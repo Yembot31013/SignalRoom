@@ -48,6 +48,16 @@ function isDrainableMindReview(member: GroupMember): boolean {
   )
 }
 
+/** Pending Mind cards (not yet outreached). */
+function isActiveMindCard(member: GroupMember): boolean {
+  return (
+    member.inMind === true &&
+    member.status !== 'reached-out' &&
+    member.aiMindCategory !== 'already-reached' &&
+    !member.inboxLeadId
+  )
+}
+
 async function markAutoHuntCooldown(listenerId: string): Promise<void> {
   await getKv().set(keys.listenerTelegramAutoHuntAt(listenerId), '1', {
     ex: TG_AUTO_HUNT_COOLDOWN_SEC,
@@ -84,17 +94,22 @@ export async function maybeAutoStartTelegramHunt(listener: Listener): Promise<{
     return { started: false, skipped: 'hunt_active', jobId: existing.id }
   }
 
-  const cooldownKey = keys.listenerTelegramAutoHuntAt(listener.id)
-  const onCooldown = await getKv().get(cooldownKey)
-  if (onCooldown !== null && onCooldown !== undefined) {
+  const members = await listMembers(listener.id)
+  // Already-reached cards still sit inMind — they should not block a fresh hunt.
+  const activeMindCount = members.filter(isActiveMindCard).length
+  const needsReviewCount = members.filter(isDrainableMindReview).length
+  const mindCold = activeMindCount === 0
+
+  const onCooldown = await getKv().get(keys.listenerTelegramAutoHuntAt(listener.id))
+  // After a completed hunt, cold Mind (no pending cards) may deep-scan again.
+  // Still respect cooldown after refused waves so we don't hammer the archive.
+  const mayBypassCooldown = mindCold && existing?.status === 'done'
+  if (onCooldown !== null && onCooldown !== undefined && !mayBypassCooldown) {
     return { started: false, skipped: 'cooldown', jobId: existing?.id }
   }
 
-  const members = await listMembers(listener.id)
-  const inMindCount = members.filter((row) => row.inMind === true).length
-  const needsReviewCount = members.filter(isDrainableMindReview).length
-  // Skip if Mind already has cards and nothing drainable is waiting — avoid churn.
-  if (inMindCount > 0 && needsReviewCount === 0) {
+  // Skip if Mind already has pending cards and nothing drainable is waiting.
+  if (activeMindCount > 0 && needsReviewCount === 0) {
     await markAutoHuntCooldown(listener.id)
     return { started: false, skipped: 'mind_already_warm' }
   }
@@ -102,7 +117,9 @@ export async function maybeAutoStartTelegramHunt(listener: Listener): Promise<{
   const result = await startBackgroundHunt({
     workspaceId: listener.workspaceId,
     listenerId: listener.id,
-    reason: 'Auto hunt after Telegram archive sync',
+    reason: mindCold
+      ? 'Auto deep hunt — Mind cold, scanning full archive'
+      : 'Auto hunt after Telegram archive sync',
     replace: false,
   })
 

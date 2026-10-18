@@ -213,9 +213,39 @@ describe('telegram mind pipeline', () => {
     const { saveHuntJob } = await import('@/lib/repos/hunt-job-repo')
     await saveHuntJob({ ...job!, status: 'done' })
 
+    // Cold Mind after a completed hunt may deep-scan again (bypass cooldown).
     const again = await maybeAutoStartTelegramHunt(tgListener())
-    expect(again.started).toBe(false)
-    expect(again.skipped).toBe('cooldown')
+    expect(again.started).toBe(true)
+    expect(again.candidateCount).toBeGreaterThan(0)
+  })
+
+  it('still cools down when Mind already has pending cards', async () => {
+    await saveListener(tgListener())
+    await seedReadyArchive('lsn_tg')
+    await saveMember({
+      id: 'mem_warm',
+      workspaceId: 'ws_1',
+      listenerId: 'lsn_tg',
+      channelUserId: '202',
+      name: 'Warm Fleet',
+      company: '',
+      messagesCount: 3,
+      status: 'high-intent',
+      aiMindCategory: 'should-reach',
+      aiMindThought: 'Strong fit',
+      inMind: true,
+      mindAddedAt: '2026-10-07T12:00:00.000Z',
+      needsMindReview: false,
+      proposedDraft: 'Hi',
+      outreachDirection: 'Fleet',
+      lastSnippet: 'Need dispatch for my fleet',
+      reasoning: '',
+      messages: [],
+    })
+    const first = await maybeAutoStartTelegramHunt(tgListener())
+    // Warm Mind with nothing to drain → skip (or refuse if no new candidates).
+    expect(first.started).toBe(false)
+    expect(['mind_already_warm', 'hunt_refused', 'cooldown']).toContain(first.skipped)
   })
 
   it('skips auto-hunt when archive is not ready', async () => {

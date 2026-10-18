@@ -31,8 +31,8 @@ export function buildListenerKickoffMessage(input: {
       : 'If archiveMessageCount is 0 on WhatsApp: do not claim background history sync will fill it. Ask them to export the group chat as .txt and attach it with the paperclip. Use plain language only — no system or scheduling terms.',
     'If archiveMessageCount is > 0, never say the archive is empty.',
     input.listener.channel === 'telegram'
-      ? 'Telegram Mind fills in the background (auto hunt + review drain) once history lands — you do not need to startBackgroundHunt on kickoff unless the operator asks.'
-      : '',
+      ? 'Telegram Mind fills in the background (auto deep hunt + review drain) once history lands — you do not need to startBackgroundHunt on kickoff unless the operator asks.'
+      : 'WhatsApp Mind also deep-hunts the archive in the background once history is present (live webhooks + export). Prefer getHuntStatus over promising a manual hunt on kickoff.',
     'Talk like a sharp teammate — no internal system terms, tool names, or technical jargon.',
     'Do not paste the full ICP — the Targeting Brief sidebar already has it.',
     'Never post in the group. Outreach is 1:1 after lead approval.',

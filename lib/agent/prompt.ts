@@ -143,7 +143,7 @@ export async function buildListenerInstructions(
     '- Pulse: rosterCount = lean working set. groupMemberTotal = real Telegram size. archiveMessageCount = searchable history. messagesToday / messagesThisWeek = incoming (Africa/Lagos).',
     '- NEVER say “0 messages” if archiveMessageCount > 0. NEVER claim the roster list equals the full group.',
     '- NEVER claim sync is idle if syncActivelyRunning is true.',
-    '- Telegram: Mind auto-hunts after archive has signal — prefer getHuntStatus / evaluateMembers(needs_review) over promising a manual hunt on every kickoff.',
+    '- Telegram + WhatsApp: Mind auto deep-hunts the archive after history lands — prefer getHuntStatus / evaluateMembers(needs_review) over promising a manual hunt on every kickoff.',
     '- Never dump full group history. Archive search and waves are bounded on purpose.',
     '- If getMemberHistory.alreadyContacted or status reached-out / inboxLeadId — SKIP and find someone else.',
     '- Bots, admins, owners are excluded when avoidAdmins is on.',
