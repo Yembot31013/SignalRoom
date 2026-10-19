@@ -1,4 +1,5 @@
 import { outreachVoiceInstructions } from '@/lib/agent/outreach-voice'
+import { projectVideosBriefLines } from '@/lib/docs/project-videos'
 import { displayThreadLabel, fixedThreadLabelCatalog } from '@/lib/inbox/thread-labels'
 import type { Lead, ProjectDocs } from '@/lib/schemas'
 
@@ -18,6 +19,7 @@ export function buildInboxThreadContext(
   const handoff = docs?.playbook?.handoffWhen?.value?.trim() || ''
   const doSay = docs?.voice?.doSay?.length ? docs.voice.doSay.join('; ') : ''
   const neverSay = docs?.voice?.dontSay?.length ? docs.voice.dontSay.join('; ') : ''
+  const videoLines = docs ? projectVideosBriefLines(docs) : []
 
   const lines = [
     options?.learningsBlock?.trim() || '',
@@ -54,7 +56,7 @@ export function buildInboxThreadContext(
     '  • Sent lane: do not invent a reply unless the operator asks for a quiet follow-up draft.',
     '- Honor operator Internal notes above — they are team-only guidance for angle, tone, and facts. Never paste them into the outbound draft.',
     '- If their latest message shows interest ("share more", "pricing", "interested", "tell me more") treat it as Hot even if the label has not updated yet.',
-    '- Quiet follow-up drafts: re-anchor the same pain in 2–3 lines; invite a yes or a clear no; no calendar until they show interest.',
+    '- Quiet follow-up drafts: re-anchor the same pain in 2–3 lines; invite a yes or a clear no; no calendar until they show interest. If an outreach video is ready, offer that short clip as a soft nudge (more reason not to ignore) — still no calendar.',
     '- When they needed a courier/package moved: ask if they got anyone yet. If yes, thank them and pull the contact/number for resolveContact / openReferralLead.',
     '- When they share how they operate (fleet sourcing, vendors, partners) or drop a contact/number: thank them, ask one sharp follow-up if useful — never invent a number or open a duplicate if they are already scheduled/sent.',
     '',
@@ -65,6 +67,10 @@ export function buildInboxThreadContext(
     booking
       ? `- Booking link (only after interest): ${booking}`
       : '- No booking link in brief — ask a clarifying question instead of inventing a URL.',
+    videoLines.length > 0
+      ? '- Outreach videos: great on quiet follow-ups and whenever whenToUse matches; never as the first cold DM unless they asked for a walkthrough.'
+      : '',
+    ...videoLines,
     firstDm ? `Playbook First DM: ${firstDm}` : '',
     handoff ? `Handoff when: ${handoff}` : '',
     doSay ? `Do say: ${doSay}` : '',

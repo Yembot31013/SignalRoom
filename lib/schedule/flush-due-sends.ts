@@ -1,3 +1,4 @@
+import { followUpVideoSoftAsset } from '@/lib/docs/project-videos'
 import { createId } from '@/lib/ids'
 import { getKv } from '@/lib/kv'
 import { logger } from '@/lib/logger'
@@ -270,7 +271,8 @@ async function startOrphanQuietWorkflows(limit: number): Promise<{
         continue
       }
 
-      const draft = buildFollowUpDraft(lead, offerLine)
+      const softAsset = followUpVideoSoftAsset(workspace?.docs)
+      const draft = buildFollowUpDraft(lead, offerLine, softAsset ? { softAsset } : undefined)
       const notBefore = nextSendSlot({
         windows: schedule.windows,
         handle: lead.handle,

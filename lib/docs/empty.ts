@@ -1,3 +1,4 @@
+import { emptyProjectMedia } from '@/lib/docs/project-videos'
 import type { FilledField, ProjectDocs } from '@/lib/schemas'
 
 export function filled(value: string, source: FilledField['source'] = 'ai'): FilledField {
@@ -83,6 +84,7 @@ export function emptyProjectDocs(websiteUrl: string): ProjectDocs {
     },
     faq: [],
     documents: [],
+    media: emptyProjectMedia(),
     sourceUrl: websiteUrl,
   }
 }

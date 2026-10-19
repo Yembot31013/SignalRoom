@@ -74,6 +74,32 @@ describe('buildInboxThreadContext', () => {
     expect(text).toContain('https://cal.example/demo')
   })
 
+  it('includes outreach video brief lines when docs have uploads', () => {
+    const text = buildInboxThreadContext(lead(), {
+      docs: {
+        commercial: { calendarLink: { value: '', source: 'user' } },
+        media: {
+          videos: {
+            pitch: {
+              url: 'https://blob.example/pitch.mp4',
+              description: 'Cold pitch.',
+              whenToUse: 'After they ask what you do.',
+            },
+            productExplainer: { description: '', whenToUse: '' },
+            howItWorks: { description: '', whenToUse: '' },
+            socialProof: { description: '', whenToUse: '' },
+            objectionHandler: { description: '', whenToUse: '' },
+          },
+          customVideos: [],
+        },
+      } as never,
+    })
+    expect(text).toMatch(/Outreach videos/i)
+    expect(text).toContain('https://blob.example/pitch.mp4')
+    expect(text).toMatch(/quiet follow-ups/i)
+    expect(text).toMatch(/never as the first cold DM/i)
+  })
+
   it('defines reply rules by thread label without brand shorthand', () => {
     const text = buildInboxThreadContext(
       lead({ threadLabel: 'Hot', flaggedAsHot: true, role: 'Ops', company: 'Fleet Co' }),

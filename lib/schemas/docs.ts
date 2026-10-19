@@ -23,6 +23,57 @@ export const faqItemSchema = z.object({
   answer: z.string(),
 })
 
+/** Fixed video slots available on every workspace (product-agnostic). */
+export const projectVideoSlotKeySchema = z.enum([
+  'pitch',
+  'productExplainer',
+  'howItWorks',
+  'socialProof',
+  'objectionHandler',
+])
+
+export const projectVideoAssetSchema = z.object({
+  /** Public blob / CDN URL used when sending the video. */
+  url: z.string().min(1).optional(),
+  fileName: z.string().max(240).optional(),
+  mimeType: z.string().max(120).optional(),
+  byteSize: z.number().int().nonnegative().optional(),
+  durationSec: z.number().nonnegative().optional(),
+  /** What the video covers — agent uses this to stay accurate. */
+  description: z.string().max(4000).default(''),
+  /** When outreach / inbox should attach or offer this video. */
+  whenToUse: z.string().max(800).default(''),
+  uploadedAt: isoDateSchema.optional(),
+})
+
+export const customProjectVideoSchema = projectVideoAssetSchema.extend({
+  id: z.string().min(1),
+  /** Empty until the operator names it — brief falls back to “Custom video”. */
+  title: z.string().max(120).default(''),
+})
+
+const emptyVideoAsset = { description: '', whenToUse: '' }
+
+export const projectMediaSchema = z.object({
+  videos: z
+    .object({
+      pitch: projectVideoAssetSchema.default(emptyVideoAsset),
+      productExplainer: projectVideoAssetSchema.default(emptyVideoAsset),
+      howItWorks: projectVideoAssetSchema.default(emptyVideoAsset),
+      socialProof: projectVideoAssetSchema.default(emptyVideoAsset),
+      objectionHandler: projectVideoAssetSchema.default(emptyVideoAsset),
+    })
+    .default({
+      pitch: emptyVideoAsset,
+      productExplainer: emptyVideoAsset,
+      howItWorks: emptyVideoAsset,
+      socialProof: emptyVideoAsset,
+      objectionHandler: emptyVideoAsset,
+    }),
+  /** Operator-defined clips beyond the fixed slots. */
+  customVideos: z.array(customProjectVideoSchema).default([]),
+})
+
 export const projectDocsSchema = z.object({
   company: z.object({
     name: filledFieldSchema,
@@ -96,6 +147,17 @@ export const projectDocsSchema = z.object({
   }),
   faq: z.array(faqItemSchema),
   documents: z.array(projectDocumentSchema),
+  /** Pitch / explainer videos — fixed slots + custom. Defaults for older workspaces. */
+  media: projectMediaSchema.default({
+    videos: {
+      pitch: emptyVideoAsset,
+      productExplainer: emptyVideoAsset,
+      howItWorks: emptyVideoAsset,
+      socialProof: emptyVideoAsset,
+      objectionHandler: emptyVideoAsset,
+    },
+    customVideos: [],
+  }),
   extractedAt: isoDateSchema.optional(),
   sourceUrl: z.string().url().optional(),
 })
@@ -104,3 +166,7 @@ export type ProjectDocs = z.infer<typeof projectDocsSchema>
 export type ProjectDocument = z.infer<typeof projectDocumentSchema>
 export type FilledField = z.infer<typeof filledFieldSchema>
 export type FaqItem = z.infer<typeof faqItemSchema>
+export type ProjectVideoSlotKey = z.infer<typeof projectVideoSlotKeySchema>
+export type ProjectVideoAsset = z.infer<typeof projectVideoAssetSchema>
+export type CustomProjectVideo = z.infer<typeof customProjectVideoSchema>
+export type ProjectMedia = z.infer<typeof projectMediaSchema>

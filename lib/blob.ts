@@ -38,6 +38,9 @@ export async function storeBlob(
   return { url: blob.url, pathname: blob.pathname }
 }
 
-export function blobPath(workspaceId: string, kind: 'crawl' | 'upload' | 'export'): string {
+export function blobPath(
+  workspaceId: string,
+  kind: 'crawl' | 'upload' | 'export' | 'video',
+): string {
   return `signalroom/${workspaceId}/${kind}/${createId('blob')}`
 }

@@ -65,11 +65,16 @@ export function isQuietForFollowUp(
   return diagnoseQuietForFollowUp(lead, opts).ok
 }
 
-export function buildFollowUpDraft(lead: Lead, offerLine?: string): string {
+export function buildFollowUpDraft(
+  lead: Lead,
+  offerLine?: string,
+  options?: { softAsset?: string },
+): string {
   const pain = usableSignalText(
     lead.signalQuote || lead.outreachDirection || lead.preview,
     'your note',
   )
+  const softAsset = options?.softAsset?.trim()
   return composeHeuristicOutreachDraft({
     memberName: lead.name,
     pain: pain.slice(0, 90),
@@ -79,6 +84,7 @@ export function buildFollowUpDraft(lead: Lead, offerLine?: string): string {
     signalRole: lead.reasons.find((row) => /^(fleet|shipper|unclear)$/i.test(row)) || undefined,
     stage: 'followup',
     offerLine,
+    ...(softAsset ? { softAsset } : {}),
   })
 }
 

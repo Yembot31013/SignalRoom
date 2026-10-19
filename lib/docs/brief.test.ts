@@ -45,4 +45,29 @@ describe('project brief', () => {
     expect(docs.voice.tone.value).toBe('')
     expect(docs.playbook.firstDmApproach.value).toBe('')
   })
+
+  it('surfaces uploaded outreach videos in the full brief', () => {
+    const base = emptyProjectDocs('https://acme.test')
+    const docs = {
+      ...base,
+      company: { ...base.company, name: filled('Acme Fleet', 'crawl') },
+      media: {
+        ...base.media,
+        videos: {
+          ...base.media.videos,
+          pitch: {
+            ...base.media.videos.pitch,
+            url: 'https://blob.example/pitch.mp4',
+            description: 'Cold pitch on missed drop-offs.',
+            whenToUse: 'When they ask what you do.',
+          },
+        },
+      },
+    }
+    const brief = projectBrief(docs)
+    expect(brief).toContain('Outreach videos')
+    expect(brief).toContain('Pitch video')
+    expect(brief).toContain('https://blob.example/pitch.mp4')
+    expect(docsSearchIndex(docs).some((item) => item.title === 'Video: Pitch video')).toBe(true)
+  })
 })

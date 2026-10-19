@@ -46,9 +46,9 @@ export function outreachVoiceInstructions(
     '- Too much copy kills replies. No walls of text, no "Dear…", no "Best regards", no pitch decks, no multi-paragraph essays.',
     '- Skip em dashes and double hyphens. Use commas or a new line. Never end a draft with ellipsis because you ran out of space.',
     '- Never pitch in the group. Never invent prices, customers, or calendar URLs.',
-    '- First DM: light value + soft ask. No calendar/booking link. Hold one-pagers / deep pitch until they reply when the ask is just a confirm.',
-    '- Follow-up (after quiet days): shorter bump; invite a yes or a clear no — still no calendar.',
-    '- After clear interest (e.g. "interested", "share more", pricing questions, yes): answer briefly, offer ideas or details, THEN include booking link only if one exists in the brief.',
+    '- First DM: light value + soft ask. No calendar/booking link. Hold one-pagers / deep pitch / video until they reply when the ask is just a confirm.',
+    '- Follow-up (after quiet days): shorter bump; invite a yes or a clear no — still no calendar. If an outreach video is in the brief, offer that short clip as a soft nudge (more reason not to ignore) — do not paste a long transcript.',
+    '- After clear interest (e.g. "interested", "share more", pricing questions, yes): answer briefly, offer ideas, details, or the right video, THEN include booking link only if one exists in the brief.',
     '- Use workspace First DM / Do say / Never say / Booking fields when present. Personalize with grounded company/role/city — never invent facts.',
   ].join('\n')
   const roleHints = outreachRoleVoiceHints(options?.signalRole)
@@ -95,7 +95,8 @@ export function composeHeuristicOutreachDraft(input: OutreachDraftInput): string
     stage === 'followup'
       ? [
           `Hi ${first}, quick bump on my earlier note.`,
-          pickVariant(FOLLOWUP_CTAS, seed, soft),
+          // When a video/soft asset exists, always offer it — quiet bumps need a reason not to ignore.
+          pickVariant(soft ? FOLLOWUP_SOFT_CTAS : FOLLOWUP_CTAS, seed, soft),
         ].join('\n')
       : stage === 'reply'
         ? [
@@ -138,10 +139,20 @@ const FOLLOWUP_CTAS: CtaTemplate[] = [
   () => 'Still on your plate, or should I close this out?',
   () => 'Worth a quick yes or no when you have a sec?',
   () => 'If that ops pain cooled off, all good — just say so.',
+  () => 'I can share a quick how-it-works if helpful — or say pass.',
+  () => 'Quiet on my side — want a quick how-it-works, or should I close this?',
+  () => 'One more soft nudge if useful — or say pass and I will close it.',
+]
+
+/** Used when docs have a pitch/outreach video (or other soft asset) ready. */
+const FOLLOWUP_SOFT_CTAS: CtaTemplate[] = [
+  (soft) => `I can still send ${soft ?? 'a short clip'} if helpful — or say pass.`,
   (soft) =>
-    soft
-      ? `I can still send ${soft} if helpful — or say pass.`
-      : 'I can share a quick how-it-works if helpful — or say pass.',
+    `Quiet on my side — want ${soft ?? 'a short clip'} so it’s clearer why this matters, or should I close this?`,
+  (soft) =>
+    `One more soft nudge: I can drop ${soft ?? 'a short clip'} so you see the value fast — or say pass.`,
+  (soft) =>
+    `If useful I can send ${soft ?? 'a short clip'} — quick yes/no and I’ll keep it light.`,
 ]
 
 const REPLY_CTAS: CtaTemplate[] = [

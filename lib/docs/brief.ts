@@ -1,7 +1,9 @@
+import { listReadyProjectVideos, projectVideosBriefLines } from '@/lib/docs/project-videos'
 import type { ProjectDocs } from '@/lib/schemas'
 
 /** Lean brief for evaluate / tight contexts — positioning + voice + playbook neverDo. */
 export function projectBriefCompact(docs: ProjectDocs): string {
+  const readyVideos = listReadyProjectVideos(docs)
   const lines = [
     docs.company.name.value ? `Brand: ${docs.company.name.value}` : '',
     docs.positioning.oneLiner.value ? `Offer: ${docs.positioning.oneLiner.value}` : '',
@@ -21,6 +23,9 @@ export function projectBriefCompact(docs: ProjectDocs): string {
       : '',
     docs.commercial.calendarLink.value
       ? `Booking (reply-stage only): ${docs.commercial.calendarLink.value}`
+      : '',
+    readyVideos.length > 0
+      ? `Outreach videos ready (not first cold DM): ${readyVideos.map((row) => row.title).join(', ')}`
       : '',
   ]
   return lines.filter((line) => line.length > 0).join('\n')
@@ -67,6 +72,7 @@ export function projectBrief(docs: ProjectDocs): string {
     docs.commercial.salesCycle.value ? `Sales cycle: ${docs.commercial.salesCycle.value}` : '',
     docs.commercial.timeToValue.value ? `Time to value: ${docs.commercial.timeToValue.value}` : '',
     docs.commercial.calendarLink.value ? `Booking: ${docs.commercial.calendarLink.value}` : '',
+    ...projectVideosBriefLines(docs),
     docs.product.howItWorks.value ? `How it works: ${docs.product.howItWorks.value}` : '',
     docs.product.capabilities.value ? `Capabilities: ${docs.product.capabilities.value}` : '',
     docs.product.useCases.value ? `Use cases: ${docs.product.useCases.value}` : '',
@@ -127,5 +133,11 @@ export function docsSearchIndex(docs: ProjectDocs): Array<{ title: string; excer
     { title: 'Qualify', excerpt: docs.icp.qualificationNotes.value },
     ...docs.faq.map((item) => ({ title: `FAQ: ${item.question}`, excerpt: item.answer })),
     ...docs.documents.map((doc) => ({ title: doc.title, excerpt: doc.summary })),
+    ...listReadyProjectVideos(docs).map((row) => ({
+      title: `Video: ${row.title}`,
+      excerpt: [row.description, row.whenToUse ? `When: ${row.whenToUse}` : '', row.url]
+        .filter(Boolean)
+        .join(' · '),
+    })),
   ].filter((item) => item.excerpt.trim().length > 0)
 }

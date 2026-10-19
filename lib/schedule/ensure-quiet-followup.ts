@@ -3,6 +3,7 @@ import { getLead, saveLead } from '@/lib/repos'
 import { requireWorkspaceSchedule } from '@/lib/repos/schedule-repo'
 import { getScheduledSend, listWorkspaceSends, saveScheduledSend } from '@/lib/repos/send-repo'
 import { getWorkspace } from '@/lib/repos/workspace-repo'
+import { followUpVideoSoftAsset } from '@/lib/docs/project-videos'
 import {
   buildFollowUpDraft,
   hasPendingOutbound,
@@ -64,7 +65,8 @@ export async function queueQuietFollowUpForLead(leadId: string): Promise<QueueQu
     workspace?.docs.positioning.oneLiner.value?.trim() ||
     workspace?.docs.positioning.solution.value?.trim() ||
     undefined
-  const draft = buildFollowUpDraft(lead, offerLine)
+  const softAsset = followUpVideoSoftAsset(workspace?.docs)
+  const draft = buildFollowUpDraft(lead, offerLine, softAsset ? { softAsset } : undefined)
   const to = lead.phone.trim() || lead.handle.trim()
   if (!to) return { queued: false, reason: 'no_handle' }
 

@@ -102,10 +102,19 @@ describe('quiet follow-ups', () => {
 
   it('builds a short natural follow-up without calendar', () => {
     const draft = buildFollowUpDraft(lead())
-    expect(draft.toLowerCase()).toMatch(/bump|follow|yes or no|close this out|pass/)
+    expect(draft.toLowerCase()).toMatch(/bump|follow|yes or no|close this out|pass|nudge|quiet/)
     expect(draft).not.toMatch(/https?:\/\//)
     expect(draft).not.toMatch(/\u2014|--/)
     expect(lastOutboundAt(lead())).toBe(Date.parse('2026-10-01T10:00:00.000Z'))
+  })
+
+  it('can offer a pitch video on quiet follow-up as a soft nudge', () => {
+    const draft = buildFollowUpDraft(lead(), undefined, {
+      softAsset: 'a short ~2 min pitch video',
+    })
+    expect(draft.toLowerCase()).toMatch(/bump|earlier note/)
+    expect(draft.toLowerCase()).toMatch(/pitch video|soft nudge|clearer|send|drop|pass|close/)
+    expect(draft).not.toMatch(/https?:\/\//)
   })
 
   it('never cites WhatsApp media stubs as the follow-up pain', () => {

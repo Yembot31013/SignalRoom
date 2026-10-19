@@ -9,6 +9,7 @@ import { projectDocsSchema, type ProjectDocs } from '@/lib/schemas'
 
 export default function ProjectDocsPage() {
   const [docs, setDocs] = useState<ProjectDocs | null>(null)
+  const [workspaceId, setWorkspaceId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [missing, setMissing] = useState(false)
 
@@ -32,12 +33,21 @@ export default function ProjectDocsPage() {
         setLoading(false)
         return
       }
-      const parsed = projectDocsSchema.safeParse(data.workspace.docs)
+      const workspace = data.workspace
+      const parsed = projectDocsSchema.safeParse(workspace.docs)
       if (!parsed.success) {
         setMissing(true)
         setLoading(false)
         return
       }
+      const id =
+        'id' in workspace && typeof workspace.id === 'string' ? workspace.id : null
+      if (!id) {
+        setMissing(true)
+        setLoading(false)
+        return
+      }
+      setWorkspaceId(id)
       setDocs(parsed.data)
       setLoading(false)
     })()
@@ -50,7 +60,7 @@ export default function ProjectDocsPage() {
           <div className="flex flex-1 items-center justify-center text-[var(--muted)]">
             <Loader2 className="animate-spin" />
           </div>
-        ) : missing || !docs ? (
+        ) : missing || !docs || !workspaceId ? (
           <div className="mx-auto max-w-md py-24 text-center">
             <h1 className="text-xl font-black">No product brief yet</h1>
             <p className="mt-2 text-sm text-[var(--muted)]">
@@ -64,7 +74,7 @@ export default function ProjectDocsPage() {
             </Link>
           </div>
         ) : (
-          <WorkspaceDocsEditor initial={docs} />
+          <WorkspaceDocsEditor initial={docs} workspaceId={workspaceId} />
         )}
       </div>
     </Shell>

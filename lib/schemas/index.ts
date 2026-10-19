@@ -1,7 +1,24 @@
 export { channelSchema, isoDateSchema, slugSchema, nowIso, slugify } from './common'
 export type { Channel } from './common'
-export { projectDocsSchema, filledFieldSchema, faqItemSchema } from './docs'
-export type { ProjectDocs, ProjectDocument, FilledField, FaqItem } from './docs'
+export {
+  projectDocsSchema,
+  filledFieldSchema,
+  faqItemSchema,
+  projectVideoSlotKeySchema,
+  projectVideoAssetSchema,
+  customProjectVideoSchema,
+  projectMediaSchema,
+} from './docs'
+export type {
+  ProjectDocs,
+  ProjectDocument,
+  FilledField,
+  FaqItem,
+  ProjectVideoSlotKey,
+  ProjectVideoAsset,
+  CustomProjectVideo,
+  ProjectMedia,
+} from './docs'
 export { workspaceSchema } from './workspace'
 export type { Workspace, WorkspaceStatus } from './workspace'
 export { targetingScopeSchema } from './targeting'

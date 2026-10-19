@@ -13,14 +13,17 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { DocsVideosSection } from '@/components/docs/docs-videos-section'
 import { LearningsPanel } from '@/components/docs/learnings-panel'
 import { ActionButton } from '@/components/ui/busy-control'
 import type { FilledField, ProjectDocs } from '@/lib/schemas'
 
 export function WorkspaceDocsEditor({
   initial,
+  workspaceId,
 }: {
   initial: ProjectDocs
+  workspaceId: string
 }) {
   const [docs, setDocs] = useState(initial)
   const [saved, setSaved] = useState(false)
@@ -362,6 +365,7 @@ export function WorkspaceDocsEditor({
               ) : null}
             </div>
           </div>
+          <DocsVideosSection workspaceId={workspaceId} docs={docs} onChange={setDocs} />
           <Area
             label="Pricing"
             field={docs.commercial.pricing}
