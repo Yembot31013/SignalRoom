@@ -29,15 +29,23 @@ export function parseWassenderWebhook(payload: unknown): ParsedWebhookEvent | nu
   // updates carry status 2/3/4 (server/delivered/read) and must stay receipts.
   if (SENT_EVENTS.has(event)) {
     if (!externalId) return null
+    const message = isRecord(data.message) ? data.message : {}
+    const text = extractText(data, message)
+    const quote = extractQuote(data, message)
+    // Recipient is the chat remoteJid / to — never cleanedSenderPn (that is us on fromMe).
+    const toRaw =
+      stringField(data, 'to', 'chatId', 'remoteJid') ||
+      stringField(key, 'remoteJid') ||
+      stringField(data, 'cleanedSenderPn', 'senderPn')
     return {
       kind: 'sent',
       externalId,
       alternateIds: ids.slice(1),
-      to: jidToHandle(
-        stringField(data, 'cleanedSenderPn', 'senderPn', 'to', 'chatId', 'remoteJid') ||
-          stringField(key, 'remoteJid'),
-      ),
+      to: jidToHandle(toRaw),
       sentAt: timestampToIso(data.timestamp ?? data.messageTimestamp ?? payload.timestamp),
+      ...(text ? { text } : {}),
+      ...(quote.replyToId ? { replyToId: quote.replyToId } : {}),
+      ...(quote.replyToText ? { replyToText: quote.replyToText } : {}),
     }
   }
   if (RECEIPT_EVENTS.has(event)) {
@@ -95,6 +103,7 @@ function parseInbound(
     stringField(data, 'id', 'messageId') || stringField(key, 'id') || `${groupId}:${text.slice(0, 24)}`
   const displayName =
     stringField(data, 'verifiedBizName', 'pushName', 'notifyName', 'senderName') || senderId
+  const quote = extractQuote(data, message)
   return {
     externalId,
     groupId,
@@ -104,6 +113,8 @@ function parseInbound(
     sentAt: timestampToIso(data.timestamp ?? data.messageTimestamp ?? payload.timestamp),
     isDirect: !isGroup,
     ...(senderAliases.length > 0 ? { senderAliases } : {}),
+    ...(quote.replyToId ? { replyToId: quote.replyToId } : {}),
+    ...(quote.replyToText ? { replyToText: quote.replyToText } : {}),
   }
 }
 
@@ -212,6 +223,45 @@ function extractText(data: Record<string, unknown>, message: Record<string, unkn
     if (caption) return caption
   }
   return ''
+}
+
+/** Baileys swipe-to-reply / quote context (inbound or phone outbound). */
+function extractQuote(
+  data: Record<string, unknown>,
+  message: Record<string, unknown>,
+): { replyToId?: string; replyToText?: string } {
+  const context =
+    (isRecord(data.contextInfo) ? data.contextInfo : null) ||
+    (isRecord(message.extendedTextMessage) && isRecord(message.extendedTextMessage.contextInfo)
+      ? message.extendedTextMessage.contextInfo
+      : null) ||
+    findNestedContextInfo(message)
+  if (!context) return {}
+  const replyToId =
+    stringField(context, 'stanzaId', 'id', 'quotedMessageId') || undefined
+  const quoted = isRecord(context.quotedMessage) ? context.quotedMessage : null
+  const replyToText = quoted
+    ? extractText({}, quoted).slice(0, 500) || undefined
+    : stringField(context, 'quotedMessageBody', 'quotedText').slice(0, 500) || undefined
+  if (!replyToId && !replyToText) return {}
+  return {
+    ...(replyToId ? { replyToId } : {}),
+    ...(replyToText ? { replyToText } : {}),
+  }
+}
+
+function findNestedContextInfo(message: Record<string, unknown>): Record<string, unknown> | null {
+  for (const nestKey of [
+    'imageMessage',
+    'videoMessage',
+    'documentMessage',
+    'audioMessage',
+    'extendedTextMessage',
+  ] as const) {
+    const nested = isRecord(message[nestKey]) ? message[nestKey] : null
+    if (nested && isRecord(nested.contextInfo)) return nested.contextInfo
+  }
+  return null
 }
 
 /** Why parseWassenderWebhook returned null — for webhook logs. */

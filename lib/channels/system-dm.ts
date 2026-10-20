@@ -33,6 +33,11 @@ export async function recordSystemDirectSend(input: {
   aliases?: string[]
   /** Extra message ids (e.g. Wasender msgId) so delivery receipts can resolve. */
   alternateIds?: string[]
+  mediaKind?: ThreadMessage['mediaKind']
+  mediaUrl?: string
+  mediaFileName?: string
+  mediaMimeType?: string
+  mediaByteSize?: number
 }): Promise<Lead> {
   const lead = await getLead(input.leadId)
   if (!lead) {
@@ -43,21 +48,39 @@ export async function recordSystemDirectSend(input: {
     throw new Error(`Lead ${input.leadId} has no phone/handle for system DM record`)
   }
   const time = input.sentAt ?? nowIso()
+  const caption = input.text.trim()
   const outbound: ThreadMessage = {
     id: input.externalId,
     sender: 'agent',
-    text: input.text,
+    text: caption,
     time,
     status: input.status ?? 'sent',
+    ...(input.mediaKind && input.mediaUrl
+      ? {
+          mediaKind: input.mediaKind,
+          mediaUrl: input.mediaUrl,
+          ...(input.mediaFileName ? { mediaFileName: input.mediaFileName } : {}),
+          ...(input.mediaMimeType ? { mediaMimeType: input.mediaMimeType } : {}),
+          ...(typeof input.mediaByteSize === 'number'
+            ? { mediaByteSize: input.mediaByteSize }
+            : {}),
+        }
+      : {}),
   }
   const messages = [...lead.messages, outbound].slice(-80)
   const inboxStatus = deriveInboxStatus(messages)
   const fallbackLabel = inboxThreadLabel(inboxStatus)
+  const preview =
+    outbound.mediaKind === 'video'
+      ? `Video${caption ? `: ${caption}` : ''}`.slice(0, 180)
+      : outbound.mediaKind
+        ? `${outbound.mediaKind}${caption ? `: ${caption}` : ''}`.slice(0, 180)
+        : caption.slice(0, 180)
   const next = await saveLead({
     ...lead,
     // First-DM draft must not linger as a "reply" draft after we actually sent it.
     currentDraft: '',
-    preview: input.text.slice(0, 180),
+    preview,
     timestamp: time,
     unread: false,
     inboxStatus,

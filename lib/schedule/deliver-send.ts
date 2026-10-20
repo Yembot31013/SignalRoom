@@ -93,6 +93,9 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
         ...(usernameHint ? { username: usernameHint } : {}),
         ...(accessHash ? { accessHash } : {}),
         ...(groupMessageIds.length ? { groupMessageIds } : {}),
+        ...(row.mediaKind && row.mediaUrl
+          ? { mediaKind: row.mediaKind, mediaUrl: row.mediaUrl }
+          : {}),
       })
       externalId = result.externalId || externalId
       sendAlternateIds = result.alternateIds
@@ -117,6 +120,17 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
         sentAt,
         status: 'sent',
         ...(sendAlternateIds?.length ? { alternateIds: sendAlternateIds } : {}),
+        ...(row.mediaKind && row.mediaUrl
+          ? {
+              mediaKind: row.mediaKind,
+              mediaUrl: row.mediaUrl,
+              ...(row.mediaFileName ? { mediaFileName: row.mediaFileName } : {}),
+              ...(row.mediaMimeType ? { mediaMimeType: row.mediaMimeType } : {}),
+              ...(typeof row.mediaByteSize === 'number'
+                ? { mediaByteSize: row.mediaByteSize }
+                : {}),
+            }
+          : {}),
       })
       // recordSystemDirectSend already derived inboxStatus from messages
       // (sent / got-reply / needs-reply). Never force "sent" — that parks

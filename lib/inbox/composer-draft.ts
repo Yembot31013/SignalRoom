@@ -1,5 +1,3 @@
-import type { Lead } from '@/lib/schemas'
-
 function normDraft(value: string): string {
   return value
     .toLowerCase()
@@ -9,13 +7,21 @@ function normDraft(value: string): string {
     .trim()
 }
 
+type ComposerLeadInput = {
+  currentDraft?: string | null
+  autoReply?: { draft?: string | null } | null
+  messages?: Array<{
+    sender: string
+    text: string
+    deletedAt?: string | null
+  }> | null
+}
+
 /**
  * What the inbox composer should show for a lead.
  * Never echo a draft that was already delivered as the last agent outbound.
  */
-export function composerDraftFromLead(
-  lead: Pick<Lead, 'autoReply' | 'currentDraft' | 'messages'>,
-): string {
+export function composerDraftFromLead(lead: ComposerLeadInput): string {
   const fromServer = lead.autoReply?.draft?.trim() || lead.currentDraft?.trim() || ''
   if (!fromServer) return ''
   const lastAgent =

@@ -326,7 +326,15 @@ export const telegramAdapter: ChannelAdapter = {
           ? { groupMessageIds: input.groupMessageIds }
           : {}),
       })
-      const result = await client.sendMessage(peer, { message: input.text })
+      const mediaUrl = input.mediaUrl?.trim()
+      const result =
+        input.mediaKind === 'video' && mediaUrl
+          ? await client.sendFile(peer, {
+              file: mediaUrl,
+              caption: input.text.trim() || undefined,
+              forceDocument: false,
+            })
+          : await client.sendMessage(peer, { message: input.text })
       return { externalId: String(result.id ?? createId('dm')) }
     } catch (error) {
       throw new AppError('upstream', friendlyTelegramDmError(error))

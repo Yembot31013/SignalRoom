@@ -102,4 +102,24 @@ describe('system DM tracking', () => {
       id: 'lead_1',
     })
   })
+
+  it('persists video media so inbox can render a player', async () => {
+    await saveLead(lead())
+    const next = await recordSystemDirectSend({
+      channel: 'whatsapp',
+      leadId: 'lead_1',
+      externalId: 'sys.video',
+      text: 'Short look at how Kilo cuts the chaos',
+      mediaKind: 'video',
+      mediaUrl: 'https://blob.example/pitch.mp4',
+      mediaFileName: 'kilo-goosebumps.mp4',
+      mediaByteSize: 12_000_000,
+    })
+    expect(next.messages[0]).toMatchObject({
+      mediaKind: 'video',
+      mediaUrl: 'https://blob.example/pitch.mp4',
+      mediaFileName: 'kilo-goosebumps.mp4',
+    })
+    expect(next.preview).toMatch(/^Video:/)
+  })
 })

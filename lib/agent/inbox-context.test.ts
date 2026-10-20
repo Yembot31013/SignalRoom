@@ -99,6 +99,8 @@ describe('buildInboxThreadContext', () => {
     expect(text).toMatch(/before booking|quiet follow-ups/i)
     expect(text).toMatch(/never as the first cold DM/i)
     expect(text).toMatch(/do not assume they want a meeting|Prefer an outreach video/i)
+    expect(text).toMatch(/\[Video\]/)
+    expect(text).toMatch(/caption required|short caption/i)
   })
 
   it('defines reply rules by thread label without brand shorthand', () => {

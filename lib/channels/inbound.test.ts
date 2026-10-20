@@ -158,18 +158,46 @@ describe('webhook ingest', () => {
     expect(await getKv().get(keys.systemDmInitiated('whatsapp', '2348012345678'))).toBeNull()
   })
 
-  it('ignores phone message.sent webhooks without a system anchor', async () => {
+  it('ignores phone message.sent when the thread was not system-initiated', async () => {
     await saveLead(baseLead())
     const result = await ingestWebhookEvent('whatsapp', {
       kind: 'sent',
       externalId: 'phone.out.9',
       to: '2348012345678',
       sentAt: '2026-10-06T10:00:00.000Z',
+      text: 'Sent from my phone',
     })
     expect(result).toMatchObject({ accepted: false, ignored: true })
     expect(await getKv().get(keys.systemDmInitiated('whatsapp', '2348012345678'))).toBeNull()
     const lead = await getLead('lead_1')
     expect(lead?.messages).toHaveLength(0)
+  })
+
+  it('mirrors phone message.sent into system-initiated threads as me', async () => {
+    await saveLead(baseLead())
+    await recordSystemDirectSend({
+      channel: 'whatsapp',
+      leadId: 'lead_1',
+      externalId: 'sys.out.0',
+      text: 'Hi from SignalRoom',
+      sentAt: '2026-10-06T09:00:00.000Z',
+    })
+    const result = await ingestWebhookEvent('whatsapp', {
+      kind: 'sent',
+      externalId: 'phone.out.10',
+      to: '2348012345678',
+      sentAt: '2026-10-06T10:05:00.000Z',
+      text: 'Quick follow-up from my phone',
+      replyToText: 'Sounds good',
+    })
+    expect(result).toMatchObject({ accepted: true, reason: 'stored_phone_dm' })
+    const lead = await getLead('lead_1')
+    const phoneMsg = lead?.messages.find((item) => item.id === 'phone.out.10')
+    expect(phoneMsg).toMatchObject({
+      sender: 'me',
+      text: 'Quick follow-up from my phone',
+      replyToText: 'Sounds good',
+    })
   })
 
   it('accepts personal replies only after recordSystemDirectSend', async () => {
@@ -193,6 +221,8 @@ describe('webhook ingest', () => {
         text: 'Sounds good',
         sentAt: '2026-10-06T10:02:00.000Z',
         isDirect: true,
+        replyToId: 'sys.out.1',
+        replyToText: 'Hi Ada — saw your note about dispatch.',
       },
     })
     expect(result).toMatchObject({
@@ -204,6 +234,10 @@ describe('webhook ingest', () => {
     expect(lead?.messages.some((item) => item.id === 'dm.reply' && item.sender === 'lead')).toBe(
       true,
     )
+    expect(lead?.messages.find((item) => item.id === 'dm.reply')).toMatchObject({
+      replyToId: 'sys.out.1',
+      replyToText: 'Hi Ada — saw your note about dispatch.',
+    })
     expect(lead?.messages.some((item) => item.id === 'sys.out.1' && item.sender === 'agent')).toBe(
       true,
     )

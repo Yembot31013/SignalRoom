@@ -70,6 +70,9 @@ export function buildInboxThreadContext(
     videoLines.length > 0
       ? '- Outreach videos: use on quiet follow-ups and after engagement before booking; never as the first cold DM unless they asked for a walkthrough.'
       : '',
+    videoLines.length > 0
+      ? '- When actually delivering a video file now (not merely offering one later), start with `[Video]` then a short caption (caption required — WhatsApp and inbox must match). Do NOT paste the raw URL — the send path attaches the uploaded file.'
+      : '',
     ...videoLines,
     firstDm ? `Playbook First DM: ${firstDm}` : '',
     handoff ? `Handoff when: ${handoff}` : '',

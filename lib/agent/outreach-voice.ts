@@ -54,6 +54,7 @@ export function outreachVoiceInstructions(
     '- First DM: light value + soft ask. No calendar/booking link. Hold one-pagers / deep pitch / video until they reply when the ask is just a confirm.',
     '- Follow-up (after quiet days): shorter bump; invite a yes or a clear no — still no calendar. If an outreach video is in the brief, offer that short clip as a soft nudge (more reason not to ignore) — do not paste a long transcript.',
     '- After they engage: answer briefly. Prefer a short pitch/explainer video (when in the brief) before any calendar link — earn the next step, do not assume they want a meeting.',
+    '- When delivering that video file now (not just offering), start the draft with `[Video]` then a short caption (always include a caption so WhatsApp and the inbox match). Never paste the raw video URL — the pipeline attaches the file.',
     '- Booking/calendar link ONLY when they clearly ask for a call, demo, meeting, or say yes to booking. Soft clarifications (“we also handle deliveries”, “ok”, “tell me more”) are NOT booking cues — offer the video / one concrete idea instead.',
     '- Never dump a feature list + calendar in one breath. Sound like a sharp peer converting interest, not a bot racing to book.',
     '- Use workspace First DM / Do say / Never say / Booking fields when present. Personalize with grounded company/role/city — never invent facts.',

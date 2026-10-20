@@ -16,6 +16,7 @@ import {
   listWassenderGroups,
   listWassenderSessions,
   sendWassenderTextMessage,
+  sendWassenderVideoMessage,
   tryArchiveWassenderChat,
   updateWassenderWebhook,
 } from '@/lib/channels/wassender-client'
@@ -198,7 +199,14 @@ export const wassenderAdapter: ChannelAdapter = {
         'WhatsApp session is not connected in Wasender. Re-scan QR before sending.',
       )
     }
-    const result = await sendWassenderTextMessage({ to: input.to, text: input.text })
+    const result =
+      input.mediaKind === 'video' && input.mediaUrl?.trim()
+        ? await sendWassenderVideoMessage({
+            to: input.to,
+            videoUrl: input.mediaUrl.trim(),
+            ...(input.text.trim() ? { caption: input.text.trim() } : {}),
+          })
+        : await sendWassenderTextMessage({ to: input.to, text: input.text })
     // Soft: pull outreach threads out of the phone’s main chat list when the API allows it.
     void tryArchiveWassenderChat(input.to).catch(() => undefined)
     return {

@@ -78,6 +78,15 @@ type LeadRow = {
     status?: string
     deletedAt?: string
     systemKind?: string
+    relatedLeadId?: string
+    relatedLeadName?: string
+    mediaKind?: 'video' | 'image' | 'audio' | 'document'
+    mediaUrl?: string
+    mediaFileName?: string
+    mediaMimeType?: string
+    mediaByteSize?: number
+    replyToId?: string
+    replyToText?: string
   }>
 }
 

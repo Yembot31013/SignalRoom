@@ -20,9 +20,12 @@ export const threadSenderSchema = z.enum(['lead', 'me', 'agent', 'note', 'system
 
 export const threadSystemKindSchema = z.enum(['referral_opened', 'referral_existing'])
 
+export const threadMediaKindSchema = z.enum(['video', 'image', 'audio', 'document'])
+
 export const threadMessageSchema = z.object({
   id: z.string().min(1),
   sender: threadSenderSchema,
+  /** Caption / body — for media messages this is what shows under the player. */
   text: z.string(),
   time: z.string(),
   status: z.enum(['queued', 'sending', 'sent', 'delivered', 'read', 'failed']).optional(),
@@ -32,6 +35,15 @@ export const threadMessageSchema = z.object({
   systemKind: threadSystemKindSchema.optional(),
   relatedLeadId: z.string().min(1).optional(),
   relatedLeadName: z.string().optional(),
+  /** Outbound/inbound media so inbox matches what landed on WhatsApp/Telegram. */
+  mediaKind: threadMediaKindSchema.optional(),
+  mediaUrl: z.string().min(1).optional(),
+  mediaFileName: z.string().max(240).optional(),
+  mediaMimeType: z.string().max(120).optional(),
+  mediaByteSize: z.number().int().nonnegative().optional(),
+  /** Quoted message when this bubble is a WhatsApp swipe-to-reply. */
+  replyToId: z.string().min(1).optional(),
+  replyToText: z.string().max(500).optional(),
 })
 
 export const leadNoteSchema = z.object({

@@ -16,7 +16,14 @@ export const scheduledSendSchema = z.object({
   kind: sendKindSchema,
   purpose: sendPurposeSchema.default('first-dm'),
   to: z.string().min(1),
-  body: z.string().min(1),
+  /** Caption / text. Empty allowed when mediaUrl is set (captionless video like WhatsApp). */
+  body: z.string(),
+  /** Optional media attached to this outbound (pitch video, etc.). */
+  mediaKind: z.enum(['video', 'image', 'audio', 'document']).optional(),
+  mediaUrl: z.string().min(1).optional(),
+  mediaFileName: z.string().max(240).optional(),
+  mediaMimeType: z.string().max(120).optional(),
+  mediaByteSize: z.number().int().nonnegative().optional(),
   status: sendStatusSchema,
   notBefore: isoDateSchema,
   reason: z.string().optional(),
@@ -27,6 +34,15 @@ export const scheduledSendSchema = z.object({
   updatedAt: isoDateSchema.optional(),
   /** When channel accepted the DM (status became sent). */
   sentAt: isoDateSchema.optional(),
+}).superRefine((row, ctx) => {
+  const hasMedia = Boolean(row.mediaKind && row.mediaUrl?.trim())
+  if (!hasMedia && row.body.trim().length < 1) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'body is required when no media is attached',
+      path: ['body'],
+    })
+  }
 })
 
 export const conversationSchema = z.object({

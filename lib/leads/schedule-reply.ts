@@ -1,8 +1,12 @@
 import { waSendableHandle } from '@/lib/channels/sendable-handle'
 import { AppError } from '@/lib/errors'
 import { createId } from '@/lib/ids'
+import {
+  draftRequestsMediaDelivery,
+  resolveOutboundMediaFromDraft,
+} from '@/lib/inbox/outbound-media'
 import { isSemanticThreadLabel } from '@/lib/inbox/thread-labels'
-import { getLead, saveLead } from '@/lib/repos'
+import { getLead, getWorkspace, saveLead } from '@/lib/repos'
 import { requireWorkspaceSchedule } from '@/lib/repos/schedule-repo'
 import { listWorkspaceSends, saveScheduledSend } from '@/lib/repos/send-repo'
 import { deliverScheduledSend } from '@/lib/schedule/deliver-send'
@@ -43,8 +47,18 @@ export async function scheduleLeadReply(input: {
     throw new AppError('validation', 'Approve the first DM before scheduling a reply.')
   }
 
-  const draft = (input.draft ?? lead.autoReply?.draft ?? lead.currentDraft ?? '').trim()
-  if (draft.length < 8) {
+  const rawDraft = (input.draft ?? lead.autoReply?.draft ?? lead.currentDraft ?? '').trim()
+  const workspace = await getWorkspace(input.workspaceId)
+  const media = resolveOutboundMediaFromDraft(rawDraft, workspace?.docs ?? null)
+  if (draftRequestsMediaDelivery(rawDraft) && !media) {
+    throw new AppError(
+      'validation',
+      'This draft asks to send a video ([Video]), but no matching outreach video is uploaded in Project docs yet.',
+    )
+  }
+  // Captionless media: store empty body so inbox matches WhatsApp (video-only bubble).
+  const draft = media ? media.caption.trim() : rawDraft
+  if (!media && draft.length < 8) {
     throw new AppError('validation', 'Add a reply draft before scheduling or sending.')
   }
 
@@ -82,11 +96,24 @@ export async function scheduleLeadReply(input: {
     purpose: 'manual',
     to,
     body: draft,
+    ...(media
+      ? {
+          mediaKind: media.mediaKind,
+          mediaUrl: media.mediaUrl,
+          ...(media.mediaFileName ? { mediaFileName: media.mediaFileName } : {}),
+          ...(media.mediaMimeType ? { mediaMimeType: media.mediaMimeType } : {}),
+          ...(typeof media.mediaByteSize === 'number'
+            ? { mediaByteSize: media.mediaByteSize }
+            : {}),
+        }
+      : {}),
     status: 'queued',
     notBefore,
     reason:
       input.mode === 'now'
-        ? 'Operator send now — delivering in the WhatsApp window path'
+        ? media
+          ? 'Operator send now — delivering media in the WhatsApp window path'
+          : 'Operator send now — delivering in the WhatsApp window path'
         : source === 'auto'
           ? 'AI reply queued for local WhatsApp send window'
           : 'Operator reply queued for local WhatsApp send window',
@@ -98,10 +125,11 @@ export async function scheduleLeadReply(input: {
     ? lead.threadLabel
     : 'Reply scheduled'
 
+  const composerDraft = media ? (draft ? `[Video] ${draft}` : '[Video]') : draft
   const stamped = await saveLead({
     ...lead,
-    currentDraft: draft,
-    autoReply: { scheduledAt: notBefore, draft },
+    currentDraft: composerDraft,
+    autoReply: { scheduledAt: notBefore, draft: composerDraft },
     threadLabel: nextThreadLabel,
     flaggedAsHot: lead.flaggedAsHot,
     notes: [

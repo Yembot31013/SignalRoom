@@ -77,28 +77,37 @@ export async function ingestWebhookEvent(
     return { accepted: marked, ignored: !marked, reason: marked ? 'deleted_marked' : 'delete_no_anchor' }
   }
   if (event.kind === 'receipt' || event.kind === 'sent') {
-    // Phone-sent WhatsApp messages arrive here too — only update if we already
-    // anchored the id when SignalRoom sent it. Never open a DM thread from this.
+    // System outbounds: update ticks when we already anchored the id.
     const status: DeliveryStatus = event.kind === 'sent' ? 'sent' : event.status
     const candidateIds = [
       event.externalId,
       ...('alternateIds' in event && event.alternateIds ? event.alternateIds : []),
     ]
     const updated = await markDelivery(channel, candidateIds, status)
-    logger.info(
-      'webhook.ingest',
-      updated ? `${event.kind} status applied` : `drop — ${event.kind} with no system anchor`,
-      {
+    if (updated) {
+      logger.info('webhook.ingest', `${event.kind} status applied`, {
         channel,
         externalId: event.externalId,
         status,
-        accepted: updated,
-      },
-    )
+        accepted: true,
+      })
+      return { accepted: true, reason: `${event.kind}_applied` }
+    }
+    // Phone send into an existing SignalRoom thread — mirror as sender "me".
+    if (event.kind === 'sent') {
+      const phone = await ingestPhoneOutbound(channel, event)
+      if (phone.accepted) return phone
+    }
+    logger.info('webhook.ingest', `drop — ${event.kind} with no system anchor`, {
+      channel,
+      externalId: event.externalId,
+      status,
+      accepted: false,
+    })
     return {
-      accepted: updated,
-      ignored: !updated,
-      reason: updated ? `${event.kind}_applied` : `${event.kind}_no_anchor`,
+      accepted: false,
+      ignored: true,
+      reason: `${event.kind}_no_anchor`,
     }
   }
   logger.info('webhook.ingest', 'drop — unknown event kind', { channel })
@@ -315,6 +324,8 @@ async function ingestDirectReply(
     sender: 'lead',
     text: message.text,
     time: message.sentAt,
+    ...(message.replyToId ? { replyToId: message.replyToId } : {}),
+    ...(message.replyToText ? { replyToText: message.replyToText } : {}),
   })
   await rememberAnchor(channel, message.externalId, { kind: 'lead', id: lead.id })
   if (message.senderAliases && message.senderAliases.length > 0) {
@@ -344,6 +355,53 @@ async function ingestDirectReply(
     reason: 'stored_dm',
     pendingQueuedReplyRefreshLeadId: lead.id,
   }
+}
+
+/**
+ * Mirror a WhatsApp phone send into an existing SignalRoom-initiated thread.
+ * Never opens new DMs — only threads we already started (same gate as inbound replies).
+ */
+async function ingestPhoneOutbound(
+  channel: 'whatsapp' | 'telegram',
+  event: Extract<ParsedWebhookEvent, { kind: 'sent' }>,
+): Promise<IngestResult> {
+  const text = event.text?.trim() ?? ''
+  if (!text) {
+    return { accepted: false, ignored: true, reason: 'phone_sent_empty' }
+  }
+  const handle = jidToHandle(event.to)
+  if (!handle) {
+    return { accepted: false, ignored: true, reason: 'phone_sent_no_to' }
+  }
+  const lead = await resolveSystemInitiatedLead(channel, handle)
+  if (!lead) {
+    return { accepted: false, ignored: true, reason: 'phone_sent_not_system_initiated' }
+  }
+  if (!(await claimMessage(channel, event.externalId))) {
+    return { accepted: false, duplicate: true, reason: 'duplicate' }
+  }
+  await appendLeadMessage(lead.id, {
+    id: event.externalId,
+    sender: 'me',
+    text,
+    time: event.sentAt,
+    status: 'sent',
+    ...(event.replyToId ? { replyToId: event.replyToId } : {}),
+    ...(event.replyToText ? { replyToText: event.replyToText } : {}),
+  })
+  await rememberAnchor(channel, event.externalId, { kind: 'lead', id: lead.id })
+  for (const alt of event.alternateIds ?? []) {
+    if (alt.trim()) await rememberAnchor(channel, alt.trim(), { kind: 'lead', id: lead.id })
+  }
+  logger.info('webhook.ingest', 'stored phone outbound under system-initiated lead', {
+    channel,
+    to: handle,
+    externalId: event.externalId,
+    leadId: lead.id,
+    textPreview: text.slice(0, 80),
+    reason: 'stored_phone_dm',
+  })
+  return { accepted: true, reason: 'stored_phone_dm' }
 }
 
 async function claimMessage(channel: 'whatsapp' | 'telegram', externalId: string): Promise<boolean> {

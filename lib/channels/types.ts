@@ -23,11 +23,24 @@ export type ParsedInboundMessage = {
   isDirect: boolean
   /** Extra handles (e.g. WhatsApp LID) to index alongside the primary phone senderId. */
   senderAliases?: string[]
+  /** Swipe-to-reply / quote on WhatsApp (Baileys contextInfo). */
+  replyToId?: string
+  replyToText?: string
 }
 
 export type ParsedWebhookEvent =
   | { kind: 'inbound'; message: ParsedInboundMessage }
-  | { kind: 'sent'; externalId: string; to: string; sentAt: string; alternateIds?: string[] }
+  | {
+      kind: 'sent'
+      externalId: string
+      to: string
+      sentAt: string
+      alternateIds?: string[]
+      /** Body when present — used to mirror phone-sent DMs into system-initiated threads. */
+      text?: string
+      replyToId?: string
+      replyToText?: string
+    }
   | { kind: 'deleted'; externalId: string }
   | { kind: 'receipt'; externalId: string; status: DeliveryStatus; alternateIds?: string[] }
 
@@ -80,6 +93,9 @@ export interface ChannelAdapter {
     accessHash?: string
     /** Telegram: message ids they sent in the listener group (cold DM resolve). */
     groupMessageIds?: number[]
+    /** Optional media (WhatsApp video/image) so phone + inbox stay aligned. */
+    mediaKind?: 'video' | 'image' | 'audio' | 'document'
+    mediaUrl?: string
   }): Promise<{ externalId: string; alternateIds?: string[]; deferredUntil?: string }>
   verifyWebhook(headers: Headers, rawBody: string): Promise<boolean>
   parseWebhook(payload: unknown): Promise<ParsedWebhookEvent | null>

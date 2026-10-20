@@ -78,6 +78,48 @@ describe('wassender webhook parse', () => {
     ).toEqual({ kind: 'deleted', externalId: 'wamid.1' })
   })
 
+  it('parses phone message.sent body and inbound swipe-to-reply quotes', () => {
+    const sent = parseWassenderWebhook({
+      event: 'message.sent',
+      data: {
+        key: { id: 'out.phone', fromMe: true, remoteJid: '2348012345678@s.whatsapp.net' },
+        message: { conversation: 'Sent from my phone' },
+        timestamp: 1710000000,
+      },
+    })
+    expect(sent).toMatchObject({
+      kind: 'sent',
+      externalId: 'out.phone',
+      to: '2348012345678',
+      text: 'Sent from my phone',
+    })
+
+    const quoted = parseWassenderWebhook({
+      event: 'messages-personal.received',
+      data: {
+        key: {
+          id: 'in.quote',
+          fromMe: false,
+          remoteJid: '2348012345678@s.whatsapp.net',
+        },
+        message: {
+          extendedTextMessage: {
+            text: 'Yes please',
+            contextInfo: {
+              stanzaId: 'sys.out.1',
+              quotedMessage: { conversation: 'Want the short clip?' },
+            },
+          },
+        },
+      },
+    })
+    expect(quoted?.kind).toBe('inbound')
+    if (quoted?.kind !== 'inbound') return
+    expect(quoted.message.text).toBe('Yes please')
+    expect(quoted.message.replyToId).toBe('sys.out.1')
+    expect(quoted.message.replyToText).toBe('Want the short clip?')
+  })
+
   it('parses delivery receipts', () => {
     expect(
       parseWassenderWebhook({
