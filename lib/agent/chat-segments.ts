@@ -22,6 +22,7 @@ const OPERATOR_ASK =
 
 /**
  * True when text looks like a sendable 1:1 DM — not agent status / Mind narration.
+ * Draft cards must never show operator review headers, lead ids, or markdown section titles.
  */
 export function looksLikeSendableDraft(text: string): boolean {
   const t = text.trim()
@@ -35,7 +36,26 @@ export function looksLikeSendableDraft(text: string): boolean {
   if (/^(Alright[,.]?\s+I'?ve|I will now|My apologies|Finally[,.]?\s+I'?m)\b/i.test(t)) {
     return false
   }
+  // Markdown section headers / review narration (e.g. "### Reviewing Follow-up for **234…**")
+  if (/^#{1,6}\s/.test(t)) return false
+  if (/\bReviewing\s+(Follow[- ]?up|scheduled|inbox|thread)\b/i.test(t)) return false
+  // Internal ids / meta about the lead — never sendable chat copy
+  if (/\blead_[a-z0-9]{6,}\b/i.test(t)) return false
   if (/\bmem_[a-z0-9]{6,}\b/i.test(t) && !/^(hi|hey|hello|saw your)\b/i.test(t)) {
+    return false
+  }
+  // “Now, for '234…' … who is a shipper” style operator narration
+  if (
+    /\bwho is a\b/i.test(t) &&
+    /\b(fleet|shipper|operator|referral)\b/i.test(t) &&
+    !/^(hi|hey|hello|saw your)\b/i.test(t)
+  ) {
+    return false
+  }
+  if (
+    /^Now,\s+for\b/i.test(t) &&
+    !/^(hi|hey|hello|saw your)\b/i.test(t)
+  ) {
     return false
   }
   return true

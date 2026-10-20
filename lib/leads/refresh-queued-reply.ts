@@ -7,6 +7,7 @@ import { logger } from '@/lib/logger'
 import { getLead, saveLead } from '@/lib/repos'
 import { listWorkspaceSends } from '@/lib/repos/send-repo'
 import { cancelScheduledSend } from '@/lib/schedule/cancel-send'
+import { cancelPendingQuietFollowUpsForLead } from '@/lib/schedule/cancel-quiet-followups'
 import { updateScheduledSend } from '@/lib/schedule/edit-send'
 import { classifyReplyUrgency } from '@/lib/schedule/send-urgency'
 import { nowIso, type Lead, type ScheduledSend } from '@/lib/schemas'
@@ -19,11 +20,14 @@ export type RefreshQueuedReplyResult = {
   note: string
   sendId?: string
   threadLabel?: string
+  quietFollowUpsCancelled?: number
 }
 
 /**
  * When a lead replies while a manual reply is still queued: re-read the full
  * thread, adjust the semantic label, and either cancel or rewrite the outbound.
+ * Always cancels quiet follow-ups first — those must never keep a 5–6 day ETA
+ * after the lead already answered.
  * Called from the inbound webhook path after the new message is stored.
  */
 export async function refreshQueuedReplyOnInbound(
@@ -36,29 +40,67 @@ export async function refreshQueuedReplyOnInbound(
   }
 
   try {
-    const lead = await getLead(leadId)
-    if (!lead) {
+    const seed = await getLead(leadId)
+    if (!seed) {
       return { acted: false, action: 'none', note: 'Lead not found.' }
     }
+
+    const quiet = await cancelPendingQuietFollowUpsForLead(seed)
+    if (quiet.cancelled > 0) {
+      logger.info(SCOPE, 'cancelled quiet follow-up(s) after inbound reply', {
+        leadId,
+        cancelled: quiet.cancelled,
+        sendIds: quiet.sendIds,
+      })
+    }
+
+    // Re-load — cancelScheduledSend clears autoReply when it kills a follow-up.
+    const lead = (await getLead(leadId)) ?? seed
 
     const pending = await listPendingManualSends(lead)
     if (pending.length === 0 && !lead.autoReply?.draft?.trim()) {
       // Still allow label correction when sticky "Reply scheduled" was wrong.
       const labeled = applyInboundLabel(lead)
-      if (labeled.threadLabel !== lead.threadLabel || labeled.flaggedAsHot !== lead.flaggedAsHot) {
+      if (
+        labeled.threadLabel !== lead.threadLabel ||
+        labeled.flaggedAsHot !== lead.flaggedAsHot ||
+        quiet.cancelled > 0
+      ) {
         await saveLead({
           ...lead,
           threadLabel: labeled.threadLabel,
           ...(labeled.flaggedAsHot !== undefined ? { flaggedAsHot: labeled.flaggedAsHot } : {}),
+          ...(quiet.cancelled > 0
+            ? {
+                notes: [
+                  ...lead.notes,
+                  {
+                    id: createId('note'),
+                    author: 'system',
+                    text: `Quiet follow-up cancelled — lead replied (${quiet.cancelled} queued).`,
+                    time: nowIso(),
+                  },
+                ].slice(-40),
+              }
+            : {}),
         })
         return {
           acted: true,
-          action: 'kept',
-          note: `Label → ${labeled.threadLabel} (no queued send).`,
+          action: quiet.cancelled > 0 ? 'cancelled' : 'kept',
+          note:
+            quiet.cancelled > 0
+              ? `Cancelled ${quiet.cancelled} quiet follow-up(s). Label → ${labeled.threadLabel}.`
+              : `Label → ${labeled.threadLabel} (no queued send).`,
           threadLabel: labeled.threadLabel,
+          quietFollowUpsCancelled: quiet.cancelled,
         }
       }
-      return { acted: false, action: 'none', note: 'No queued reply to refresh.' }
+      return {
+        acted: false,
+        action: 'none',
+        note: 'No queued reply to refresh.',
+        quietFollowUpsCancelled: quiet.cancelled,
+      }
     }
 
     // Re-read after lock — later burst messages may have landed.

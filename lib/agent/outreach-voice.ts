@@ -19,9 +19,14 @@ export type OutreachDraftInput = {
   stage?: OutreachStage
   /** One-line offer from brief / targeting */
   offerLine?: string
-  /** Booking / calendar URL — only for reply stage after interest, never cold open */
+  /** Booking / calendar URL — only when includeBooking is true */
   bookingLink?: string
-  /** Optional light asset offer (checklist, one-pager) — first / followup only */
+  /**
+   * Append booking on reply stage. Default false — pitch video / soft asset first;
+   * calendar only after a clear call/meeting ask.
+   */
+  includeBooking?: boolean
+  /** Optional light asset offer (checklist, one-pager, pitch video) */
   softAsset?: string
 }
 
@@ -48,7 +53,9 @@ export function outreachVoiceInstructions(
     '- Never pitch in the group. Never invent prices, customers, or calendar URLs.',
     '- First DM: light value + soft ask. No calendar/booking link. Hold one-pagers / deep pitch / video until they reply when the ask is just a confirm.',
     '- Follow-up (after quiet days): shorter bump; invite a yes or a clear no — still no calendar. If an outreach video is in the brief, offer that short clip as a soft nudge (more reason not to ignore) — do not paste a long transcript.',
-    '- After clear interest (e.g. "interested", "share more", pricing questions, yes): answer briefly, offer ideas, details, or the right video, THEN include booking link only if one exists in the brief.',
+    '- After they engage: answer briefly. Prefer a short pitch/explainer video (when in the brief) before any calendar link — earn the next step, do not assume they want a meeting.',
+    '- Booking/calendar link ONLY when they clearly ask for a call, demo, meeting, or say yes to booking. Soft clarifications (“we also handle deliveries”, “ok”, “tell me more”) are NOT booking cues — offer the video / one concrete idea instead.',
+    '- Never dump a feature list + calendar in one breath. Sound like a sharp peer converting interest, not a bot racing to book.',
     '- Use workspace First DM / Do say / Never say / Booking fields when present. Personalize with grounded company/role/city — never invent facts.',
   ].join('\n')
   const roleHints = outreachRoleVoiceHints(options?.signalRole)
@@ -87,6 +94,7 @@ export function composeHeuristicOutreachDraft(input: OutreachDraftInput): string
     : undefined
   const stage = input.stage ?? 'first'
   const booking = input.bookingLink?.trim()
+  const includeBooking = Boolean(input.includeBooking && booking)
   const hook = personalHook(input)
   const seed = `${input.memberName}|${input.pain}|${input.signalQuote ?? ''}|${input.signalRole ?? ''}|${stage}`
   const fleetish = isFleetish(input)
@@ -101,8 +109,10 @@ export function composeHeuristicOutreachDraft(input: OutreachDraftInput): string
       : stage === 'reply'
         ? [
             `Hi ${first}, glad that landed.`,
-            pickVariant(REPLY_CTAS, seed, soft),
-            ...(booking ? [`If useful, grab a slot here: ${booking}`] : []),
+            pickVariant(soft ? REPLY_SOFT_CTAS : REPLY_CTAS, seed, soft),
+            ...(includeBooking
+              ? [`If you want to talk it through with the team, grab a slot here: ${booking}`]
+              : []),
           ].join('\n')
         : [
             `Hi ${first}, ${hook}.`,
@@ -156,15 +166,19 @@ const FOLLOWUP_SOFT_CTAS: CtaTemplate[] = [
 ]
 
 const REPLY_CTAS: CtaTemplate[] = [
-  (soft) =>
-    soft
-      ? `Happy to share a few concrete ideas, or send ${soft} if you prefer async.`
-      : 'Happy to share a few concrete ideas, or keep it async if you prefer.',
+  () => 'Happy to share a few concrete ideas, or keep it async if you prefer.',
   () => 'Want the short version of how it works, or a couple of concrete ideas?',
+  () => 'I can walk through it briefly whenever works for you.',
+]
+
+/** Reply CTAs when a pitch video / soft asset is ready — video before calendar. */
+const REPLY_SOFT_CTAS: CtaTemplate[] = [
   (soft) =>
-    soft
-      ? `I can walk through it briefly, or send ${soft}.`
-      : 'I can walk through it briefly whenever works for you.',
+    `I can send ${soft ?? 'a short clip'} so you see the value fast — then we can talk if it clicks.`,
+  (soft) =>
+    `Want ${soft ?? 'a short walkthrough clip'} first? If it resonates we can set a quick chat with the team.`,
+  (soft) =>
+    `Happy to drop ${soft ?? 'a short pitch video'} — no pressure. Meeting link only if you want to go deeper.`,
 ]
 
 function pickVariant(templates: CtaTemplate[], seed: string, soft?: string): string {

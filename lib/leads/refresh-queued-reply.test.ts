@@ -136,6 +136,52 @@ describe('refreshQueuedReplyOnInbound', () => {
     expect(lead?.autoReply?.draft).toBe(send?.body)
   })
 
+  it('cancels a quiet follow-up immediately when the lead replies', async () => {
+    await saveLead(
+      baseLead({
+        inboxStatus: 'needs-reply',
+        threadLabel: 'Reply scheduled',
+        autoReply: {
+          scheduledAt: '2026-10-26T16:15:00.000Z',
+          draft:
+            'Hi there, quick bump on my earlier note. Quiet on my side — want a short ~2 min pitch video so it’s clearer why this matters, or should I close this?',
+        },
+        messages: [
+          {
+            id: 'out_1',
+            sender: 'agent',
+            text: 'Hi — saw you looking for riders…',
+            time: '2026-10-20T11:13:00.000Z',
+          },
+          {
+            id: 'in_1',
+            sender: 'lead',
+            text: "Hello! It's great to connect. We're ADL Express…",
+            time: '2026-10-20T11:15:00.000Z',
+          },
+        ],
+      }),
+    )
+    await saveScheduledSend(
+      queuedSend({
+        id: 'snd_follow',
+        purpose: 'follow-up',
+        body: 'Hi there, quick bump on my earlier note. Quiet on my side — want a short ~2 min pitch video…',
+        notBefore: '2026-10-26T16:15:00.000Z',
+        reason: 'Quiet follow-up after 5 quiet day(s)',
+      }),
+    )
+
+    const result = await refreshQueuedReplyOnInbound('lead_1')
+    expect(result.acted).toBe(true)
+    expect(result.action).toBe('cancelled')
+    expect(result.quietFollowUpsCancelled).toBe(1)
+    expect((await getScheduledSend('snd_follow'))?.status).toBe('blocked')
+    const lead = await getLead('lead_1')
+    expect(lead?.autoReply).toBeUndefined()
+    expect(lead?.notes.some((note) => /Quiet follow-up cancelled/i.test(note.text))).toBe(true)
+  })
+
   it('cancels the queued reply when the lead declines', async () => {
     await saveLead(
       baseLead({

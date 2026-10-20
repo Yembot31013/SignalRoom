@@ -88,17 +88,29 @@ describe('outreach voice', () => {
     expect(draft).not.toContain('calendar.example')
   })
 
-  it('reply stage may include booking after interest', () => {
-    const draft = composeHeuristicOutreachDraft({
+  it('reply stage holds booking until includeBooking — prefers soft asset first', () => {
+    const withoutBooking = composeHeuristicOutreachDraft({
       memberName: 'Eze',
       pain: 'rider tracking',
       stage: 'reply',
       offerLine: 'plans for Nigerian fleets',
       bookingLink: 'https://calendar.app.google/demo',
+      softAsset: 'a short ~2 min pitch video',
     })
-    expect(draft).toContain('https://calendar.app.google/demo')
-    expect(draft.toLowerCase()).toContain('glad')
-    expect(draft.toLowerCase()).toMatch(/ideas|how it works|walk through/)
+    expect(withoutBooking).not.toContain('calendar.app.google')
+    expect(withoutBooking.toLowerCase()).toMatch(/pitch video|clip|glad/)
+
+    const withBooking = composeHeuristicOutreachDraft({
+      memberName: 'Eze',
+      pain: 'rider tracking',
+      stage: 'reply',
+      offerLine: 'plans for Nigerian fleets',
+      bookingLink: 'https://calendar.app.google/demo',
+      includeBooking: true,
+      softAsset: 'a short ~2 min pitch video',
+    })
+    expect(withBooking).toContain('https://calendar.app.google/demo')
+    expect(withBooking.toLowerCase()).toContain('glad')
   })
 
   it('keeps the general prompt role-agnostic; fleet rules are opt-in', () => {

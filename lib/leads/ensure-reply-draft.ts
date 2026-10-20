@@ -7,12 +7,15 @@ import {
 import { lintOutreachDraft } from '@/lib/agent/safety-lint'
 import { toChatPunctuation, usableSignalText } from '@/lib/agent/usable-signal-text'
 import { compactLearningsBlock } from '@/lib/agent/learnings-brief'
+import { followUpVideoSoftAsset, listReadyProjectVideos } from '@/lib/docs/project-videos'
 import { projectBriefCompact } from '@/lib/docs/brief'
+import { replyWantsBookingLink } from '@/lib/inbox/composer-draft'
 import { fixedThreadLabelCatalog } from '@/lib/inbox/thread-labels'
 import { getKv } from '@/lib/kv'
 import { scheduleLeadReply } from '@/lib/leads/schedule-reply'
 import { getLead, getListener, getTargetingScope, getWorkspace, saveLead } from '@/lib/repos'
 import { listWorkspaceSends } from '@/lib/repos/send-repo'
+import { cancelPendingQuietFollowUpsForLead } from '@/lib/schedule/cancel-quiet-followups'
 import type { Lead } from '@/lib/schemas'
 
 export type EnsureReplyDraftResult = {
@@ -29,19 +32,33 @@ export type EnsureReplyDraftResult = {
  * scheduled autoReply when already present so we do not regenerate.
  */
 export async function ensureLeadReplyDraft(leadId: string): Promise<EnsureReplyDraftResult> {
-  const lead = await getLead(leadId)
+  let lead = await getLead(leadId)
   if (!lead) {
     return { draft: '', generated: false, blocked: true, reasons: ['Lead not found'] }
   }
 
+  // Heal threads where inbound landed but a quiet follow-up ETA (5–6d) was left behind.
+  if (lead.inboxStatus === 'needs-reply' && leadHasInboundReply(lead)) {
+    const quiet = await cancelPendingQuietFollowUpsForLead(lead)
+    if (quiet.cancelled > 0) {
+      lead = (await getLead(leadId)) ?? lead
+    }
+  }
+
   const scheduled = lead.autoReply?.draft?.trim()
   if (scheduled) {
-    return {
-      draft: scheduled,
-      generated: false,
-      blocked: false,
-      reasons: [],
-      scheduledAt: lead.autoReply?.scheduledAt ?? null,
+    // Never reuse a quiet-follow-up schedule once they already replied.
+    const pendingManual = await hasPendingManualSend(lead)
+    if (lead.inboxStatus === 'needs-reply' && leadHasInboundReply(lead) && !pendingManual) {
+      lead = await saveLead({ ...lead, autoReply: undefined })
+    } else {
+      return {
+        draft: scheduled,
+        generated: false,
+        blocked: false,
+        reasons: [],
+        scheduledAt: lead.autoReply?.scheduledAt ?? null,
+      }
     }
   }
 
@@ -168,9 +185,13 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
     workspace?.docs.positioning.oneLiner.value?.trim() ||
     workspace?.docs.positioning.solution.value?.trim() ||
     ''
-  const softAsset = workspace?.docs.voice.doSay.find((line) =>
+  const doSayAsset = workspace?.docs.voice.doSay.find((line) =>
     /checklist|one-pager|guide|template/i.test(line),
   )
+  const videoSoft = workspace ? followUpVideoSoftAsset(workspace.docs) : undefined
+  const softAsset = videoSoft || doSayAsset
+  const readyVideos = workspace ? listReadyProjectVideos(workspace.docs) : []
+  const pitchVideo = readyVideos.find((row) => row.key === 'pitch') ?? readyVideos[0]
 
   const leadReplies = lead.messages.filter(
     (item) => item.sender === 'lead' && item.text.trim() && !item.deletedAt,
@@ -186,6 +207,7 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
     lead.outreachDirection || lead.signalContext || lastLeadText,
     lastLeadText,
   )
+  const includeBooking = Boolean(bookingLink && replyWantsBookingLink(recentLeadBlob))
 
   const softReply =
     /\b(don'?t understand|do not understand|no longer available|long time ago|wrong (person|chat|number)|what r u up to)\b/i.test(
@@ -195,7 +217,9 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
     ? [
         'Sorry about the confusion — thanks for clarifying.',
         '',
-        'What are you focused on with deliveries these days? Happy to share a short idea if useful — no pressure.',
+        softAsset
+          ? `What are you focused on with deliveries these days? I can send ${softAsset} if useful — no pressure.`
+          : 'What are you focused on with deliveries these days? Happy to share a short idea if useful — no pressure.',
       ].join('\n')
     : composeHeuristicOutreachDraft({
         memberName: lead.name,
@@ -205,6 +229,7 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
         role: lead.role || undefined,
         stage: 'reply',
         offerLine,
+        includeBooking,
         ...(softAsset ? { softAsset } : {}),
         ...(bookingLink ? { bookingLink } : {}),
       })
@@ -222,16 +247,23 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
           outreachVoiceInstructions(channel),
           'Return ONLY the message body the operator would send 1:1. No quotes, no markdown fences, no commentary.',
           'This is a REPLY in an ongoing 1:1. Ground ONLY on their latest messages + the brief.',
+          'Convert interest like an expert peer: acknowledge → give a concrete next step → soft ask. Do not race to book a meeting.',
           'If they are confused, say the advert is gone/old, or push back: acknowledge, clarify briefly, do NOT push a calendar link or keep pitching the stale angle.',
           'If they declined or said wrong number: do not write a sales pitch.',
-          'Answer briefly, soft CTA only when still appropriate.',
+          pitchVideo
+            ? `Pitch/outreach video ready (${pitchVideo.title}). Prefer offering that short clip before any calendar link when they have not clearly asked for a call/meeting.`
+            : '',
+          includeBooking
+            ? `They clearly asked for a call/meeting — you MAY include this booking link once: ${bookingLink}`
+            : bookingLink
+              ? `Booking link exists but they have NOT clearly asked for a call/meeting yet — do NOT include ${bookingLink} or any calendar URL. Offer the video or one concrete idea instead.`
+              : 'Do not invent a calendar/booking link.',
           `Thread labels are a fixed catalog — reuse only: ${fixedThreadLabelCatalog()}. Never invent a new status name.`,
           `Current thread label: ${lead.threadLabel}. Inbox lane: ${lead.inboxStatus}.`,
-          bookingLink
-            ? `Booking link available (use only if they still sound open): ${bookingLink}`
-            : 'Do not invent a calendar/booking link.',
           'Honor Operator learnings when they conflict with the brief.',
-        ].join('\n'),
+        ]
+          .filter(Boolean)
+          .join('\n'),
         prompt: [
           learnings,
           projectBriefCompact(workspace.docs),
@@ -259,6 +291,15 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
     } catch {
       // keep heuristic
     }
+  }
+
+  // Hard guard — never leak calendar when the reply was not a booking ask.
+  if (!includeBooking && bookingLink) {
+    draft = draft
+      .split('\n')
+      .filter((line) => !line.includes(bookingLink) && !/calendar\.app\.google|calendly\.com/i.test(line))
+      .join('\n')
+      .trim()
   }
 
   return draft

@@ -105,6 +105,27 @@ describe('splitChatSegments', () => {
     )
   })
 
+  it('does not turn follow-up review narration into draft cards', () => {
+    const segments = splitChatSegments(
+      [
+        'Okay, next thread.',
+        '```dm',
+        '### Reviewing Follow-up for **2349134160589**',
+        '',
+        "Now, for '2349134160589' ('lead_w8u8smlbhnl6'), who is a **shipper** (with a referral strategy).",
+        '```',
+        'This one needs a softer bump.',
+      ].join('\n'),
+    )
+    expect(segments.every((s) => s.type !== 'draft')).toBe(true)
+    expect(
+      segments.some(
+        (s) => s.type === 'prose' && s.text.includes('### Reviewing Follow-up for **2349134160589**'),
+      ),
+    ).toBe(true)
+    expect(segments.some((s) => s.type === 'prose' && s.text.includes('softer bump'))).toBe(true)
+  })
+
   it('does not treat narrative “proposed draft” as a draft intro', () => {
     const segments = splitChatSegments(
       [

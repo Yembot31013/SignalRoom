@@ -63,12 +63,12 @@ export function buildInboxThreadContext(
     'Cadence for this thread:',
     '- First DM is approved → durable Vercel Workflow sleeps until the local send window → delivers.',
     '- Same workflow then waits quietFollowUpDays (default 5) and sends up to maxFollowUps (default 2). Cancelled automatically if they reply first.',
-    '- If they engage: answer helpfully, then offer booking/calendar only when fit is clear.',
+    '- If they engage: answer helpfully. Prefer an outreach video (when ready) before any calendar link — do not assume they want a meeting.',
     booking
-      ? `- Booking link (only after interest): ${booking}`
+      ? `- Booking link (ONLY after a clear call/demo/meeting ask — not after soft clarifications like “we also handle deliveries”): ${booking}`
       : '- No booking link in brief — ask a clarifying question instead of inventing a URL.',
     videoLines.length > 0
-      ? '- Outreach videos: great on quiet follow-ups and whenever whenToUse matches; never as the first cold DM unless they asked for a walkthrough.'
+      ? '- Outreach videos: use on quiet follow-ups and after engagement before booking; never as the first cold DM unless they asked for a walkthrough.'
       : '',
     ...videoLines,
     firstDm ? `Playbook First DM: ${firstDm}` : '',

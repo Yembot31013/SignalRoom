@@ -30,6 +30,7 @@ import { SendEtaChip } from '@/components/schedule/send-eta-chip'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ProfileAvatar } from '@/components/ui/profile-avatar'
 import { readApiEnvelope } from '@/lib/http/envelope'
+import { composerDraftFromLead } from '@/lib/inbox/composer-draft'
 import { dash, initials, shortDate, timeAgo, toneFromId } from '@/lib/inbox/display'
 import { extractSendFailure } from '@/lib/inbox/send-failure'
 import { displayThreadLabel } from '@/lib/inbox/thread-labels'
@@ -265,8 +266,8 @@ function InboxContent() {
 
   useEffect(() => {
     if (!selected) return
-    // Prefer scheduled follow-up/reply body when one is queued; else current draft.
-    const existing = selected.autoReply?.draft || selected.currentDraft || ''
+    // Prefer scheduled follow-up/reply body when one is queued; never echo last sent DM.
+    const existing = composerDraftFromLead(selected)
     setDraft(existing)
     setDirectionDraft(selected.outreachDirection ?? '')
     setApproveError(null)
@@ -355,17 +356,20 @@ function InboxContent() {
   }, [selected?.id])
 
   // Keep composer in sync when background draft generation lands via SWR.
+  // Also clear local draft when the server cleared it after a successful send.
   useEffect(() => {
     if (!selected || composerEditing) return
-    const fromServer = selected.autoReply?.draft || selected.currentDraft || ''
-    if (fromServer && fromServer !== draft) {
+    const fromServer = composerDraftFromLead(selected)
+    if (fromServer !== draft) {
       setDraft(fromServer)
-      setDraftGenerating(false)
+      if (fromServer) setDraftGenerating(false)
     }
     if (selected.autoReply?.scheduledAt) {
       setSuggestedSendAt(selected.autoReply.scheduledAt)
+    } else if (!fromServer) {
+      setSuggestedSendAt(null)
     }
-  }, [selected?.id, selected?.currentDraft, selected?.autoReply?.draft, selected?.autoReply?.scheduledAt, composerEditing])
+  }, [selected?.id, selected?.currentDraft, selected?.autoReply?.draft, selected?.autoReply?.scheduledAt, selected?.messages?.length, composerEditing])
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -1094,7 +1098,9 @@ function InboxContent() {
                       <span className="font-bold text-[#4527a0] dark:text-[#d8b4fe]">
                         {(selected.messages ?? []).length === 0
                           ? 'First DM scheduled'
-                          : 'Follow-up scheduled'}{' '}
+                          : selected.inboxStatus === 'needs-reply'
+                            ? 'Reply scheduled'
+                            : 'Follow-up scheduled'}{' '}
                         · {selectedEta.label}
                       </span>
                     </div>
@@ -1232,7 +1238,7 @@ function InboxContent() {
                         </p>
                       ) : selectedEta && selectedScheduledAt ? (
                         <p className="mt-1 px-2 text-[10px] font-semibold text-[#4527a0] dark:text-[#d8b4fe]">
-                          Sends {selectedEta.label}
+                          {selectedEta.label}
                           {selectedEta.absolute ? ` · ${selectedEta.absolute}` : ''}
                         </p>
                       ) : suggestedEta && suggestedSendAt ? (

@@ -96,8 +96,9 @@ describe('buildInboxThreadContext', () => {
     })
     expect(text).toMatch(/Outreach videos/i)
     expect(text).toContain('https://blob.example/pitch.mp4')
-    expect(text).toMatch(/quiet follow-ups/i)
+    expect(text).toMatch(/before booking|quiet follow-ups/i)
     expect(text).toMatch(/never as the first cold DM/i)
+    expect(text).toMatch(/do not assume they want a meeting|Prefer an outreach video/i)
   })
 
   it('defines reply rules by thread label without brand shorthand', () => {

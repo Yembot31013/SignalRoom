@@ -372,6 +372,32 @@ export async function sendWassenderTextMessage(input: {
     method: 'POST',
     body: JSON.stringify({ to, text: input.text }),
   })
+  return parseWassenderSendResult(body, to)
+}
+
+/** Send a 1:1 video DM from a public URL (Wasender pulls the file). */
+export async function sendWassenderVideoMessage(input: {
+  to: string
+  videoUrl: string
+  caption?: string
+}): Promise<{ externalId: string; alternateIds?: string[] }> {
+  const to = normalizeWhatsAppRecipient(input.to)
+  const caption = input.caption?.trim()
+  const body = await wassenderFetch('/send-message', {
+    method: 'POST',
+    body: JSON.stringify({
+      to,
+      videoUrl: input.videoUrl,
+      ...(caption ? { caption, text: caption } : {}),
+    }),
+  })
+  return parseWassenderSendResult(body, to)
+}
+
+function parseWassenderSendResult(
+  body: unknown,
+  to: string,
+): { externalId: string; alternateIds?: string[] } {
   const data = unwrapData(body)
   const dataRecord = isRecord(data) ? data : null
   const key = dataRecord && isRecord(dataRecord.key) ? dataRecord.key : null
