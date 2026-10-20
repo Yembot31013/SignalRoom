@@ -1269,7 +1269,7 @@ function MindFeed({
                 <p className="mt-1 text-[11px] leading-relaxed">
                   {reached
                     ? member.aiMindThought ||
-                      'First DM sent — inbox agent owns replies for this thread.'
+                      'First DM sent — inbox reply drafts / schedule own this thread.'
                     : member.aiMindThought || member.reasoning || 'No analysis yet.'}
                 </p>
                 {!reached && !member.proposedDraft?.trim() && member.needsMindReview ? (

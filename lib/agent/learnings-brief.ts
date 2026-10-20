@@ -15,7 +15,8 @@ export function formatLearningsBlock(learnings: Learning[], limit = MAX_LINES): 
   const lines = active.map((row) => {
     const instead = row.doInstead ? ` → ${row.doInstead}` : ''
     const when = row.when ? ` When: ${row.when}.` : ''
-    return `- [${row.kind}] ${row.rule}${when}${instead}`
+    const title = row.title.trim() ? `${row.title} — ` : ''
+    return `- [${row.kind}] ${title}${row.rule}${when}${instead}`
   })
   return [
     'Operator learnings (follow these over generic brief when they conflict):',

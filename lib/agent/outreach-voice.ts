@@ -4,7 +4,9 @@
  * the general prompt and are injected only when Mind knows the role (e.g. fleet).
  */
 
+import { salesOsInstructions } from '@/lib/agent/sales-os'
 import { toChatPunctuation, usableSignalText } from '@/lib/agent/usable-signal-text'
+import type { ProjectDocs } from '@/lib/schemas'
 
 export type OutreachStage = 'first' | 'followup' | 'reply'
 
@@ -36,7 +38,11 @@ export type OutreachDraftInput = {
  */
 export function outreachVoiceInstructions(
   channel: 'whatsapp' | 'telegram' = 'whatsapp',
-  options?: { signalRole?: string },
+  options?: {
+    signalRole?: string
+    docs?: ProjectDocs | null
+    stage?: OutreachStage
+  },
 ): string {
   const label = channel === 'telegram' ? 'Telegram' : 'WhatsApp'
   const base = [
@@ -46,7 +52,7 @@ export function outreachVoiceInstructions(
     '- Structure: (1) human open, (2) one light value line, (3) one soft CTA that invites a reply before the pitch deepens.',
     '- Soft CTAs only — and VARY them. Never stamp every draft with the same closer.',
     '- Never default every draft to “Reply and I will send a short one-pager. No obligation.” That reads like spam.',
-    '- Sound like a sharp peer on chat in the operator’s market (natural local phrasing from the brief / geography, not stiff corporate English). Prefer concrete ops language over buzzwords.',
+    '- Sound like a sharp peer on chat in the operator’s market (natural local phrasing from the brief / geography, not stiff corporate English). Prefer concrete language from THIS brief over buzzwords.',
     '- Never cite WhatsApp stubs like "<Media omitted>" — only real speech. Skip useless signals like “check dm”, “dm”, “hi”.',
     '- Too much copy kills replies. No walls of text, no "Dear…", no "Best regards", no pitch decks, no multi-paragraph essays.',
     '- Skip em dashes and double hyphens. Use commas or a new line. Never end a draft with ellipsis because you ran out of space.',
@@ -55,12 +61,17 @@ export function outreachVoiceInstructions(
     '- Follow-up (after quiet days): shorter bump; invite a yes or a clear no — still no calendar. If an outreach video is in the brief, offer that short clip as a soft nudge (more reason not to ignore) — do not paste a long transcript.',
     '- After they engage: answer briefly. Prefer a short pitch/explainer video (when in the brief) before any calendar link — earn the next step, do not assume they want a meeting.',
     '- When delivering that video file now (not just offering), start the draft with `[Video]` then a short caption (always include a caption so WhatsApp and the inbox match). Never paste the raw video URL — the pipeline attaches the file.',
-    '- Booking/calendar link ONLY when they clearly ask for a call, demo, meeting, or say yes to booking. Soft clarifications (“we also handle deliveries”, “ok”, “tell me more”) are NOT booking cues — offer the video / one concrete idea instead.',
+    '- Booking/calendar link ONLY when they clearly ask for a call, demo, meeting, or say yes to booking. Soft clarifications (“ok”, “tell me more”, “we also handle X”) are NOT booking cues — offer the video / one concrete idea instead.',
     '- Never dump a feature list + calendar in one breath. Sound like a sharp peer converting interest, not a bot racing to book.',
     '- Use workspace First DM / Do say / Never say / Booking fields when present. Personalize with grounded company/role/city — never invent facts.',
   ].join('\n')
+  const salesOs = salesOsInstructions({
+    docs: options?.docs,
+    stage: options?.stage,
+    channel,
+  })
   const roleHints = outreachRoleVoiceHints(options?.signalRole)
-  return roleHints ? `${base}\n${roleHints}` : base
+  return [base, salesOs, roleHints].filter(Boolean).join('\n')
 }
 
 /** Role-only addendum — empty for unknown roles so the general prompt stays clean. */
@@ -87,8 +98,9 @@ export function outreachRoleVoiceHints(signalRole?: string | null): string {
 export function composeHeuristicOutreachDraft(input: OutreachDraftInput): string {
   const first = firstName(input.memberName)
   const pain = clampPhrase(usableSignalText(input.pain, 'ops'), 90)
+  const rawOffer = input.offerLine?.trim()
   const offer = humanizeOfferLine(
-    input.offerLine || 'we help teams cut the busywork around follow-ups and handoffs',
+    rawOffer || 'happy to share a short idea if useful on your side',
   )
   const soft = input.softAsset?.trim()
     ? clampPhrase(input.softAsset.trim(), 80)
@@ -269,7 +281,7 @@ export function humanizeOfferLine(value: string): string {
   const cleaned = value.replace(/\s+/g, ' ').trim()
   if (!cleaned) return cleaned
 
-  // "X is fleet dispatch software for Y: features..." → peer-sounding rewrite
+  // "X is … software for Y: features..." → peer-sounding rewrite (no niche invent)
   const softwareFor = cleaned.match(
     /^(.+?)\s+is\s+(.+?)\s+software\s+for\s+(.+?)(?:[:.—–]|$)/i,
   )
@@ -277,7 +289,7 @@ export function humanizeOfferLine(value: string): string {
     const product = softwareFor[1]!.trim()
     const kind = softwareFor[2]!.trim()
     const who = softwareFor[3]!.trim().replace(/\s+in\s+.+$/i, '').trim()
-    const rewritten = `we help ${who} run ${kind} without the WhatsApp scramble`
+    const rewritten = `we help ${who} with ${kind}`
     if (rewritten.length <= OFFER_LINE_MAX) return rewritten
     return clampPhrase(`${product} helps with ${kind}`, OFFER_LINE_MAX)
   }

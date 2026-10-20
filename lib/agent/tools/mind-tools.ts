@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { evaluateMemberMind } from '@/lib/agent/evaluate-member'
+import { lintOutreachDraft } from '@/lib/agent/safety-lint'
 import { isWaSendableHandle } from '@/lib/channels/sendable-handle'
 import { getListener, getMember, listMembers, saveMember } from '@/lib/repos'
 import { nowIso } from '@/lib/schemas'
@@ -266,6 +267,19 @@ export function createUpdateMemberMindTool(ctx: AgentToolContext) {
       const member = await getMember(input.memberId)
       if (!member || member.listenerId !== ctx.listenerId) {
         return { ok: false, memberId: input.memberId, note: 'Member not found.' }
+      }
+      if (input.proposedDraft !== undefined && input.proposedDraft.trim()) {
+        const lint = lintOutreachDraft(input.proposedDraft, 'direct', {
+          maxLength: 450,
+          disallowCalendar: true,
+        })
+        if (!lint.ok) {
+          return {
+            ok: false,
+            memberId: input.memberId,
+            note: `Draft blocked: ${lint.flags.map((f) => f.reason).join('; ')}`,
+          }
+        }
       }
       const stamped = nowIso()
       await saveMember({

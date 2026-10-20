@@ -84,11 +84,11 @@ export const leadSchema = z.object({
   signalContext: z.string(),
   reasons: z.array(z.string()),
   currentDraft: z.string(),
-  /** Angle the inbox agent will take once this lead is approved. */
+  /** Angle for inbox reply drafts once this lead is approved. */
   outreachDirection: z.string().optional(),
   /** Approve the lead (not each first DM). pending = needs operator OK. */
   leadApproval: z.enum(['pending', 'approved', 'skipped']).default('pending'),
-  /** Durable direction from the listener agent for the inbox agent. */
+  /** Durable direction from the listener agent for inbox reply drafts. */
   strategyNotes: z.string().optional(),
   memberId: z.string().optional(),
   /**

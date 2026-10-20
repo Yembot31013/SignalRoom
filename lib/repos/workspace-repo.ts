@@ -93,6 +93,7 @@ export async function deleteWorkspace(userId: string, workspaceId: string): Prom
   await kv.del(keys.workspaceConnections(workspaceId))
   await kv.del(keys.workspaceSends(workspaceId))
   await kv.del(keys.workspaceSchedule(workspaceId))
+  await kv.del(keys.workspaceLearnings(workspaceId))
   await kv.del(keys.workspace(workspaceId))
   await kv.del(keys.workspaceBySlug(workspace.slug))
   await kv.srem(keys.userWorkspaces(userId), workspaceId)

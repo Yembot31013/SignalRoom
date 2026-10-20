@@ -20,6 +20,7 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react'
+import { LearningsPanel } from '@/components/docs/learnings-panel'
 import {
   ChipEditor,
   CriteriaEditor,
@@ -444,6 +445,12 @@ export function ListenerTargetingBrief({
         />
       </SectionShell>
       {renderChipSection('exampleClients')}
+
+      {listenerId ? (
+        <div className="border-t border-[var(--border)] pt-4 dark:border-[#222226]">
+          <LearningsPanel listenerId={listenerId} compact />
+        </div>
+      ) : null}
     </div>
   )
 }

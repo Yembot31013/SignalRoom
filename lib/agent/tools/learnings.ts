@@ -28,7 +28,7 @@ export function createStoreLearningTool(ctx: AgentToolContext) {
     name: 'storeLearning',
     label: 'Store learning',
     description:
-      'Persist what the operator MEANT as a durable operational learning — not a word-for-word quote. Infer the principle (who it applies to, what to stop doing, what to do instead), write a crisp rule a sharp teammate would keep. Default scope=workspace. Use scope=listener only for “this group only”. Never store filler like “remember that” or paste their chat verbatim. Example: they vent about Mind pitching software to rider-seekers → rule about shipper angle + ask if they got someone + pull contact.',
+      'Persist what the operator MEANT as a durable operational learning — not a word-for-word quote. Infer the principle (who it applies to, what to stop doing, what to do instead), write a crisp rule a sharp teammate would keep. Default scope=workspace. Use scope=listener only for “this group only”. Never store filler like “remember that” or paste their chat verbatim. Example: they say “those Mind cards are pitching the wrong angle for freelancers” → kind=qualification, rule about skipping freelancers when ICP is mid-market teams, doInstead=ask about team size first.',
     inputSchema: z.object({
       title: z
         .string()

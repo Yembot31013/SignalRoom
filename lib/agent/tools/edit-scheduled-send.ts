@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { lintOutreachDraft } from '@/lib/agent/safety-lint'
 import { updateScheduledSend } from '@/lib/schedule/edit-send'
 import { defineTool } from './types'
 import type { AgentToolContext } from './context'
@@ -59,6 +60,16 @@ export function createEditScheduledSendTool(ctx: AgentToolContext) {
           ok: false,
           sendId,
           note: 'Provide body, notBefore, and/or urgency to change the scheduled send.',
+        }
+      }
+      if (body !== undefined) {
+        const lint = lintOutreachDraft(body, 'direct', { maxLength: 450 })
+        if (!lint.ok) {
+          return {
+            ok: false,
+            sendId,
+            note: `Draft blocked: ${lint.flags.map((f) => f.reason).join('; ')}`,
+          }
         }
       }
       const result = await updateScheduledSend({

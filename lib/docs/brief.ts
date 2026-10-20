@@ -78,6 +78,11 @@ export function projectBrief(docs: ProjectDocs): string {
     docs.product.useCases.value ? `Use cases: ${docs.product.useCases.value}` : '',
     docs.product.integrations.value ? `Integrations: ${docs.product.integrations.value}` : '',
     docs.product.proof.value ? `Proof: ${docs.product.proof.value}` : '',
+    docs.product.proofClaims?.length
+      ? `Proof claims: ${docs.product.proofClaims
+          .map((row) => `[${row.status}] ${row.claim}`)
+          .join('; ')}`
+      : '',
     docs.product.differentiator.value ? `Why us: ${docs.product.differentiator.value}` : '',
     docs.product.limitations.value ? `Limitations: ${docs.product.limitations.value}` : '',
     docs.product.security.value ? `Security: ${docs.product.security.value}` : '',
@@ -88,6 +93,9 @@ export function projectBrief(docs: ProjectDocs): string {
     docs.voice.doSay.length > 0 ? `Do say: ${docs.voice.doSay.join('; ')}` : '',
     docs.voice.dontSay.length > 0 ? `Never say: ${docs.voice.dontSay.join('; ')}` : '',
     docs.voice.inGroupRule.value ? `In-group rule: ${docs.voice.inGroupRule.value}` : '',
+    docs.voice.insightHook?.value
+      ? `Insight hook: ${docs.voice.insightHook.value}`
+      : '',
     docs.playbook.firstDmApproach.value ? `First DM: ${docs.playbook.firstDmApproach.value}` : '',
     docs.playbook.qualifyingQuestions.length > 0
       ? `Qualifying questions: ${docs.playbook.qualifyingQuestions.join('; ')}`
@@ -95,6 +103,9 @@ export function projectBrief(docs: ProjectDocs): string {
     docs.playbook.handoffWhen.value ? `Handoff when: ${docs.playbook.handoffWhen.value}` : '',
     docs.playbook.successLooksLike.value ? `Success: ${docs.playbook.successLooksLike.value}` : '',
     docs.playbook.neverDo.length > 0 ? `Playbook never: ${docs.playbook.neverDo.join('; ')}` : '',
+    docs.playbook.softChallengerEnabled
+      ? 'Soft Challenger: enabled (use insight hook softly — never hard take-control)'
+      : '',
     docs.company.competitors.length > 0 ? `Competitors: ${docs.company.competitors.join(', ')}` : '',
     ...docs.faq.map((item) => `FAQ — ${item.question}: ${item.answer}`),
   ]
@@ -128,9 +139,27 @@ export function docsSearchIndex(docs: ProjectDocs): Array<{ title: string; excer
     { title: 'First DM', excerpt: docs.playbook.firstDmApproach.value },
     { title: 'Handoff', excerpt: docs.playbook.handoffWhen.value },
     { title: 'ICP pains', excerpt: docs.icp.painTriggers.join(', ') },
+    { title: 'ICP industries', excerpt: docs.icp.industries.join(', ') },
+    { title: 'ICP geographies', excerpt: docs.icp.geographies.join(', ') },
+    { title: 'Decision makers', excerpt: docs.icp.decisionMakers.join(', ') },
     { title: 'Jobs to be done', excerpt: docs.icp.jobsToBeDone.join(', ') },
+    { title: 'Current alternatives', excerpt: docs.icp.currentAlternatives.join(', ') },
     { title: 'Exclusions', excerpt: docs.icp.exclusions.join(', ') },
     { title: 'Qualify', excerpt: docs.icp.qualificationNotes.value },
+    { title: 'Playbook never', excerpt: docs.playbook.neverDo.join('; ') },
+    { title: 'Success looks like', excerpt: docs.playbook.successLooksLike.value },
+    { title: 'Qualifying questions', excerpt: docs.playbook.qualifyingQuestions.join('; ') },
+    { title: 'Do say', excerpt: docs.voice.doSay.join('; ') },
+    { title: 'Dont say', excerpt: docs.voice.dontSay.join('; ') },
+    { title: 'Insight hook', excerpt: docs.voice.insightHook?.value ?? '' },
+    {
+      title: 'Proof claims',
+      excerpt: (docs.product.proofClaims ?? [])
+        .map((row) => `[${row.status}] ${row.claim}`)
+        .join('; '),
+    },
+    { title: 'Markets', excerpt: docs.company.markets.join(', ') },
+    { title: 'Competitors', excerpt: docs.company.competitors.join(', ') },
     ...docs.faq.map((item) => ({ title: `FAQ: ${item.question}`, excerpt: item.answer })),
     ...docs.documents.map((doc) => ({ title: doc.title, excerpt: doc.summary })),
     ...listReadyProjectVideos(docs).map((row) => ({

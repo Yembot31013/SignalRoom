@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest'
+import { emptyProjectDocs } from '@/lib/docs/empty'
+import {
+  genericFillMindAddenda,
+  logisticsListenerAddenda,
+  workspaceLooksLogistics,
+} from '@/lib/agent/vertical-addenda'
+import type { TargetingScope } from '@/lib/schemas'
+
+describe('workspaceLooksLogistics', () => {
+  it('is false for empty / unrelated docs', () => {
+    const docs = emptyProjectDocs('https://example.com')
+    docs.company.industry = { value: 'HR software', source: 'user' }
+    docs.positioning.category = { value: 'People ops', source: 'user' }
+    expect(workspaceLooksLogistics(docs)).toBe(false)
+  })
+
+  it('is true when industry or ICP mentions logistics', () => {
+    const docs = emptyProjectDocs('https://example.com')
+    docs.company.industry = { value: 'Fleet logistics software', source: 'user' }
+    expect(workspaceLooksLogistics(docs)).toBe(true)
+  })
+
+  it('is true when targeting pains mention riders', () => {
+    const docs = emptyProjectDocs('https://example.com')
+    const targeting = {
+      painTriggers: { selected: ['Finding reliable riders'], custom: [] },
+    } as unknown as TargetingScope
+    expect(workspaceLooksLogistics(docs, targeting)).toBe(true)
+  })
+
+  it('does not flip on a single weak “delivery” in a one-liner', () => {
+    const docs = emptyProjectDocs('https://example.com')
+    docs.company.industry = { value: 'HR software', source: 'user' }
+    docs.positioning.oneLiner = {
+      value: 'We help teams improve delivery of feedback cycles',
+      source: 'user',
+    }
+    expect(workspaceLooksLogistics(docs)).toBe(false)
+  })
+})
+
+describe('vertical addenda copy', () => {
+  it('keeps logistics addenda courier-aware and generic addenda niche-neutral', () => {
+    expect(logisticsListenerAddenda()).toMatch(/fleet vs shipper/i)
+    expect(genericFillMindAddenda()).not.toMatch(/any rider/i)
+    expect(genericFillMindAddenda()).toMatch(/THIS listener’s purpose/i)
+  })
+})

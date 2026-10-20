@@ -181,7 +181,7 @@ const TOOL_TITLES: Record<string, { title: string; subtitle: string }> = {
   },
   setThreadStrategy: {
     title: 'Thread strategy',
-    subtitle: 'Context for the inbox agent',
+    subtitle: 'Context for inbox reply drafts',
   },
 }
 

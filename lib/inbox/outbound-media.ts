@@ -19,14 +19,37 @@ export function draftRequestsMediaDelivery(draft: string): boolean {
   return MEDIA_MARKER.test(draft.trim())
 }
 
+export type OutboundMediaResolveFailure =
+  | 'missing_caption'
+  | 'missing_asset'
+  | 'unsupported_kind'
+
+/** Why `[Video]…` failed to resolve — used for operator-facing schedule errors. */
+export function diagnoseOutboundMediaFailure(
+  draft: string,
+  docs: ProjectDocs | null | undefined,
+): OutboundMediaResolveFailure | null {
+  const raw = draft.trim()
+  const marker = raw.match(MEDIA_MARKER)
+  if (!marker) return null
+  const kind = marker[1]!.toLowerCase()
+  if (kind !== 'video') return 'unsupported_kind'
+  const caption = raw.slice(marker[0].length).trim()
+  if (!caption) return 'missing_caption'
+  const ready = docs ? listReadyProjectVideos(docs) : []
+  const key = marker[2]?.trim()
+  if (!pickReadyVideo(ready, key)) return 'missing_asset'
+  return null
+}
+
 /**
  * If the draft is meant to deliver a real file (not just talk about one),
  * resolve media + a clean caption so WhatsApp/Telegram and the inbox stay aligned.
  *
  * Supported:
- * - `[Video] caption` → pitch (or first ready) project video + caption (preferred)
- * - `[Video]` alone → same file with empty caption (avoid unless intentional)
- * - `[Video:pitch] …` / `[Video:custom:id] …` → named asset
+ * - `[Video] caption` → pitch (or first ready) project video + caption (caption required)
+ * - `[Video]` alone → null (caption required — WhatsApp and inbox must match)
+ * - `[Video:pitch] …` / `[Video:custom:id] …` → named asset + caption
  * - Draft that embeds a ready project video URL → that asset (URL stripped from caption)
  */
 export function resolveOutboundMediaFromDraft(
@@ -46,6 +69,7 @@ export function resolveOutboundMediaFromDraft(
       // Non-video markers need an explicit URL elsewhere; without one we cannot attach.
       return null
     }
+    if (!caption) return null
     const asset = pickReadyVideo(ready, key)
     if (!asset) return null
     return attachmentFromReady(asset, caption)

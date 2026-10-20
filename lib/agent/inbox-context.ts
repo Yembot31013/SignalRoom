@@ -3,7 +3,7 @@ import { projectVideosBriefLines } from '@/lib/docs/project-videos'
 import { displayThreadLabel, fixedThreadLabelCatalog } from '@/lib/inbox/thread-labels'
 import type { Lead, ProjectDocs } from '@/lib/schemas'
 
-/** Context block the inbox agent (or UI) should load for a lead thread. */
+/** Context block for inbox reply drafting (compose/schedule) on a lead thread. */
 export function buildInboxThreadContext(
   lead: Lead,
   options?: {
@@ -40,7 +40,10 @@ export function buildInboxThreadContext(
     lead.signalQuote ? `Signal quote: ${lead.signalQuote}` : '',
     lead.currentDraft ? `Current draft: ${lead.currentDraft}` : '',
     '',
-    outreachVoiceInstructions(options?.channel ?? lead.channel),
+    outreachVoiceInstructions(options?.channel ?? lead.channel, {
+      docs: options?.docs,
+      stage: 'reply',
+    }),
     '',
     'Reply rules for THIS thread (drafts the operator may send):',
     '- Keep every reply short, clean, and chat-native. One soft CTA max. No walls of text.',
@@ -57,8 +60,7 @@ export function buildInboxThreadContext(
     '- Honor operator Internal notes above — they are team-only guidance for angle, tone, and facts. Never paste them into the outbound draft.',
     '- If their latest message shows interest ("share more", "pricing", "interested", "tell me more") treat it as Hot even if the label has not updated yet.',
     '- Quiet follow-up drafts: re-anchor the same pain in 2–3 lines; invite a yes or a clear no; no calendar until they show interest. If an outreach video is ready, offer that short clip as a soft nudge (more reason not to ignore) — still no calendar.',
-    '- When they needed a courier/package moved: ask if they got anyone yet. If yes, thank them and pull the contact/number for resolveContact / openReferralLead.',
-    '- When they share how they operate (fleet sourcing, vendors, partners) or drop a contact/number: thank them, ask one sharp follow-up if useful — never invent a number or open a duplicate if they are already scheduled/sent.',
+    '- When they share how they operate (vendors, partners, sourcing) or drop a contact/number: thank them, ask one sharp follow-up if useful — never invent a number or open a duplicate if they are already scheduled/sent. Use resolveContact / openReferralLead when a real new contact appears.',
     '',
     'Cadence for this thread:',
     '- First DM is approved → durable Vercel Workflow sleeps until the local send window → delivers.',

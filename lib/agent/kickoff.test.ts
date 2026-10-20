@@ -89,7 +89,7 @@ describe('listener kickoff', () => {
       },
     })
     const text = message.parts[0]?.text ?? ''
-    expect(text.length).toBeLessThan(1400)
+    expect(text.length).toBeLessThan(1600)
     expect(text).toContain('…')
   })
 })

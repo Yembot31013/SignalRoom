@@ -178,7 +178,11 @@ export async function deleteListener(listenerId: string): Promise<void> {
       }
     }
   }
-  pendingDeletes.push(keys.listenerMembers(listenerId), keys.listenerConversation(listenerId))
+  pendingDeletes.push(
+    keys.listenerMembers(listenerId),
+    keys.listenerConversation(listenerId),
+    keys.listenerLearnings(listenerId),
+  )
 
   const artifactIds = await kv.smembers(keys.listenerArtifacts(listenerId))
   for (const artifactId of artifactIds) {

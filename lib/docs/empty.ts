@@ -60,6 +60,7 @@ export function emptyProjectDocs(websiteUrl: string): ProjectDocs {
       differentiator: filled('', 'ai'),
       limitations: filled('', 'ai'),
       security: filled('', 'ai'),
+      proofClaims: [],
     },
     voice: {
       tone: filled('', 'ai'),
@@ -73,6 +74,7 @@ export function emptyProjectDocs(websiteUrl: string): ProjectDocs {
         'Never send anything in the group — no intros, replies, or pitches. Listen only. Outreach is 1:1 after a real pain signal.',
         'ai',
       ),
+      insightHook: filled('', 'ai'),
     },
     playbook: {
       firstDmApproach: filled('', 'ai'),
@@ -81,6 +83,7 @@ export function emptyProjectDocs(websiteUrl: string): ProjectDocs {
       successLooksLike: filled('', 'ai'),
       // Universal traps stay empty here; synthesis adds product-specific never-dos + group rules.
       neverDo: [],
+      softChallengerEnabled: false,
     },
     faq: [],
     documents: [],

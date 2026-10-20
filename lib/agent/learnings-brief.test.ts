@@ -27,6 +27,7 @@ describe('formatLearningsBlock', () => {
       }),
     ])
     expect(text).toMatch(/Operator learnings/i)
+    expect(text).toMatch(/Test —/)
     expect(text).toMatch(/rider-seekers/i)
     expect(text).toMatch(/pull the contact/i)
   })

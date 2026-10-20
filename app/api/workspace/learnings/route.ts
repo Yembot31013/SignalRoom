@@ -9,8 +9,20 @@ import {
   listWorkspaceLearnings,
   saveLearning,
 } from '@/lib/repos/learnings-repo'
+import { getListener } from '@/lib/repos'
 import { learningKindSchema, learningScopeSchema } from '@/lib/schemas'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
+
+async function assertListenerInWorkspace(
+  workspaceId: string,
+  listenerId: string | undefined,
+): Promise<void> {
+  if (!listenerId) return
+  const listener = await getListener(listenerId)
+  if (!listener || listener.workspaceId !== workspaceId) {
+    throw new AppError('forbidden', 'Listener not in this workspace.')
+  }
+}
 
 const createSchema = z.object({
   title: z.string().min(3).max(80),
@@ -42,6 +54,8 @@ export async function GET(request: Request): Promise<Response> {
     const listenerId = url.searchParams.get('listenerId') ?? undefined
     const status = url.searchParams.get('status') ?? 'active'
 
+    await assertListenerInWorkspace(workspace.id, listenerId)
+
     let rows =
       scope === 'listener' && listenerId
         ? await listListenerLearnings(listenerId)
@@ -51,19 +65,6 @@ export async function GET(request: Request): Promise<Response> {
               ...(listenerId ? await listListenerLearnings(listenerId) : []),
               ...(await listWorkspaceLearnings(workspace.id)),
             ]
-
-    // Seed default brain when empty workspace list is requested.
-    if (scope !== 'listener' && rows.filter((row) => row.scope === 'workspace').length === 0) {
-      const { listActiveLearningsForPrompt } = await import('@/lib/repos/learnings-repo')
-      await listActiveLearningsForPrompt({ workspaceId: workspace.id })
-      rows = [
-        ...(listenerId ? await listListenerLearnings(listenerId) : []),
-        ...(await listWorkspaceLearnings(workspace.id)),
-      ]
-      if (scope === 'workspace') {
-        rows = rows.filter((row) => row.scope === 'workspace')
-      }
-    }
 
     if (status !== 'all') {
       rows = rows.filter((row) => row.status === status)
@@ -86,6 +87,7 @@ export async function POST(request: Request): Promise<Response> {
     if (parsed.data.scope === 'listener' && !parsed.data.listenerId) {
       throw new AppError('validation', 'listenerId required for listener-scoped learnings.')
     }
+    await assertListenerInWorkspace(workspace.id, parsed.data.listenerId)
     const learning = await saveLearning(
       createLearningInput({
         workspaceId: workspace.id,
@@ -113,6 +115,7 @@ export async function PATCH(request: Request): Promise<Response> {
     if (!parsed.success) {
       throw new AppError('validation', 'Invalid learning update.')
     }
+    await assertListenerInWorkspace(workspace.id, parsed.data.listenerId)
     const existing = await getLearning(
       workspace.id,
       parsed.data.learningId,

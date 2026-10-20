@@ -19,7 +19,7 @@ export const learningSchema = z.object({
   listenerId: z.string().min(1).optional(),
   status: learningStatusSchema,
   kind: learningKindSchema,
-  title: z.string().min(1).max(80),
+  title: z.string().min(3).max(80),
   rule: z.string().min(8).max(280),
   when: z.string().max(120).optional(),
   doInstead: z.string().max(200).optional(),

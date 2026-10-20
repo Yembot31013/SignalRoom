@@ -16,7 +16,7 @@ import {
 import { DocsVideosSection } from '@/components/docs/docs-videos-section'
 import { LearningsPanel } from '@/components/docs/learnings-panel'
 import { ActionButton } from '@/components/ui/busy-control'
-import type { FilledField, ProjectDocs } from '@/lib/schemas'
+import type { FilledField, ProjectDocs, ProofClaim, ProofClaimStatus } from '@/lib/schemas'
 
 export function WorkspaceDocsEditor({
   initial,
@@ -34,10 +34,17 @@ export function WorkspaceDocsEditor({
     setBusy(true)
     setError(null)
     try {
+      const payloadDocs: ProjectDocs = {
+        ...docs,
+        product: {
+          ...docs.product,
+          proofClaims: (docs.product.proofClaims ?? []).filter((row) => row.claim.trim().length > 0),
+        },
+      }
       const response = await fetch('/api/workspace/docs', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(docs),
+        body: JSON.stringify(payloadDocs),
       })
       const payload: unknown = await response.json()
       if (typeof payload !== 'object' || payload === null || !('success' in payload) || !payload.success) {
@@ -471,6 +478,12 @@ export function WorkspaceDocsEditor({
               setDocs({ ...docs, product: { ...docs.product, proof: { ...docs.product.proof, value, source: 'user' } } })
             }
           />
+          <ProofClaimsEditor
+            claims={docs.product.proofClaims ?? []}
+            onChange={(proofClaims) =>
+              setDocs({ ...docs, product: { ...docs.product, proofClaims } })
+            }
+          />
           <Area
             label="Differentiator"
             field={docs.product.differentiator}
@@ -554,6 +567,23 @@ export function WorkspaceDocsEditor({
               })
             }
           />
+          <Area
+            label="Insight hook (soft Challenger)"
+            field={docs.voice.insightHook ?? { value: '', source: 'user' }}
+            onChange={(value) =>
+              setDocs({
+                ...docs,
+                voice: {
+                  ...docs.voice,
+                  insightHook: {
+                    ...(docs.voice.insightHook ?? { value: '', source: 'user' }),
+                    value,
+                    source: 'user',
+                  },
+                },
+              })
+            }
+          />
           <ChipList
             label="Do say"
             values={docs.voice.doSay}
@@ -569,6 +599,28 @@ export function WorkspaceDocsEditor({
 
       <Section title="Outreach playbook" copy="How a new hire actually works a group without getting kicked.">
         <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-white p-6 dark:bg-[#161619]">
+          <label className="flex items-start gap-2 text-xs text-[var(--ink)] dark:text-[#f0f0f2]">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={Boolean(docs.playbook.softChallengerEnabled)}
+              onChange={(event) =>
+                setDocs({
+                  ...docs,
+                  playbook: {
+                    ...docs.playbook,
+                    softChallengerEnabled: event.target.checked,
+                  },
+                })
+              }
+            />
+            <span>
+              <span className="font-semibold">Soft Challenger (opt-in)</span>
+              <span className="mt-0.5 block text-[11px] text-[var(--muted)]">
+                When on, drafts may use the Insight hook as one soft reframe — never hard take-control.
+              </span>
+            </span>
+          </label>
           <Area
             label="First DM"
             field={docs.playbook.firstDmApproach}
@@ -851,6 +903,75 @@ function FaqList({
         className="inline-flex items-center gap-1 text-xs text-[var(--muted)]"
       >
         <Plus size={12} /> Add FAQ
+      </button>
+    </div>
+  )
+}
+
+const PROOF_STATUSES: ProofClaimStatus[] = ['Verified', 'Inferred', 'Unknown']
+
+function ProofClaimsEditor({
+  claims,
+  onChange,
+}: {
+  claims: ProofClaim[]
+  onChange: (claims: ProofClaim[]) => void
+}) {
+  return (
+    <div className="space-y-2">
+      <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--muted)]">
+        Proof claims (Sales OS)
+      </p>
+      <p className="text-[11px] text-[var(--muted)]">
+        Only Verified claims may be stated as fact in drafts. Inferred/Unknown stay out of outbound copy.
+      </p>
+      {claims.map((row, index) => (
+        <div
+          key={`${row.claim}-${index}`}
+          className="flex flex-wrap items-start gap-2 rounded-xl border border-[var(--border)] p-2.5 dark:border-[#2a2a32]"
+        >
+          <select
+            value={row.status}
+            onChange={(event) => {
+              const status = event.target.value as ProofClaimStatus
+              onChange(claims.map((claim, i) => (i === index ? { ...claim, status } : claim)))
+            }}
+            className="rounded-lg border border-[var(--border)] bg-transparent px-2 py-1 text-[11px] dark:border-[#333]"
+          >
+            {PROOF_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {status}
+              </option>
+            ))}
+          </select>
+          <input
+            value={row.claim}
+            onChange={(event) => {
+              onChange(
+                claims.map((claim, i) =>
+                  i === index ? { ...claim, claim: event.target.value } : claim,
+                ),
+              )
+            }}
+            placeholder="Claim the agent may cite if Verified"
+            className="min-w-[12rem] flex-1 bg-transparent text-xs outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => onChange(claims.filter((_, i) => i !== index))}
+            className="text-[var(--muted)] hover:text-red-600"
+            title="Remove claim"
+          >
+            <Trash2 size={13} />
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={() => onChange([...claims, { claim: '', status: 'Unknown' }])}
+        className="inline-flex items-center gap-1 text-xs text-[var(--muted)]"
+      >
+        <Plus size={12} /> Add proof claim
       </button>
     </div>
   )

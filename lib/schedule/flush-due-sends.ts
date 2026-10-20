@@ -272,7 +272,10 @@ async function startOrphanQuietWorkflows(limit: number): Promise<{
       }
 
       const softAsset = followUpVideoSoftAsset(workspace?.docs)
-      const draft = buildFollowUpDraft(lead, offerLine, softAsset ? { softAsset } : undefined)
+      const draft = buildFollowUpDraft(lead, offerLine, {
+        ...(softAsset ? { softAsset } : {}),
+        docs: workspace?.docs ?? null,
+      })
       const notBefore = nextSendSlot({
         windows: schedule.windows,
         handle: lead.handle,

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { lintOutreachDraft } from '@/lib/agent/safety-lint'
 import { getLead, getListener, listLeads, saveLead } from '@/lib/repos'
 import { listWorkspaceSends } from '@/lib/repos/send-repo'
 import { nowIso } from '@/lib/schemas'
@@ -200,7 +201,7 @@ export function createSetThreadStrategyTool(ctx: AgentToolContext) {
     name: 'setThreadStrategy',
     label: 'Set thread strategy',
     description:
-      'Push durable strategy/context to the inbox agent for a thread (angle, quiet follow-up after days, when to offer booking). Optional draftSuggestion must sound like natural WhatsApp/Telegram — not email. Does not send.',
+      'Push durable strategy/context for inbox reply drafts on a thread (angle, quiet follow-up after days, when to offer booking). Optional draftSuggestion must sound like natural WhatsApp/Telegram — not email. Does not send.',
     inputSchema: z.object({
       leadId: z.string().min(1),
       strategy: z.string().min(8).max(1200),
@@ -220,6 +221,16 @@ export function createSetThreadStrategyTool(ctx: AgentToolContext) {
       const lead = await getLead(leadId)
       if (!lead || lead.listenerId !== ctx.listenerId) {
         return { ok: false, leadId, note: 'Thread not on this listener.' }
+      }
+      if (draftSuggestion?.trim()) {
+        const lint = lintOutreachDraft(draftSuggestion, 'direct', { maxLength: 450 })
+        if (!lint.ok) {
+          return {
+            ok: false,
+            leadId,
+            note: `Draft suggestion blocked: ${lint.flags.map((f) => f.reason).join('; ')}`,
+          }
+        }
       }
       const stamp = nowIso()
       const prior = lead.strategyNotes?.trim()
@@ -259,7 +270,7 @@ export function createSetThreadStrategyTool(ctx: AgentToolContext) {
         leadId,
         note: draftSuggestion
           ? 'Strategy saved; draft suggestion stored for approval — not sent.'
-          : 'Strategy saved for the inbox agent.',
+          : 'Strategy saved for inbox reply drafts.',
       }
     },
   })

@@ -1,5 +1,6 @@
 import { generateText } from 'ai'
 import { hasAnyAiKey, pickConfiguredModelId, resolveLanguageModel } from '@/lib/ai/provider'
+import { buildInboxThreadContext } from '@/lib/agent/inbox-context'
 import {
   composeHeuristicOutreachDraft,
   outreachVoiceInstructions,
@@ -213,14 +214,15 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
     /\b(don'?t understand|do not understand|no longer available|long time ago|wrong (person|chat|number)|what r u up to)\b/i.test(
       recentLeadBlob,
     )
+  const softFocus =
+    targeting?.customerProblem?.trim() ||
+    workspace?.docs.positioning.problem.value?.trim() ||
+    'this'
+  const softAsk = softAsset
+    ? `What are you focused on with ${clampSoftFocus(softFocus)} these days? I can send ${softAsset} if useful — no pressure.`
+    : `What are you focused on with ${clampSoftFocus(softFocus)} these days? Happy to share a short idea if useful — no pressure.`
   let draft = softReply
-    ? [
-        'Sorry about the confusion — thanks for clarifying.',
-        '',
-        softAsset
-          ? `What are you focused on with deliveries these days? I can send ${softAsset} if useful — no pressure.`
-          : 'What are you focused on with deliveries these days? Happy to share a short idea if useful — no pressure.',
-      ].join('\n')
+    ? ['Sorry about the confusion — thanks for clarifying.', '', softAsk].join('\n')
     : composeHeuristicOutreachDraft({
         memberName: lead.name,
         pain,
@@ -241,12 +243,20 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
         workspaceId: lead.workspaceId,
         listenerId: lead.listenerId,
       })
+      const threadContext = buildInboxThreadContext(lead, {
+        docs: workspace.docs,
+        channel,
+        learningsBlock: learnings,
+      })
       const { text } = await generateText({
         model: resolveLanguageModel(modelId),
         instructions: [
-          outreachVoiceInstructions(channel),
+          outreachVoiceInstructions(channel, {
+            docs: workspace.docs,
+            stage: 'reply',
+          }),
           'Return ONLY the message body the operator would send 1:1. No quotes, no markdown fences, no commentary.',
-          'This is a REPLY in an ongoing 1:1. Ground ONLY on their latest messages + the brief.',
+          'This is a REPLY in an ongoing 1:1. Ground ONLY on their latest messages + the thread context + the brief.',
           'Convert interest like an expert peer: acknowledge → give a concrete next step → soft ask. Do not race to book a meeting.',
           'If they are confused, say the advert is gone/old, or push back: acknowledge, clarify briefly, do NOT push a calendar link or keep pitching the stale angle.',
           'If they declined or said wrong number: do not write a sales pitch.',
@@ -259,23 +269,16 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
               ? `Booking link exists but they have NOT clearly asked for a call/meeting yet — do NOT include ${bookingLink} or any calendar URL. Offer the video or one concrete idea instead.`
               : 'Do not invent a calendar/booking link.',
           `Thread labels are a fixed catalog — reuse only: ${fixedThreadLabelCatalog()}. Never invent a new status name.`,
-          `Current thread label: ${lead.threadLabel}. Inbox lane: ${lead.inboxStatus}.`,
           'Honor Operator learnings when they conflict with the brief.',
         ]
           .filter(Boolean)
           .join('\n'),
         prompt: [
-          learnings,
+          threadContext,
           projectBriefCompact(workspace.docs),
           targeting?.customerProblem
             ? `Listener problem focus: ${targeting.customerProblem}`
             : '',
-          lead.outreachDirection ? `Outreach direction: ${lead.outreachDirection}` : '',
-          lead.strategyNotes ? `Strategy: ${lead.strategyNotes}` : '',
-          formatInternalNotesForDraft(lead),
-          `Lead: ${lead.name}`,
-          lead.company ? `Company: ${lead.company}` : '',
-          lead.role ? `Role: ${lead.role}` : '',
           `Their recent replies (newest last):\n${recentLeadBlob}`,
           `Their latest reply: ${lastLeadText}`,
           `Angle / pain: ${pain}`,
@@ -285,7 +288,7 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
           .join('\n'),
       })
       const cleaned = toChatPunctuation(text.trim())
-      if (cleaned.length >= 12 && cleaned.length <= 900) {
+      if (cleaned.length >= 12 && cleaned.length <= 450) {
         draft = cleaned
       }
     } catch {
@@ -305,15 +308,12 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
   return draft
 }
 
-function formatInternalNotesForDraft(lead: Lead): string {
-  const rows = lead.notes
-    .slice(-8)
-    .map((note) => {
-      const text = note.text.replace(/\s+/g, ' ').trim()
-      if (!text) return ''
-      return `- ${note.author}: ${text.slice(0, 280)}`
-    })
-    .filter(Boolean)
-  if (rows.length === 0) return ''
-  return `Internal notes (team-only):\n${rows.join('\n')}`
+/** Soft-reply focus phrase — niche-neutral when brief is thin. */
+function clampSoftFocus(value: string): string {
+  const cleaned = value.replace(/\s+/g, ' ').trim()
+  if (!cleaned || /^this$/i.test(cleaned)) return 'this'
+  if (cleaned.length <= 48) return cleaned
+  const sliced = cleaned.slice(0, 48).trim()
+  const lastSpace = sliced.lastIndexOf(' ')
+  return lastSpace > 20 ? sliced.slice(0, lastSpace).trim() : sliced
 }

@@ -1,3 +1,4 @@
+import { lintOutreachDraft } from '@/lib/agent/safety-lint'
 import { resolveWaSendableHandle } from '@/lib/channels/sendable-handle'
 import { createId } from '@/lib/ids'
 import { getLead, getListener, getMember, saveLead, saveMember } from '@/lib/repos'
@@ -143,6 +144,17 @@ export async function proposeFromMember(
   const draft = input.draft.trim()
   const outreachDirection = input.outreachDirection.trim()
   const reason = input.reason.trim() || 'Operator approved from Mind'
+  const lint = lintOutreachDraft(draft, 'direct', {
+    maxLength: 450,
+    disallowCalendar: true,
+  })
+  if (!lint.ok) {
+    return {
+      ok: false,
+      memberId: input.memberId,
+      note: `Draft blocked: ${lint.flags.map((f) => f.reason).join('; ')}`,
+    }
+  }
   const profile = buildLeadProfile({
     member,
     listener,

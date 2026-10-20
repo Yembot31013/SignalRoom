@@ -60,7 +60,7 @@ export async function refreshInboxFromGroupActivity(
   const stamp = nowIso()
 
   if (decision.action === 'keep') {
-    // Quiet crumb for the inbox agent later — no strategy rewrite, no signal overwrite.
+    // Quiet crumb for inbox reply drafts later — no strategy rewrite, no signal overwrite.
     const next: Lead = {
       ...named,
       notes: [
@@ -105,7 +105,7 @@ export async function refreshInboxFromGroupActivity(
       {
         id: createId('note'),
         author: 'system',
-        text: `Group activity changed the picture: “${quote.slice(0, 180)}”. Inbox agent should factor this into tone/angle — not a 1:1 reply.`,
+        text: `Group activity changed the picture: “${quote.slice(0, 180)}”. Factor this into inbox reply tone/angle — not a 1:1 reply.`,
         time: stamp,
       },
     ].slice(-40),

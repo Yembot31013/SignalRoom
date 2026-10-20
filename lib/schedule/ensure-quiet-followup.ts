@@ -66,7 +66,10 @@ export async function queueQuietFollowUpForLead(leadId: string): Promise<QueueQu
     workspace?.docs.positioning.solution.value?.trim() ||
     undefined
   const softAsset = followUpVideoSoftAsset(workspace?.docs)
-  const draft = buildFollowUpDraft(lead, offerLine, softAsset ? { softAsset } : undefined)
+  const draft = buildFollowUpDraft(lead, offerLine, {
+    ...(softAsset ? { softAsset } : {}),
+    docs: workspace?.docs ?? null,
+  })
   const to = lead.phone.trim() || lead.handle.trim()
   if (!to) return { queued: false, reason: 'no_handle' }
 

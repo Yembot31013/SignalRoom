@@ -483,6 +483,7 @@ Be opinionated for THIS brand. If a booking link exists, teach when to offer it 
         dontSay: mergeListPreferAi(docs.voice.dontSay, output.dontSay),
       },
       playbook: {
+        ...docs.playbook,
         firstDmApproach: preferAiFill(docs.playbook.firstDmApproach, output.firstDmApproach),
         qualifyingQuestions: mergeListPreferAi(
           docs.playbook.qualifyingQuestions,
@@ -491,6 +492,7 @@ Be opinionated for THIS brand. If a booking link exists, teach when to offer it 
         handoffWhen: preferAiFill(docs.playbook.handoffWhen, output.handoffWhen),
         successLooksLike: preferAiFill(docs.playbook.successLooksLike, output.successLooksLike),
         neverDo: mergeListPreferAi(docs.playbook.neverDo, output.neverDo),
+        softChallengerEnabled: docs.playbook.softChallengerEnabled ?? false,
       },
       faq: mergeFaq(docs.faq, output.faq ?? []),
       extractedAt: nowIso(),

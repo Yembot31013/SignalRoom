@@ -2,6 +2,7 @@ import { waSendableHandle } from '@/lib/channels/sendable-handle'
 import { AppError } from '@/lib/errors'
 import { createId } from '@/lib/ids'
 import {
+  diagnoseOutboundMediaFailure,
   draftRequestsMediaDelivery,
   resolveOutboundMediaFromDraft,
 } from '@/lib/inbox/outbound-media'
@@ -51,12 +52,16 @@ export async function scheduleLeadReply(input: {
   const workspace = await getWorkspace(input.workspaceId)
   const media = resolveOutboundMediaFromDraft(rawDraft, workspace?.docs ?? null)
   if (draftRequestsMediaDelivery(rawDraft) && !media) {
-    throw new AppError(
-      'validation',
-      'This draft asks to send a video ([Video]), but no matching outreach video is uploaded in Project docs yet.',
-    )
+    const reason = diagnoseOutboundMediaFailure(rawDraft, workspace?.docs ?? null)
+    const message =
+      reason === 'missing_caption'
+        ? 'This draft uses [Video] but has no caption. Add a short caption after the marker (WhatsApp and inbox must match).'
+        : reason === 'unsupported_kind'
+          ? 'Only [Video] media markers are supported for outreach sends right now.'
+          : 'This draft asks to send a video ([Video]), but no matching outreach video is uploaded in Project docs yet.'
+    throw new AppError('validation', message)
   }
-  // Captionless media: store empty body so inbox matches WhatsApp (video-only bubble).
+  // Media sends store the caption as body so inbox matches WhatsApp.
   const draft = media ? media.caption.trim() : rawDraft
   if (!media && draft.length < 8) {
     throw new AppError('validation', 'Add a reply draft before scheduling or sending.')

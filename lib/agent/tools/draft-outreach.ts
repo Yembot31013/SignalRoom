@@ -9,6 +9,7 @@ import {
 import { lintOutreachDraft } from '@/lib/agent/safety-lint'
 import { toChatPunctuation, usableSignalText } from '@/lib/agent/usable-signal-text'
 import { projectBrief } from '@/lib/docs/brief'
+import { replyWantsBookingLink } from '@/lib/inbox/composer-draft'
 import { getListener, getTargetingScope, getWorkspace } from '@/lib/repos'
 import { defineTool } from './types'
 import type { AgentToolContext } from './context'
@@ -81,6 +82,10 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
       const cleanPain = usableSignalText(pain, 'your note')
       const cleanSignal = signalQuote ? usableSignalText(signalQuote, '') : undefined
       const fleetFirst = (signalRole ?? '').toLowerCase() === 'fleet' && stage === 'first'
+      const replyBlob = [cleanPain, cleanSignal].filter(Boolean).join('\n')
+      const includeBooking = Boolean(
+        stage === 'reply' && bookingLink && replyWantsBookingLink(replyBlob),
+      )
       let draft = composeHeuristicOutreachDraft({
         memberName,
         pain: cleanPain,
@@ -90,8 +95,9 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
         signalRole,
         stage: stage as OutreachStage,
         offerLine,
+        includeBooking,
         ...(softAsset && !fleetFirst ? { softAsset } : {}),
-        ...(stage === 'reply' && bookingLink ? { bookingLink } : {}),
+        ...(includeBooking && bookingLink ? { bookingLink } : {}),
       })
 
       if (hasAnyAiKey() && pickConfiguredModelId() && workspace) {
@@ -100,20 +106,26 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
           const { text } = await generateText({
             model: resolveLanguageModel(modelId),
             instructions: [
-              outreachVoiceInstructions(channel, { signalRole }),
+              outreachVoiceInstructions(channel, {
+                signalRole,
+                docs: workspace.docs,
+                stage: stage as OutreachStage,
+              }),
               'Return ONLY the message body the operator would send 1:1. No quotes, no markdown fences, no commentary.',
               'Ground on the brief. Do not invent customers, prices, or booking URLs.',
               'Quality bar: short, scannable, one varied soft CTA. Never stamp every draft with the same one-pager closer. No email prose.',
-              stage === 'reply' && bookingLink
-                ? `Booking link available (use only because stage=reply): ${bookingLink}`
-                : 'Do not include a calendar/booking link in this draft.',
+              includeBooking
+                ? `They clearly asked for a call/meeting — you MAY include this booking link once: ${bookingLink}`
+                : bookingLink && stage === 'reply'
+                  ? `Booking link exists but they have NOT clearly asked for a call/meeting yet — do NOT include ${bookingLink} or any calendar URL.`
+                  : 'Do not include a calendar/booking link in this draft.',
               fleetFirst
                 ? 'This is a FIRST DM to a fleet lead. Do not quote their group message. Confirm ops, one value line, soft yes/no.'
                 : stage === 'first'
                   ? 'This is a FIRST DM after a real group signal. Hook from role/company/signal, one value line, soft CTA.'
                   : stage === 'followup'
                     ? 'This is a FOLLOW-UP after quiet days with no reply. Re-anchor the pain; invite a yes or a clear no.'
-                    : 'This is a REPLY after the lead showed interest. Share ideas/details first; booking only if natural.',
+                    : 'This is a REPLY after the lead showed interest. Share ideas/details first; booking only if they clearly asked for a call/meeting.',
             ].join('\n'),
             prompt: [
               projectBrief(workspace.docs),
@@ -136,7 +148,7 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
               .join('\n'),
           })
           const cleaned = toChatPunctuation(text.trim())
-          if (cleaned.length >= 12 && cleaned.length <= 900) {
+          if (cleaned.length >= 12 && cleaned.length <= 450) {
             draft = cleaned
           }
         } catch {
@@ -144,7 +156,21 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
         }
       }
 
-      const lint = lintOutreachDraft(draft, 'direct')
+      if (!includeBooking && bookingLink) {
+        draft = draft
+          .split('\n')
+          .filter(
+            (line) =>
+              !line.includes(bookingLink) && !/calendar\.app\.google|calendly\.com|cal\.com/i.test(line),
+          )
+          .join('\n')
+          .trim()
+      }
+
+      const lint = lintOutreachDraft(draft, 'direct', {
+        maxLength: 450,
+        disallowCalendar: !includeBooking,
+      })
       return {
         draft: lint.ok ? draft : '',
         blocked: !lint.ok,

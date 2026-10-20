@@ -13,6 +13,7 @@ import {
   looksLikeGroupStaffContent,
   signalRoleInstructions,
 } from '@/lib/agent/signal-role'
+import { workspaceLooksLogistics } from '@/lib/agent/vertical-addenda'
 import { shouldExcludeChannelRole } from '@/lib/channels/member-roles'
 import {
   hydrateMemberFromArchive,
@@ -21,6 +22,7 @@ import {
 } from '@/lib/channels/hydrate-member-archive'
 import { resolveWaSendableHandle } from '@/lib/channels/sendable-handle'
 import { compactLearningsBlock } from '@/lib/agent/learnings-brief'
+import { lintOutreachDraft } from '@/lib/agent/safety-lint'
 import { projectBriefCompact } from '@/lib/docs/brief'
 import { getListener, getTargetingScope, getWorkspace, saveMember } from '@/lib/repos'
 import { nowIso, type AiMindCategory, type GroupMember, type MemberStatus } from '@/lib/schemas'
@@ -124,7 +126,8 @@ export async function evaluateMemberMind(input: {
       aiMindCategory: 'already-reached',
       status: 'reached-out',
       aiMindThought:
-        member.aiMindThought || 'First DM already sent — inbox agent owns replies.',
+        member.aiMindThought ||
+          'First DM already sent — inbox reply drafts / schedule own the thread.',
       reasoning: member.reasoning || 'Already handed off.',
       intentScore: member.intentScore ?? 0,
       proposedDraft: member.proposedDraft,
@@ -182,10 +185,13 @@ export async function evaluateMemberMind(input: {
     workspace?.docs.positioning.oneLiner.value?.trim() ||
     workspace?.docs.positioning.solution.value?.trim() ||
     undefined
-  const heuristicRole = classifySignalRole(
-    [working.lastSnippet, ...working.messages.map((row) => row.text)],
-    { name: working.name },
-  )
+  const logisticsVertical = workspaceLooksLogistics(workspace?.docs, targeting)
+  const heuristicRole = logisticsVertical
+    ? classifySignalRole(
+        [working.lastSnippet, ...working.messages.map((row) => row.text)],
+        { name: working.name },
+      )
+    : ('unclear' as const)
   const heuristic = heuristicEvaluate(working, offerLine, heuristicRole)
   let judgment = heuristic
 
@@ -202,27 +208,42 @@ export async function evaluateMemberMind(input: {
           'You evaluate one WhatsApp/Telegram group member for SignalRoom outreach.',
           'Never invent quotes. Ground only on their FULL message history below + THIS workspace purpose/brief/learnings.',
           'Judge across multiple posts + their display name — not a single line in isolation.',
-          'A name containing Logistics / Express / Courier / Fleet is usually a capacity operator (fleet), even if they posted a route.',
           'Group Management / Admin / Official — exclude, never draft outreach.',
-          'Room staff welcome/onboarding that names THIS listener/group (Install App, vehicle docs, Message support) — exclude / blacklist.',
+          'Room staff welcome/onboarding that names THIS listener/group — exclude / blacklist.',
           'If history is thin or no pain signal: cant-reach-yet / passive — do not force outreach.',
           'should-reach + high-intent only when a clear fit for THIS workspace ICP appears.',
           'Never invent or guess a phone number. If the handle is not a real WhatsApp number, do not recommend should-reach.',
-          signalRoleInstructions(),
-          'proposedDraft: rewrite the brief offer into a short human chat line (≤~120 chars value line, ≤~450 chars whole DM). Never paste the full one-liner/feature list. Vary the soft CTA per person — never stamp “Reply and I will send a short one-pager. No obligation.” on every card. Never invent “connect you with a courier/rider/fleet” unless that is literally the offer. Never end with “…” from cutting text.',
-          'If role is shipper and the ICP/offer is fleet or ops software: cant-reach-yet, empty proposedDraft, do not push Mind.',
-          'If role is fleet: pitch the brief offer to them.',
+          logisticsVertical
+            ? [
+                'A name containing Logistics / Express / Courier / Fleet is usually a capacity operator (fleet), even if they posted a route.',
+                signalRoleInstructions(),
+                'proposedDraft: rewrite the brief offer into a short human chat line (≤~120 chars value line, ≤~450 chars whole DM). Never paste the full one-liner/feature list. Vary the soft CTA per person. Never invent “connect you with a courier/rider/fleet” unless that is literally the offer. Never end with “…” from cutting text.',
+                'If role is shipper and the ICP/offer is fleet or ops software: cant-reach-yet, empty proposedDraft, do not push Mind.',
+                'If role is fleet: pitch the brief offer to them.',
+                'signalRole: fleet | shipper | unclear (required). unclear = not enough signal — do not invent a role.',
+              ].join('\n')
+            : [
+                'This workspace is NOT a logistics/fleet vertical — do not invent courier/fleet/shipper framing.',
+                'proposedDraft: rewrite the brief offer into a short human chat line (≤~120 chars value line, ≤~450 chars whole DM). Never paste the full one-liner/feature list. Vary the soft CTA per person. Never invent offers, prices, or partners. Never end with “…” from cutting text.',
+                'signalRole: set unclear unless Operator learnings define another role vocabulary for this workspace.',
+              ].join('\n'),
           'outreachDirection: plain words — who they are, why we care, what first DM does.',
           'aiMindThought: 2–4 plain sentences a non-technical operator gets — who, why reach or skip, what we will say.',
           'mindThinking: explain like to a smart teen — (1) what I noticed (2) what that means (3) what I will do. No jargon.',
-          'signalRole: fleet | shipper | unclear (required). unclear = not enough signal — do not invent a role.',
           'evidenceQuote: copy ONE exact line from History that best proves your call (empty if none).',
           'behaviorPattern: optional one short line on how they show up.',
-          outreachVoiceInstructions(listener.channel === 'telegram' ? 'telegram' : 'whatsapp'),
-          'If you set signalRole=fleet, proposedDraft must follow:',
-          outreachRoleVoiceHints('fleet'),
-          'If you set signalRole=shipper, proposedDraft must follow:',
-          outreachRoleVoiceHints('shipper'),
+          outreachVoiceInstructions(listener.channel === 'telegram' ? 'telegram' : 'whatsapp', {
+            docs: workspace?.docs,
+            stage: 'first',
+          }),
+          ...(logisticsVertical
+            ? [
+                'If you set signalRole=fleet, proposedDraft must follow:',
+                outreachRoleVoiceHints('fleet'),
+                'If you set signalRole=shipper, proposedDraft must follow:',
+                outreachRoleVoiceHints('shipper'),
+              ]
+            : []),
         ].join('\n'),
         prompt: [
           `Listener: ${listener.name}`,
@@ -241,7 +262,9 @@ export async function evaluateMemberMind(input: {
               : '',
           `Member display name: ${working.name}`,
           `Handle: ${working.channelUserId}`,
-          `Heuristic signal role (name+history): ${heuristicRole} — ${draftAngleForRole(heuristicRole)}`,
+          logisticsVertical
+            ? `Heuristic signal role (name+history): ${heuristicRole} — ${draftAngleForRole(heuristicRole)}`
+            : 'Vertical: non-logistics — judge only against THIS workspace ICP.',
           `Messages in history block: ${working.messages.length} (roster count ${working.messagesCount})`,
           `Last snippet: ${working.lastSnippet || '(none)'}`,
           'History (oldest → newest):',
@@ -275,16 +298,27 @@ export async function evaluateMemberMind(input: {
     judgment.mindThinking?.trim().slice(0, 500) ||
     buildFriendlyMindThinking(working, signalRole, judgment.reasoning)
 
+  const rawDraft = judgment.proposedDraft?.trim() || ''
+  const draftLint = rawDraft
+    ? lintOutreachDraft(rawDraft, 'direct', { maxLength: 450, disallowCalendar: true })
+    : { ok: true as const, flags: [] as Array<{ reason: string }> }
+  const safeDraft = draftLint.ok ? rawDraft : ''
+  const lintNote =
+    !draftLint.ok && 'flags' in draftLint && draftLint.flags.length > 0
+      ? `Draft blocked by safety lint (${draftLint.flags.map((f) => f.reason).join('; ')}). Rewrite before propose.`
+      : ''
+  const aiMindThought = [judgment.aiMindThought?.trim(), lintNote].filter(Boolean).join(' ')
+
   const next = await saveMember({
     ...working,
     status: judgment.status,
     aiMindCategory: judgment.aiMindCategory,
-    aiMindThought: judgment.aiMindThought,
+    aiMindThought: aiMindThought.slice(0, 600) || judgment.aiMindThought,
     reasoning: judgment.reasoning,
     intentScore: judgment.intentScore,
     signalRole,
     mindThinking,
-    ...(judgment.proposedDraft ? { proposedDraft: judgment.proposedDraft } : {}),
+    ...(safeDraft ? { proposedDraft: safeDraft } : {}),
     ...(judgment.outreachDirection ? { outreachDirection: judgment.outreachDirection } : {}),
     ...(evidenceQuote ? { evidenceQuote } : {}),
     ...(evidenceSnippets.length > 0 ? { evidenceSnippets } : {}),

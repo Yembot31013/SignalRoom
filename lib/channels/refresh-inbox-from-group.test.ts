@@ -89,7 +89,7 @@ describe('refreshInboxFromGroupActivity', () => {
     resetEnvCache()
   })
 
-  it('updates signal + strategy for the inbox agent without adding a fake DM', async () => {
+  it('updates signal + strategy for inbox reply drafts without adding a fake DM', async () => {
     await saveLead(lead())
     await saveMember(member())
 

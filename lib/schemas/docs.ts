@@ -23,6 +23,14 @@ export const faqItemSchema = z.object({
   answer: z.string(),
 })
 
+/** Evidence status for anti-hallucination in Sales OS drafts. */
+export const proofClaimStatusSchema = z.enum(['Verified', 'Inferred', 'Unknown'])
+
+export const proofClaimSchema = z.object({
+  claim: z.string().min(1).max(280),
+  status: proofClaimStatusSchema,
+})
+
 /** Fixed video slots available on every workspace (product-agnostic). */
 export const projectVideoSlotKeySchema = z.enum([
   'pitch',
@@ -128,6 +136,8 @@ export const projectDocsSchema = z.object({
     differentiator: filledFieldSchema,
     limitations: filledFieldSchema,
     security: filledFieldSchema,
+    /** Structured proof claims — only Verified may be stated as fact in drafts. */
+    proofClaims: z.array(proofClaimSchema).default([]),
   }),
   voice: z.object({
     tone: filledFieldSchema,
@@ -137,6 +147,8 @@ export const projectDocsSchema = z.object({
     doSay: z.array(z.string()),
     dontSay: z.array(z.string()),
     inGroupRule: filledFieldSchema,
+    /** Soft-Challenger one-liner when playbook.softChallengerEnabled is on. */
+    insightHook: filledFieldSchema.default({ value: '', source: 'ai' }),
   }),
   playbook: z.object({
     firstDmApproach: filledFieldSchema,
@@ -144,6 +156,8 @@ export const projectDocsSchema = z.object({
     handoffWhen: filledFieldSchema,
     successLooksLike: filledFieldSchema,
     neverDo: z.array(z.string()),
+    /** Opt-in: one soft reframe from voice.insightHook + soft ask (off by default). */
+    softChallengerEnabled: z.boolean().default(false),
   }),
   faq: z.array(faqItemSchema),
   documents: z.array(projectDocumentSchema),
@@ -166,6 +180,8 @@ export type ProjectDocs = z.infer<typeof projectDocsSchema>
 export type ProjectDocument = z.infer<typeof projectDocumentSchema>
 export type FilledField = z.infer<typeof filledFieldSchema>
 export type FaqItem = z.infer<typeof faqItemSchema>
+export type ProofClaim = z.infer<typeof proofClaimSchema>
+export type ProofClaimStatus = z.infer<typeof proofClaimStatusSchema>
 export type ProjectVideoSlotKey = z.infer<typeof projectVideoSlotKeySchema>
 export type ProjectVideoAsset = z.infer<typeof projectVideoAssetSchema>
 export type CustomProjectVideo = z.infer<typeof customProjectVideoSchema>

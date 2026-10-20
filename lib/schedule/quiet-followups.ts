@@ -1,7 +1,7 @@
 import { composeHeuristicOutreachDraft } from '@/lib/agent/outreach-voice'
 import { usableSignalText } from '@/lib/agent/usable-signal-text'
 import { listWorkspaceSends } from '@/lib/repos/send-repo'
-import type { Lead } from '@/lib/schemas'
+import type { Lead, ProjectDocs } from '@/lib/schemas'
 
 /** Real channel outbound only — system badges are not DMs. */
 const OUTBOUND_SENDERS = new Set(['agent', 'me'])
@@ -18,7 +18,7 @@ export function lastOutboundAt(lead: Lead): number | null {
 }
 
 export function leadHasInboundReply(lead: Lead): boolean {
-  return lead.messages.some((row) => row.sender === 'lead')
+  return lead.messages.some((row) => row.sender === 'lead' && !row.deletedAt)
 }
 
 export type QuietFollowUpSkipReason =
@@ -68,13 +68,20 @@ export function isQuietForFollowUp(
 export function buildFollowUpDraft(
   lead: Lead,
   offerLine?: string,
-  options?: { softAsset?: string },
+  options?: { softAsset?: string; docs?: ProjectDocs | null },
 ): string {
+  // Sales OS cadence=quiet — short bump, soft CTA, no calendar (stage=followup).
   const pain = usableSignalText(
     lead.signalQuote || lead.outreachDirection || lead.preview,
     'your note',
   )
   const softAsset = options?.softAsset?.trim()
+  // Prefer a Verified claim snippet as light value when brief offer is thin.
+  const verified =
+    options?.docs?.product?.proofClaims?.find((row) => row.status === 'Verified')?.claim?.trim()
+  const offer =
+    offerLine?.trim() ||
+    (verified ? `teams see results like: ${verified.slice(0, 80)}` : undefined)
   return composeHeuristicOutreachDraft({
     memberName: lead.name,
     pain: pain.slice(0, 90),
@@ -83,7 +90,7 @@ export function buildFollowUpDraft(
     role: lead.role,
     signalRole: lead.reasons.find((row) => /^(fleet|shipper|unclear)$/i.test(row)) || undefined,
     stage: 'followup',
-    offerLine,
+    offerLine: offer,
     ...(softAsset ? { softAsset } : {}),
   })
 }

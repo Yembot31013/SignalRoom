@@ -177,7 +177,7 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
           aiMindThought:
             row.purpose === 'follow-up'
               ? 'Quiet follow-up sent — still waiting on a reply; inbox owns the thread.'
-              : 'First DM sent — inbox agent owns replies for this thread.',
+              : 'First DM sent — inbox reply drafts / schedule own this thread.',
           reasoning:
             row.purpose === 'follow-up'
               ? 'Delivered quiet follow-up from durable outreach workflow.'

@@ -41,4 +41,18 @@ describe('outreach safety lint', () => {
     )
     expect(result.ok).toBe(false)
   })
+
+  it('blocks overlong drafts and bare video markers', () => {
+    expect(lintOutreachDraft('x'.repeat(500), 'direct').ok).toBe(false)
+    expect(lintOutreachDraft('[Video]', 'direct').ok).toBe(false)
+    expect(lintOutreachDraft('[Video] Short caption here.', 'direct').ok).toBe(true)
+  })
+
+  it('blocks calendar URLs when disallowCalendar is set', () => {
+    expect(
+      lintOutreachDraft('Hi Ada, book here https://calendly.com/x', 'direct', {
+        disallowCalendar: true,
+      }).ok,
+    ).toBe(false)
+  })
 })

@@ -20,11 +20,28 @@ describe('learnings-repo', () => {
     resetEnvCache()
   })
 
-  it('seeds a rider-seeker rule when the workspace brain is empty', async () => {
+  it('leaves an empty workspace brain empty (no niche seed)', async () => {
     const rows = await listActiveLearningsForPrompt({ workspaceId: 'ws_1' })
-    expect(rows.length).toBeGreaterThanOrEqual(1)
-    expect(rows[0]?.rule).toMatch(/rider-seekers|route posts/i)
-    expect(await listWorkspaceLearnings('ws_1')).toHaveLength(1)
+    expect(rows).toEqual([])
+    expect(await listWorkspaceLearnings('ws_1')).toEqual([])
+  })
+
+  it('archives legacy logistics auto-seeds on read', async () => {
+    await saveLearning(
+      createLearningInput({
+        workspaceId: 'ws_legacy',
+        scope: 'workspace',
+        kind: 'role',
+        title: 'Shipper vs logistics brand',
+        rule:
+          'Shippers (need-a-rider / bare A→B): skip Mind when ICP is fleet/ops — never invent courier intros.',
+        source: 'agent',
+      }),
+    )
+    const active = await listActiveLearningsForPrompt({ workspaceId: 'ws_legacy' })
+    expect(active).toEqual([])
+    const all = await listWorkspaceLearnings('ws_legacy')
+    expect(all[0]?.status).toBe('archived')
   })
 
   it('puts listener overlays ahead of workspace rules', async () => {

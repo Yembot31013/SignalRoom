@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { emptyProjectDocs } from '@/lib/docs/empty'
 import {
+  diagnoseOutboundMediaFailure,
   resolveOutboundMediaFromDraft,
   stripMediaMarkerPrefix,
 } from '@/lib/inbox/outbound-media'
@@ -26,15 +27,15 @@ function docsWithPitch() {
 }
 
 describe('resolveOutboundMediaFromDraft', () => {
-  it('attaches pitch video with empty caption for bare [Video]', () => {
+  it('rejects bare [Video] without a caption', () => {
     const docs = docsWithPitch()
-    const resolved = resolveOutboundMediaFromDraft('[Video]', docs)
-    expect(resolved).toMatchObject({
-      mediaKind: 'video',
-      mediaUrl: 'https://blob.example/pitch.mp4',
-      mediaFileName: 'kilo-goosebumps.mp4',
-      caption: '',
-    })
+    expect(resolveOutboundMediaFromDraft('[Video]', docs)).toBeNull()
+    expect(diagnoseOutboundMediaFailure('[Video]', docs)).toBe('missing_caption')
+  })
+
+  it('diagnoses missing asset when caption is present but no video uploaded', () => {
+    const docs = emptyProjectDocs('https://example.com')
+    expect(diagnoseOutboundMediaFailure('[Video] Short look.', docs)).toBe('missing_asset')
   })
 
   it('attaches pitch video for [Video] marker and keeps an explicit caption', () => {
