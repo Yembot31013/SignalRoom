@@ -65,6 +65,7 @@ export function buildInboxThreadContext(
     'Cadence for this thread:',
     '- First DM is approved → durable Vercel Workflow sleeps until the local send window → delivers.',
     '- Same workflow then waits quietFollowUpDays (default 5) and sends up to maxFollowUps (default 2). Cancelled automatically if they reply first.',
+    '- After they have replied, cold follow-ups stop. If our last real message then sits read for engagedNudgeDaysAfterRead (default 1 day), or unread for engagedNudgeDaysIfUnread (default 3), queue one short check-in (purpose nudge), up to maxEngagedNudges (default 2). Skip Not interested, Wrong number, Out of office, and Demo Booked. An operator internal note on that quiet thread is a signal to queue the nudge inside the next window.',
     '- If they engage: answer helpfully. Prefer an outreach video (when ready) before any calendar link — do not assume they want a meeting.',
     booking
       ? `- Booking link (ONLY after a clear call/demo/meeting ask — not after soft clarifications like “we also handle deliveries”): ${booking}`

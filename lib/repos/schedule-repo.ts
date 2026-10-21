@@ -2,6 +2,9 @@ import { getKv } from '@/lib/kv'
 import { keys } from '@/lib/repos/keys'
 import { nowIso, type WorkspaceSchedule } from '@/lib/schemas'
 import { workspaceScheduleSchema } from '@/lib/schemas/schedule'
+import type { z } from 'zod'
+
+type WorkspaceScheduleInput = z.input<typeof workspaceScheduleSchema>
 
 export async function getWorkspaceSchedule(
   workspaceId: string,
@@ -13,7 +16,7 @@ export async function getWorkspaceSchedule(
 }
 
 export async function saveWorkspaceSchedule(
-  schedule: WorkspaceSchedule,
+  schedule: WorkspaceScheduleInput,
 ): Promise<WorkspaceSchedule> {
   const next = workspaceScheduleSchema.parse({
     ...schedule,
@@ -42,6 +45,9 @@ export async function requireWorkspaceSchedule(
     staggerMinutes: 8,
     quietFollowUpDays: 5,
     maxFollowUps: 2,
+    engagedNudgeDaysAfterRead: 1,
+    engagedNudgeDaysIfUnread: 3,
+    maxEngagedNudges: 2,
     updatedAt: nowIso(),
   })
   return created

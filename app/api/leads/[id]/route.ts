@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { requireUserId } from '@/lib/auth/session'
 import { AppError, errorResponse, ok } from '@/lib/errors'
 import { getLead, saveLead } from '@/lib/repos'
+import { queueEngagedNudge } from '@/lib/schedule/engaged-nudge'
 import { threadLabelSchema } from '@/lib/schemas'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
 
@@ -56,6 +57,19 @@ export async function PATCH(request: Request, { params }: Params): Promise<Respo
         : {}),
       ...(note ? { notes: [...lead.notes, note].slice(-40) } : {}),
     })
+
+    if (note) {
+      try {
+        const nudged = await queueEngagedNudge(next, {
+          ignoreWindow: true,
+          reason: 'Operator note on a quiet thread',
+        })
+        return ok({ lead: nudged.lead ?? next, nudgeQueued: nudged.queued })
+      } catch (error) {
+        console.error('Failed to queue engaged nudge after operator note', error)
+        return ok({ lead: next, nudgeQueued: false })
+      }
+    }
 
     return ok({ lead: next })
   } catch (error) {

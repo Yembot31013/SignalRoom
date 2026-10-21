@@ -106,6 +106,8 @@ export const leadSchema = z.object({
     .optional(),
   /** How many quiet follow-ups have already been delivered (not counting first DM). */
   followUpCount: z.number().int().min(0).max(10).optional(),
+  /** Post-reply nudges already delivered after they went quiet on our last message. */
+  engagedNudgeCount: z.number().int().min(0).max(10).optional(),
 })
 
 export type Lead = z.infer<typeof leadSchema>

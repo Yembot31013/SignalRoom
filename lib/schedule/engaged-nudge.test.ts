@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest'
+import {
+  buildEngagedNudgeDraft,
+  diagnoseEngagedStall,
+  lastRealMessage,
+} from '@/lib/schedule/engaged-nudge'
+import type { Lead } from '@/lib/schemas'
+
+function lead(partial: Partial<Lead> = {}): Lead {
+  return {
+    id: 'lead_1',
+    workspaceId: 'ws',
+    listenerId: 'lsn',
+    name: 'Mrs O',
+    role: '',
+    company: 'ADL Express',
+    bio: '',
+    source: 'group',
+    listenerName: 'Jobs',
+    channel: 'whatsapp',
+    phone: '2349097679797',
+    handle: '2349097679797',
+    inboxStatus: 'got-reply',
+    threadLabel: 'Got reply',
+    flaggedAsHot: false,
+    preview: 'thanks',
+    timestamp: '2026-10-21T12:56:00.000Z',
+    unread: false,
+    starred: false,
+    intentScore: 40,
+    dealEstimate: '',
+    signalQuote: '',
+    signalContext: '',
+    reasons: [],
+    currentDraft: '',
+    leadApproval: 'approved',
+    messages: [
+      {
+        id: 'in',
+        sender: 'lead',
+        text: 'I have connected you with our team.',
+        time: '2026-10-20T12:10:00.000Z',
+      },
+      {
+        id: 'out',
+        sender: 'agent',
+        text: 'Would your team be open to a quick chat?',
+        time: '2026-10-21T12:56:00.000Z',
+        status: 'read',
+      },
+    ],
+    notes: [],
+    engagedNudgeCount: 0,
+    ...partial,
+  }
+}
+
+const opts = {
+  daysAfterRead: 1,
+  daysIfUnread: 3,
+  maxNudges: 2,
+  now: new Date('2026-10-23T12:56:00.000Z'),
+}
+
+describe('engaged stall nudge', () => {
+  it('nudges when they replied, our last message is read, and the wait has passed', () => {
+    const row = lead()
+    expect(lastRealMessage(row)?.id).toBe('out')
+    expect(diagnoseEngagedStall(row, opts)).toMatchObject({ ok: true })
+  })
+
+  it('waits a day after a read receipt', () => {
+    expect(
+      diagnoseEngagedStall(lead(), {
+        ...opts,
+        now: new Date('2026-10-21T18:00:00.000Z'),
+      }),
+    ).toMatchObject({ ok: false, reason: 'still_waiting' })
+  })
+
+  it('waits longer when there is no read receipt', () => {
+    const row = lead({
+      messages: [
+        lead().messages[0]!,
+        { ...lead().messages[1]!, status: 'delivered' },
+      ],
+    })
+    expect(
+      diagnoseEngagedStall(row, {
+        ...opts,
+        now: new Date('2026-10-23T12:56:00.000Z'),
+      }),
+    ).toMatchObject({ ok: false, reason: 'still_waiting' })
+    expect(
+      diagnoseEngagedStall(row, {
+        ...opts,
+        now: new Date('2026-10-25T12:56:00.000Z'),
+      }),
+    ).toMatchObject({ ok: true })
+  })
+
+  it('skips cold threads, closed labels, and exhausted nudge budget', () => {
+    expect(
+      diagnoseEngagedStall(
+        lead({ messages: [lead().messages[1]!] }),
+        opts,
+      ),
+    ).toMatchObject({ ok: false, reason: 'not_engaged' })
+    expect(
+      diagnoseEngagedStall(lead({ threadLabel: 'Not interested' }), opts),
+    ).toMatchObject({ ok: false, reason: 'closed_label' })
+    expect(
+      diagnoseEngagedStall(lead({ engagedNudgeCount: 2 }), opts),
+    ).toMatchObject({ ok: false, reason: 'max_nudges' })
+  })
+
+  it('lets an operator note skip the wait but not a live inbound', () => {
+    const waiting = lead()
+    expect(
+      diagnoseEngagedStall(waiting, {
+        ...opts,
+        now: new Date('2026-10-21T13:30:00.000Z'),
+        ignoreWindow: true,
+      }),
+    ).toMatchObject({ ok: true })
+    const theirsLast = lead({
+      messages: [
+        ...lead().messages,
+        {
+          id: 'in2',
+          sender: 'lead',
+          text: 'Send the details',
+          time: '2026-10-21T13:00:00.000Z',
+        },
+      ],
+    })
+    expect(
+      diagnoseEngagedStall(theirsLast, { ...opts, ignoreWindow: true }),
+    ).toMatchObject({ ok: false, reason: 'last_not_ours' })
+  })
+
+  it('builds a short check-in and keeps operator notes off the outbound text', () => {
+    const plain = buildEngagedNudgeDraft(lead())
+    expect(plain.toLowerCase()).toMatch(/circling back/)
+    expect(plain.toLowerCase()).toMatch(/close this out/)
+    expect(plain).not.toMatch(/https?:\/\//)
+
+    const withNote = buildEngagedNudgeDraft(
+      lead({
+        notes: [
+          {
+            id: 'n1',
+            author: 'You',
+            text: 'Ask if the ops lead is the right person, do not pitch again.',
+            time: '2026-10-21T13:00:00.000Z',
+          },
+        ],
+      }),
+    )
+    expect(withNote).toBe(plain)
+    expect(withNote).not.toMatch(/ops lead/)
+  })
+})

@@ -20,6 +20,7 @@ import { isCronDeliverable } from '@/lib/schedule/due-send-policy'
 import { nextSendSlot } from '@/lib/schedule/next-slot'
 import { urgencyForPurpose } from '@/lib/schedule/send-urgency'
 import { ensureMissingFollowUpsForWorkspace } from '@/lib/schedule/ensure-quiet-followup'
+import { queueEngagedNudgesForWorkspace } from '@/lib/schedule/engaged-nudge'
 import {
   buildFollowUpDraft,
   diagnoseQuietForFollowUp,
@@ -49,7 +50,7 @@ export async function flushDueSends(limit = 40): Promise<{
   const startedAt = Date.now()
   logger.info(
     SCOPE,
-    `Flush STARTED — safety-net tick (limit=${limit}). Will deliver orphan queued sends, skip workflow-owned ones, then scan for orphan quiet follow-ups.`,
+    `Flush STARTED — safety-net tick (limit=${limit}). Will deliver orphan queued sends, skip workflow-owned ones, then scan for quiet follow-ups and engaged-stall nudges.`,
     { limit },
   )
 
@@ -153,6 +154,7 @@ export async function flushDueSends(limit = 40): Promise<{
   // Legacy: first DMs that landed without a follow-up (Send now / failed workflow).
   const healed = await healMissingFollowUps(Math.max(5, Math.floor(limit / 2)))
   const quiet = await startOrphanQuietWorkflows(Math.max(5, Math.floor(limit / 2)))
+  const nudged = await healEngagedStalls(Math.max(5, Math.floor(limit / 2)))
   const durationMs = Date.now() - startedAt
 
   const summary = {
@@ -163,7 +165,7 @@ export async function flushDueSends(limit = 40): Promise<{
     missing,
     skippedWithWorkflow: skippedWithWorkflow.length,
     dueTotal: due.length,
-    workflowsStarted: quiet.started + healed.queued,
+    workflowsStarted: quiet.started + healed.queued + nudged.queued,
     workflowStartFailures: quiet.failures,
     workspacesScanned: quiet.workspacesScanned,
     quietLeadsConsidered: quiet.leadsConsidered,
@@ -201,6 +203,25 @@ async function healMissingFollowUps(limit: number): Promise<{ queued: number }> 
     logger.info(
       SCOPE,
       `Follow-up heal — queued ${queued} missing quiet follow-up(s) for sent threads (TG + WA).`,
+      { queued },
+    )
+  }
+  return { queued }
+}
+
+async function healEngagedStalls(limit: number): Promise<{ queued: number }> {
+  const kv = getKv()
+  const workspaceIds = await kv.smembers(keys.allWorkspaces())
+  let queued = 0
+  for (const workspaceId of workspaceIds) {
+    if (queued >= limit) break
+    const result = await queueEngagedNudgesForWorkspace(workspaceId, Math.max(1, limit - queued))
+    queued += result.queued
+  }
+  if (queued > 0) {
+    logger.info(
+      SCOPE,
+      `Engaged stall — queued ${queued} nudge(s) for threads that replied, then went quiet on our last message.`,
       { queued },
     )
   }

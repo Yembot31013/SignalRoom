@@ -15,7 +15,9 @@ export async function cancelPendingQuietFollowUpsForLead(
   const sends = await listWorkspaceSends(lead.workspaceId)
   const pending = sends.filter(
     (row) =>
-      row.leadId === lead.id && row.purpose === 'follow-up' && PENDING.has(row.status),
+      row.leadId === lead.id &&
+      (row.purpose === 'follow-up' || row.purpose === 'nudge') &&
+      PENDING.has(row.status),
   )
   const sendIds: string[] = []
   for (const row of pending) {

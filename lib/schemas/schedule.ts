@@ -20,6 +20,12 @@ export const workspaceScheduleSchema = z.object({
   quietFollowUpDays: z.number().int().min(1).max(21).default(5),
   /** Cap on automatic quiet follow-ups per lead (after the first DM). */
   maxFollowUps: z.number().int().min(0).max(5).default(2),
+  /** Days after a read receipt before an engaged-stall nudge. */
+  engagedNudgeDaysAfterRead: z.number().int().min(1).max(14).default(1),
+  /** Days after our last message with no read receipt before the same nudge. */
+  engagedNudgeDaysIfUnread: z.number().int().min(1).max(21).default(3),
+  /** Cap on post-reply nudges once they have already replied and then gone quiet. */
+  maxEngagedNudges: z.number().int().min(0).max(4).default(2),
   updatedAt: isoDateSchema,
 })
 

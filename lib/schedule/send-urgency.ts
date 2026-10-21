@@ -50,9 +50,9 @@ export function classifyReplyUrgency(
 
 /** Purpose-based default when no thread context (first DM / quiet follow-up). */
 export function urgencyForPurpose(
-  purpose: 'first-dm' | 'follow-up' | 'manual',
+  purpose: 'first-dm' | 'follow-up' | 'manual' | 'nudge',
 ): SendUrgency {
-  if (purpose === 'follow-up') return 'low'
+  if (purpose === 'follow-up' || purpose === 'nudge') return 'low'
   if (purpose === 'first-dm') return 'normal'
   return 'high'
 }

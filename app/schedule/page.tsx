@@ -214,7 +214,20 @@ export default function SchedulePage() {
                   <span className="font-bold text-[var(--ink)] dark:text-white">
                     {data.schedule.maxFollowUps ?? 2}
                   </span>{' '}
-                  auto bumps if no reply.
+                  auto bumps if no reply. After they reply and then go quiet on our last message,
+                  a short nudge waits{' '}
+                  <span className="font-bold text-[var(--ink)] dark:text-white">
+                    {data.schedule.engagedNudgeDaysAfterRead ?? 1} day
+                  </span>{' '}
+                  once read (or{' '}
+                  <span className="font-bold text-[var(--ink)] dark:text-white">
+                    {data.schedule.engagedNudgeDaysIfUnread ?? 3} days
+                  </span>{' '}
+                  if unread), up to{' '}
+                  <span className="font-bold text-[var(--ink)] dark:text-white">
+                    {data.schedule.maxEngagedNudges ?? 2}
+                  </span>
+                  . An internal note on that thread queues the nudge inside the next send window.
                 </p>
                 <ul className="space-y-3">
                   {windows.map((window) => (
@@ -332,7 +345,13 @@ export default function SchedulePage() {
                           <div className="flex min-w-0 flex-wrap items-center gap-2">
                             <p className="font-mono text-[11px] font-bold">{send.to}</p>
                             <span className="rounded-full bg-[#ece5d8] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-[var(--muted)] dark:bg-[#25252d]">
-                              {send.purpose === 'follow-up' ? 'Follow-up' : 'First DM'}
+                              {send.purpose === 'follow-up'
+                                ? 'Follow-up'
+                                : send.purpose === 'nudge'
+                                  ? 'Nudge'
+                                  : send.purpose === 'manual'
+                                    ? 'Reply'
+                                    : 'First DM'}
                             </span>
                             <span className="rounded-full bg-[#ece5d8] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-[var(--muted)] dark:bg-[#25252d]">
                               {send.status}

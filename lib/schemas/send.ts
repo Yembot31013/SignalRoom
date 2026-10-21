@@ -4,7 +4,7 @@ import { isoDateSchema } from './common'
 export const sendKindSchema = z.enum(['direct', 'group'])
 export const sendStatusSchema = z.enum(['queued', 'sending', 'sent', 'deferred', 'blocked', 'failed'])
 
-export const sendPurposeSchema = z.enum(['first-dm', 'follow-up', 'manual'])
+export const sendPurposeSchema = z.enum(['first-dm', 'follow-up', 'manual', 'nudge'])
 
 export const scheduledSendSchema = z.object({
   id: z.string().min(1),

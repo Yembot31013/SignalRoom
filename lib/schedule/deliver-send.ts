@@ -139,11 +139,14 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
       if (lead) {
         const followUpCount =
           (lead.followUpCount ?? 0) + (row.purpose === 'follow-up' ? 1 : 0)
+        const engagedNudgeCount =
+          (lead.engagedNudgeCount ?? 0) + (row.purpose === 'nudge' ? 1 : 0)
         freshLead = await saveLead({
           ...lead,
           leadApproval: 'approved',
           autoReply: undefined,
           followUpCount,
+          engagedNudgeCount,
         })
         // First outbound (approve / Send now / cron) — queue quiet follow-up for TG + WA.
         const agentOutbound = (freshLead.messages ?? []).filter(
@@ -177,7 +180,9 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
           aiMindThought:
             row.purpose === 'follow-up'
               ? 'Quiet follow-up sent — still waiting on a reply; inbox owns the thread.'
-              : 'First DM sent — inbox reply drafts / schedule own this thread.',
+              : row.purpose === 'nudge'
+                ? 'Engaged nudge sent — they had replied, then went quiet on our last message.'
+                : 'First DM sent — inbox reply drafts / schedule own this thread.',
           reasoning:
             row.purpose === 'follow-up'
               ? 'Delivered quiet follow-up from durable outreach workflow.'
@@ -216,7 +221,13 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
       const lead = await getLead(row.leadId)
       if (lead) {
         const purposeLabel =
-          row.purpose === 'follow-up' ? 'Follow-up' : row.purpose === 'manual' ? 'DM' : 'First DM'
+          row.purpose === 'follow-up'
+            ? 'Follow-up'
+            : row.purpose === 'nudge'
+              ? 'Nudge'
+              : row.purpose === 'manual'
+                ? 'DM'
+                : 'First DM'
         await saveLead({
           ...lead,
           autoReply: undefined,

@@ -70,7 +70,7 @@ function cadenceLine(stage: SalesOsStage): string {
     case 'quiet':
       return '- Cadence=quiet: shorter bump; yes or clear no; still no calendar. Offer a short clip if ready.'
     case 'engaged':
-      return '- Cadence=engaged: answer briefly; prefer video / one concrete idea before any booking link.'
+      return '- Cadence=engaged: answer briefly; prefer video / one concrete idea before any booking link. If they go quiet on our last message, one short check-in then stop — do not re-pitch.'
     case 'hot':
       return '- Cadence=hot: concrete detail; booking only if they ask for a call/meeting.'
     case 'booking':
