@@ -1,5 +1,6 @@
 import { waSendableHandle } from '@/lib/channels/sendable-handle'
 import { AppError } from '@/lib/errors'
+import { leadOwnsThread } from '@/lib/leads/thread-posture'
 import { createId } from '@/lib/ids'
 import { syncLeadContactFromMember } from '@/lib/leads/sync-lead-contact'
 import { warmTelegramDmPeer } from '@/lib/leads/warm-telegram-dm'
@@ -62,6 +63,12 @@ export async function applyLeadApproval(input: {
   }
   if (draft.length < 8) {
     throw new AppError('validation', 'Add the first DM draft before approving.')
+  }
+  if (leadOwnsThread(input.lead)) {
+    throw new AppError(
+      'validation',
+      'This person is already in an inbox thread. Open that thread instead of sending another first DM.',
+    )
   }
 
   const schedule = await requireWorkspaceSchedule(input.workspaceId)

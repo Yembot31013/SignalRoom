@@ -1,6 +1,8 @@
 import { lintOutreachDraft } from '@/lib/agent/safety-lint'
+import { refreshInboxFromGroupActivity } from '@/lib/channels/refresh-inbox-from-group'
 import { resolveWaSendableHandle } from '@/lib/channels/sendable-handle'
 import { createId } from '@/lib/ids'
+import { leadOwnsThread } from '@/lib/leads/thread-posture'
 import { getLead, getListener, getMember, saveLead, saveMember } from '@/lib/repos'
 import { nowIso } from '@/lib/schemas'
 
@@ -165,6 +167,25 @@ export async function proposeFromMember(
 
   if (member.inboxLeadId) {
     const existingLead = await getLead(member.inboxLeadId)
+    if (existingLead && existingLead.workspaceId === input.workspaceId && leadOwnsThread(existingLead)) {
+      await refreshInboxFromGroupActivity(member)
+      await saveMember({
+        ...member,
+        status: 'reached-out',
+        aiMindCategory: 'already-reached',
+        proposedDraft: undefined,
+        needsMindReview: false,
+        aiMindThought:
+          'Already in inbox. New group lines stay on that thread — not another first DM.',
+        aiMindUpdatedAt: nowIso(),
+      })
+      return {
+        ok: false,
+        leadId: member.inboxLeadId,
+        memberId: input.memberId,
+        note: 'Already in an inbox thread. Did not queue another first DM. The new group line is on that lead.',
+      }
+    }
     if (existingLead && existingLead.workspaceId === input.workspaceId) {
       await saveLead({
         ...existingLead,

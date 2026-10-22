@@ -146,6 +146,7 @@ function InboxContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const tabParam = searchParams.get('tab')
+  const focusLeadId = searchParams.get('lead')
   const activeTab: InboxFilterTab =
     tabParam === 'sent' ? 'sent' : tabParam === 'got-reply' ? 'got-reply' : 'needs-reply'
 
@@ -183,6 +184,19 @@ function InboxContent() {
   const now = useNowTick()
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  useEffect(() => {
+    if (!focusLeadId || leadsList.length === 0) return
+    const lead = leadsList.find((row) => row.id === focusLeadId)
+    if (!lead) return
+    const tab = (lead.inboxStatus ?? 'needs-reply') as InboxFilterTab
+    if (tab !== activeTab) {
+      const next =
+        tab === 'needs-reply' ? `/inbox?lead=${lead.id}` : `/inbox?tab=${tab}&lead=${lead.id}`
+      router.replace(next)
+      return
+    }
+    setSelectedId(lead.id)
+  }, [focusLeadId, leadsList, activeTab, router])
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | ThreadLabel>('all')
   const [sourceFilter, setSourceFilter] = useState('all')

@@ -20,11 +20,13 @@ import {
   pickEvidenceQuote,
   pickEvidenceSnippets,
 } from '@/lib/channels/hydrate-member-archive'
+import { refreshInboxFromGroupActivity } from '@/lib/channels/refresh-inbox-from-group'
 import { resolveWaSendableHandle } from '@/lib/channels/sendable-handle'
+import { leadOwnsThread } from '@/lib/leads/thread-posture'
 import { compactLearningsBlock } from '@/lib/agent/learnings-brief'
 import { lintOutreachDraft } from '@/lib/agent/safety-lint'
 import { projectBriefCompact } from '@/lib/docs/brief'
-import { getListener, getTargetingScope, getWorkspace, saveMember } from '@/lib/repos'
+import { getLead, getListener, getTargetingScope, getWorkspace, saveMember } from '@/lib/repos'
 import { nowIso, type AiMindCategory, type GroupMember, type MemberStatus } from '@/lib/schemas'
 import { expandQueryVariants, textMatchesQuery } from '@/lib/search/query-match'
 
@@ -134,6 +136,34 @@ export async function evaluateMemberMind(input: {
       outreachDirection: member.outreachDirection,
       skipped: true,
       skipReason: 'already_reached',
+    }
+  }
+
+  if (!input.force && member.inboxLeadId) {
+    const linked = await getLead(member.inboxLeadId)
+    if (linked && linked.workspaceId === member.workspaceId && leadOwnsThread(linked)) {
+      await refreshInboxFromGroupActivity(member)
+      const next = await saveMember({
+        ...member,
+        status: 'reached-out',
+        aiMindCategory: 'already-reached',
+        proposedDraft: undefined,
+        needsMindReview: false,
+        aiMindThought:
+          'Already in inbox. New group lines stay on that thread — not another first DM.',
+        reasoning: 'Linked lead is already in a conversation.',
+        aiMindUpdatedAt: nowIso(),
+      })
+      return {
+        memberId: next.id,
+        aiMindCategory: 'already-reached',
+        status: 'reached-out',
+        aiMindThought: next.aiMindThought,
+        reasoning: next.reasoning,
+        intentScore: next.intentScore ?? 0,
+        skipped: true,
+        skipReason: 'already_in_inbox',
+      }
     }
   }
 

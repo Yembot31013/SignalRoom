@@ -24,7 +24,12 @@ describe('waSendableHandle', () => {
     expect(waSendableHandle('19383003619447')).toBeNull()
     expect(waSendableHandle('84212128432185')).toBeNull()
     expect(waSendableHandle('84212128432185@lid')).toBeNull()
+    expect(waSendableHandle('124210756243605')).toBeNull()
     expect(isWaSendableHandle('19383003619447')).toBe(false)
+  })
+
+  it('still accepts a real NANP territory number', () => {
+    expect(waSendableHandle('12425551234')).toBe('12425551234')
   })
 })
 

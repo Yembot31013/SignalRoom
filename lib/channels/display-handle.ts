@@ -39,3 +39,19 @@ export function preferHumanDisplayName(
   if (looksLikePhoneLabel(next) && !looksLikePhoneLabel(cur)) return cur
   return next.length >= cur.length ? next : cur
 }
+
+/**
+ * Mind/roster title. A human or business name wins.
+ * A raw WhatsApp LID is not a phone and must not be the headline.
+ */
+export function contactCardTitle(input: {
+  name: string
+  channelUserId: string
+  company?: string
+}): string {
+  const label = memberDisplayName(input.name, input.channelUserId)
+  if (!looksLikePhoneLabel(label)) return label
+  const company = input.company?.trim() ?? ''
+  if (company && !looksLikePhoneLabel(company)) return company
+  return 'WhatsApp contact'
+}

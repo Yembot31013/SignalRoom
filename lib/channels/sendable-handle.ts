@@ -66,8 +66,9 @@ function hasPlausibleE164Shape(digits: string): boolean {
 /** Conservative national lengths — prefer missing a lead over inventing a DM target. */
 function isPlausibleNational(dial: string, national: string): boolean {
   if (!national || !/^\d+$/.test(national)) return false
-  // NANP (US/CA and shared +1): exactly 10.
-  if (dial === '1') return national.length === 10
+  // NANP, including territories stored as 1242 / 1268: the full number is always 11 digits.
+  // A 15-digit string that merely starts with 1242 is a WhatsApp LID, not a Bahamas mobile.
+  if (dial.startsWith('1')) return national.length === 11 - dial.length
   // Nigeria mobiles: 10 national digits after 234.
   if (dial === '234') return national.length === 10
   // Most other mobiles land in 8–11; 12+ is usually LID / opaque WA id noise.

@@ -20,7 +20,7 @@ export async function healWhatsAppMindMember(member: GroupMember): Promise<Group
     })
   }
 
-  if (!resolved && member.inMind === true) {
+  if (!resolved && member.inMind === true && !member.inboxLeadId) {
     return saveMember({
       ...member,
       inMind: false,

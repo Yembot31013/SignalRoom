@@ -54,6 +54,7 @@ type RadarMemberRow = {
   evidenceMessageCount?: number
   behaviorPattern?: string
   inboxLeadId?: string
+  inboxThreadLive?: boolean
   outboundScheduledAt?: string
 }
 

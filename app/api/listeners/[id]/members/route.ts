@@ -19,7 +19,8 @@ import {
   enqueueWhatsAppMindPipeline,
   maybeAutoStartWhatsAppHunt,
 } from '@/lib/listeners/whatsapp-mind-pipeline'
-import { listMembers, requireListener } from '@/lib/repos'
+import { listLeads, listMembers, requireListener } from '@/lib/repos'
+import { leadOwnsThread } from '@/lib/leads/thread-posture'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
 
 type Params = { params: Promise<{ id: string }> }
@@ -113,10 +114,17 @@ export async function GET(_request: Request, { params }: Params): Promise<Respon
     }
 
     // Slim list payload — full message arrays blow the response at 1k+ speakers.
-    const leanMembers = members.map((member) => ({
-      ...member,
-      messages: [] as typeof member.messages,
-    }))
+    const leads = await listLeads(workspace.id)
+    const leadById = new Map(leads.map((row) => [row.id, row]))
+    const leanMembers = members.map((member) => {
+      const linked = member.inboxLeadId ? leadById.get(member.inboxLeadId) : undefined
+      const inboxThreadLive = Boolean(linked && leadOwnsThread(linked))
+      return {
+        ...member,
+        messages: [] as typeof member.messages,
+        ...(inboxThreadLive ? { inboxThreadLive: true as const } : {}),
+      }
+    })
 
     const needsMindReviewCount = members.filter((row) => row.needsMindReview === true).length
     const huntStatus = await getBackgroundHuntStatus(listener.id)

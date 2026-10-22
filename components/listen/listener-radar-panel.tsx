@@ -25,7 +25,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { ProfileAvatar } from '@/components/ui/profile-avatar'
 import { SendEtaChip, SendEtaLine } from '@/components/schedule/send-eta-chip'
 import { PROFILE_PAGE_SIZE, needsProfileRefresh } from '@/lib/channels/profile-freshness'
-import { displayHandle, memberDisplayName } from '@/lib/channels/display-handle'
+import { displayHandle, contactCardTitle, memberDisplayName } from '@/lib/channels/display-handle'
 import { isWaSendableHandle, waSendableHandle } from '@/lib/channels/sendable-handle'
 import { formatSignalRoleLabel } from '@/lib/agent/signal-role'
 import { huntActivityLine, mindTimestampLine, timeAgo } from '@/lib/inbox/display'
@@ -63,6 +63,8 @@ export type RadarMember = {
   /** Operator-facing thinking flow from the last Mind judgment. */
   mindThinking?: string
   inboxLeadId?: string
+  /** Linked lead is already a live thread — not a pending first DM. */
+  inboxThreadLive?: boolean
   outboundScheduledAt?: string
 }
 
@@ -959,10 +961,20 @@ function RosterTable({
                           ) : (
                             <TelegramIcon className="size-3 shrink-0 text-[#229ED9]" />
                           )}
-                          <span className="font-mono text-xs font-black">{phone}</span>
+                          <span className="truncate text-xs font-black">
+                            {channel === 'whatsapp'
+                              ? contactCardTitle({
+                                  name: member.name,
+                                  channelUserId: member.channelUserId || member.name,
+                                  company: member.company,
+                                })
+                              : label}
+                          </span>
                         </div>
                         <p className="text-[11px] font-bold text-[var(--muted)]">
-                          {label === phone ? 'Member' : label}
+                          {channel === 'whatsapp' && !isWaSendableHandle(member.channelUserId || '')
+                            ? 'No WhatsApp number'
+                            : phone}
                           {member.isAdmin ? ' · Admin' : ''}
                         </p>
                       </div>
@@ -994,6 +1006,7 @@ function RosterTable({
 }
 
 function isReadyToApprove(member: RadarMember): boolean {
+  if (member.inboxThreadLive) return false
   if (member.status === 'reached-out' || member.aiMindCategory === 'already-reached') {
     return false
   }
@@ -1119,14 +1132,22 @@ function MindFeed({
           const rawHandle = member.channelUserId || member.name
           const sendable =
             channel === 'whatsapp' ? waSendableHandle(rawHandle) : displayHandle(rawHandle)
-          const phone = sendable || displayHandle(rawHandle)
-          const label = memberDisplayName(member.name, rawHandle)
+          const title =
+            channel === 'whatsapp'
+              ? contactCardTitle({
+                  name: member.name,
+                  channelUserId: rawHandle,
+                  company: member.company,
+                })
+              : memberDisplayName(member.name, rawHandle)
           const canDm =
-            channel !== 'whatsapp' || isWaSendableHandle(rawHandle)
-          const ready = isReadyToApprove(member) && canDm
+            channel !== 'whatsapp' || Boolean(sendable)
+          const inThread =
+            member.status === 'reached-out' ||
+            member.aiMindCategory === 'already-reached' ||
+            member.inboxThreadLive === true
+          const ready = isReadyToApprove(member) && canDm && !inThread
           const scheduled = Boolean(member.outboundScheduledAt)
-          const reached =
-            member.status === 'reached-out' || member.aiMindCategory === 'already-reached'
           const mindStamp = mindTimestampLine({
             mindAddedAt: member.mindAddedAt,
             aiMindUpdatedAt: member.aiMindUpdatedAt,
@@ -1144,11 +1165,18 @@ function MindFeed({
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex min-w-0 items-start gap-2.5">
-                  <ProfileAvatar name={label} avatarUrl={member.avatarUrl} size="md" />
+                  <ProfileAvatar name={title} avatarUrl={member.avatarUrl} size="md" />
                   <div className="min-w-0">
-                    <p className="font-mono text-xs font-black">{phone}</p>
+                    <p className="truncate text-xs font-black">{title}</p>
                     <p className="text-[11px] text-[var(--muted)]">
-                      {label !== phone ? `${label} · ` : ''}
+                      {sendable ? (
+                        <span className="font-mono">{sendable}</span>
+                      ) : channel === 'whatsapp' ? (
+                        'No WhatsApp number'
+                      ) : (
+                        displayHandle(rawHandle)
+                      )}
+                      {' · '}
                       {channel === 'whatsapp' ? 'WA' : 'TG'}
                     </p>
                     {channel === 'whatsapp' && !canDm ? (
@@ -1174,7 +1202,7 @@ function MindFeed({
                       <Zap size={9} /> {formatSignalRoleLabel(member.signalRole)}
                     </span>
                   ) : null}
-                  {scheduled && member.outboundScheduledAt && !reached ? (
+                  {scheduled && member.outboundScheduledAt && !inThread ? (
                     <SendEtaChip scheduledAt={member.outboundScheduledAt} now={now} />
                   ) : null}
                   {/* Hide “Evaluating” when the card is already ready — avoids mixed signals. */}
@@ -1258,7 +1286,7 @@ function MindFeed({
                     </p>
                   ) : null}
                 </div>
-                {!reached && member.mindThinking?.trim() ? (
+                {!inThread && member.mindThinking?.trim() ? (
                   <p className="mt-1.5 rounded-lg border border-dashed border-[var(--border)] bg-[#faf6ee]/60 px-2.5 py-1.5 text-[11px] leading-relaxed text-[var(--ink)] dark:border-[#2a2a30] dark:bg-[#141418] dark:text-zinc-200">
                     <span className="font-bold text-[#c2410c] dark:text-[#fdba74]">
                       Thinking:
@@ -1267,34 +1295,45 @@ function MindFeed({
                   </p>
                 ) : null}
                 <p className="mt-1 text-[11px] leading-relaxed">
-                  {reached
+                  {inThread
                     ? member.aiMindThought ||
-                      'First DM sent — inbox reply drafts / schedule own this thread.'
+                      'Already in inbox. New group lines stay on that thread — not another first DM.'
                     : member.aiMindThought || member.reasoning || 'No analysis yet.'}
                 </p>
-                {!reached && !member.proposedDraft?.trim() && member.needsMindReview ? (
+                {inThread && member.inboxLeadId ? (
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--muted)]">
+                    This is not a new first DM.{' '}
+                    <a
+                      href={`/inbox?lead=${member.inboxLeadId}`}
+                      className="font-bold text-[#c2410c] underline-offset-2 hover:underline dark:text-[#fdba74]"
+                    >
+                      Open the inbox thread
+                    </a>
+                  </p>
+                ) : null}
+                {!inThread && !member.proposedDraft?.trim() && member.needsMindReview ? (
                   <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--muted)]">
                     Still rewriting this card — Approve appears when a full draft is ready.
                   </p>
                 ) : null}
-                {member.behaviorPattern && !reached ? (
+                {member.behaviorPattern && !inThread ? (
                   <p className="mt-1.5 text-[10px] text-[var(--muted)]">
                     <span className="font-bold text-[var(--ink)] dark:text-white">Pattern:</span>{' '}
                     {member.behaviorPattern}
                   </p>
                 ) : null}
-                {member.outreachDirection && !reached ? (
+                {member.outreachDirection && !inThread ? (
                   <p className="mt-1.5 text-[10px] text-[var(--muted)]">
                     <span className="font-bold text-[var(--ink)] dark:text-white">Direction:</span>{' '}
                     {member.outreachDirection}
                   </p>
                 ) : null}
-                {member.proposedDraft && !reached ? (
+                {member.proposedDraft && !inThread ? (
                   <p className="mt-2 rounded-lg bg-[#faf6ee] px-2.5 py-2 text-[11px] leading-relaxed dark:bg-[#1a1a20]">
                     <span className="font-bold">Draft:</span> {member.proposedDraft}
                   </p>
                 ) : null}
-                {scheduled && member.outboundScheduledAt && !reached ? (
+                {scheduled && member.outboundScheduledAt && !inThread ? (
                   <SendEtaLine
                     scheduledAt={member.outboundScheduledAt}
                     now={now}
@@ -1328,7 +1367,7 @@ function MindFeed({
                     </button>
                   </div>
                 ) : null}
-                {!ready && !reached && !member.proposedDraft && onFocusMember ? (
+                {!ready && !inThread && !member.proposedDraft && onFocusMember ? (
                   <button
                     type="button"
                     onClick={() => onFocusMember(member)}

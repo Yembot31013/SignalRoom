@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetEnvCache } from '@/lib/env'
 import { resetKvForTests } from '@/lib/kv'
 import { applyLeadApproval } from '@/lib/leads/approve-lead'
+import { AppError } from '@/lib/errors'
 import { getLead, getMember, saveLead, saveMember } from '@/lib/repos'
 import { saveWorkspaceSchedule } from '@/lib/repos/schedule-repo'
 import { listWorkspaceSends } from '@/lib/repos/send-repo'
@@ -152,5 +153,16 @@ describe('applyLeadApproval', () => {
     })
     expect(result.lead.telegramAccessHash).toBe('9876543210')
     expect(result.lead.notes.some((n) => /peer prepared at approve/i.test(n.text))).toBe(true)
+  })
+
+  it('refuses a second first DM once the lead already owns a thread', async () => {
+    await saveLead(lead({ leadApproval: 'approved', inboxStatus: 'got-reply' }))
+    await expect(
+      applyLeadApproval({
+        lead: (await getLead('lead_mrs'))!,
+        workspaceId: 'ws_1',
+        decision: 'approved',
+      }),
+    ).rejects.toBeInstanceOf(AppError)
   })
 })
