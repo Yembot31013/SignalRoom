@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetEnvCache } from '@/lib/env'
 import { resetKvForTests } from '@/lib/kv'
 import {
@@ -9,6 +9,13 @@ import { getLead, saveLead } from '@/lib/repos'
 import { getScheduledSend, saveScheduledSend } from '@/lib/repos/send-repo'
 import { saveWorkspaceSchedule } from '@/lib/repos/schedule-repo'
 import type { Lead, ScheduledSend } from '@/lib/schemas'
+
+vi.mock('@/lib/inbox/classify-inbound', () => ({
+  classifyInboundReply: vi.fn(async ({ replyText }: { replyText: string }) => {
+    const { classifyLeadReply } = await import('@/lib/inbox/classify-reply')
+    return classifyLeadReply(replyText)
+  }),
+}))
 
 function baseLead(overrides: Partial<Lead> = {}): Lead {
   return {
@@ -209,6 +216,36 @@ describe('refreshQueuedReplyOnInbound', () => {
     const lead = await getLead('lead_1')
     expect(lead?.autoReply).toBeUndefined()
     expect(lead?.threadLabel).toBe('Not interested')
+  })
+
+  it('lets the model mark a close-out as Not interested even when keywords would stay Interested', async () => {
+    const { classifyInboundReply } = await import('@/lib/inbox/classify-inbound')
+    vi.mocked(classifyInboundReply).mockResolvedValueOnce('not_interested')
+    await saveLead(
+      baseLead({
+        threadLabel: 'Interested',
+        autoReply: undefined,
+        currentDraft: '',
+        messages: [
+          {
+            id: 'out_1',
+            sender: 'agent',
+            text: 'Still useful on your side, or should I close this out?',
+            time: '2026-10-22T16:25:00.000Z',
+          },
+          {
+            id: 'in_1',
+            sender: 'lead',
+            text: 'Close this out please',
+            time: '2026-10-22T16:27:00.000Z',
+          },
+        ],
+      }),
+    )
+
+    const result = await refreshQueuedReplyOnInbound('lead_1')
+    expect(result.threadLabel).toBe('Not interested')
+    expect((await getLead('lead_1'))?.threadLabel).toBe('Not interested')
   })
 })
 

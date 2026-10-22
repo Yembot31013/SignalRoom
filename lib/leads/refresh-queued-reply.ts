@@ -1,5 +1,6 @@
 import { createId } from '@/lib/ids'
-import { classifyLeadReply, resolveThreadLabelAfterInbound } from '@/lib/inbox/classify-reply'
+import { classifyInboundReply } from '@/lib/inbox/classify-inbound'
+import { resolveThreadLabelForClass } from '@/lib/inbox/classify-reply'
 import { inboxThreadLabel } from '@/lib/channels/inbox-status'
 import { getKv } from '@/lib/kv'
 import { composeReplyDraft } from '@/lib/leads/ensure-reply-draft'
@@ -59,8 +60,8 @@ export async function refreshQueuedReplyOnInbound(
 
     const pending = await listPendingManualSends(lead)
     if (pending.length === 0 && !lead.autoReply?.draft?.trim()) {
-      // Still allow label correction when sticky "Reply scheduled" was wrong.
-      const labeled = applyInboundLabel(lead)
+      // Model sets the pill. Keywords are only the fallback inside classifyInboundReply.
+      const { labeled } = await labelFromLatest(lead)
       if (
         labeled.threadLabel !== lead.threadLabel ||
         labeled.flaggedAsHot !== lead.flaggedAsHot ||
@@ -105,13 +106,9 @@ export async function refreshQueuedReplyOnInbound(
 
     // Re-read after lock — later burst messages may have landed.
     const fresh = (await getLead(leadId)) ?? lead
-    const recentLeadText = recentLeadReplyBlob(fresh)
-    const kind = classifyLeadReply(recentLeadText)
-    const labeled = resolveThreadLabelAfterInbound({
-      previousLabel: fresh.threadLabel,
-      fallbackLabel: inboxThreadLabel(fresh.inboxStatus),
-      replyText: recentLeadText,
-    })
+    const relabeled = await labelFromLatest(fresh)
+    const kind = relabeled.kind
+    const labeled = relabeled.labeled
 
     if (kind === 'not_interested' || kind === 'wrong_number') {
       let cancelled = 0
@@ -287,24 +284,38 @@ async function listPendingManualSends(lead: Lead): Promise<ScheduledSend[]> {
   )
 }
 
-function recentLeadReplyBlob(lead: Lead): string {
+function latestLeadText(lead: Lead): string {
   const leadMsgs = lead.messages.filter(
     (item) => item.sender === 'lead' && item.text.trim() && !item.deletedAt,
   )
-  const latest = leadMsgs.slice(-6)
-  if (latest.length === 0) return lead.preview || ''
-  return latest.map((item) => item.text.trim()).join('\n')
+  return leadMsgs.at(-1)?.text.trim() || lead.preview || ''
 }
 
-function applyInboundLabel(lead: Lead): {
-  threadLabel: Lead['threadLabel']
-  flaggedAsHot?: boolean
-} {
-  return resolveThreadLabelAfterInbound({
-    previousLabel: lead.threadLabel,
-    fallbackLabel: inboxThreadLabel(lead.inboxStatus),
-    replyText: recentLeadReplyBlob(lead),
+function recentThreadExcerpt(lead: Lead): string {
+  return lead.messages
+    .filter((item) => !item.deletedAt && item.sender !== 'note' && item.sender !== 'system' && item.text.trim())
+    .slice(-8)
+    .map((item) => `${item.sender}: ${item.text.trim()}`)
+    .join('\n')
+}
+
+async function labelFromLatest(lead: Lead): Promise<{
+  kind: Awaited<ReturnType<typeof classifyInboundReply>>
+  labeled: { threadLabel: Lead['threadLabel']; flaggedAsHot?: boolean }
+}> {
+  const replyText = latestLeadText(lead)
+  const kind = await classifyInboundReply({
+    replyText,
+    recentThread: recentThreadExcerpt(lead),
   })
+  return {
+    kind,
+    labeled: resolveThreadLabelForClass({
+      previousLabel: lead.threadLabel,
+      fallbackLabel: inboxThreadLabel(lead.inboxStatus),
+      kind,
+    }),
+  }
 }
 
 async function stampLabel(

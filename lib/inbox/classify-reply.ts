@@ -10,8 +10,9 @@ export type ReplyClass =
   | 'neutral'
 
 /**
- * Classify an inbound lead reply into ops labels.
- * Fixed catalog only — AI/webhook reuse these, never invent free-form statuses.
+ * Keyword fallback only. The live inbound path asks the model
+ * (`classifyInboundReply`) and uses this when no model is available.
+ * Fixed catalog only — never invent free-form statuses.
  */
 export function classifyLeadReply(text: string): ReplyClass {
   const raw = text.replace(/\s+/g, ' ').trim()
@@ -128,22 +129,19 @@ const STICKY_LABELS = new Set<ThreadLabel>([
 const EPHEMERAL_OUTBOUND_LABELS = new Set<ThreadLabel>(['Reply scheduled', 'Send failed'])
 
 /**
- * After an inbound lead message: keep Demo Booked, else apply reply class.
- * Neutral replies keep an existing semantic label (Explee: still Hot under Needs reply).
- * "Reply scheduled" is sticky only while the reply stays neutral — a clear Hot /
- * Not interested / OOO / Wrong number overrides it so the pill matches the thread.
+ * After an inbound lead message: keep Demo Booked, else apply the reply class.
+ * Neutral replies keep an existing semantic label.
  * Pipeline lane (needs-reply / got-reply / sent) lives on inboxStatus — not threadLabel.
  */
-export function resolveThreadLabelAfterInbound(input: {
+export function resolveThreadLabelForClass(input: {
   previousLabel: ThreadLabel
   fallbackLabel: ThreadLabel
-  replyText: string
+  kind: ReplyClass
 }): { threadLabel: ThreadLabel; flaggedAsHot?: boolean } {
   if (PROTECTED_LABELS.has(input.previousLabel)) {
     return { threadLabel: input.previousLabel }
   }
-  const kind = classifyLeadReply(input.replyText)
-  const mapped = labelForReplyClass(kind)
+  const mapped = labelForReplyClass(input.kind)
   if (mapped.threadLabel) {
     return {
       threadLabel: mapped.threadLabel,
@@ -156,8 +154,20 @@ export function resolveThreadLabelAfterInbound(input: {
       ...(input.previousLabel === 'Hot' ? { flaggedAsHot: true } : { flaggedAsHot: false }),
     }
   }
-  // No semantic label yet — keep previous (often a legacy pipeline label); UI derives lane from inboxStatus.
   return { threadLabel: input.previousLabel || input.fallbackLabel }
+}
+
+/** Keyword path. Live webhooks use classifyInboundReply, then resolveThreadLabelForClass. */
+export function resolveThreadLabelAfterInbound(input: {
+  previousLabel: ThreadLabel
+  fallbackLabel: ThreadLabel
+  replyText: string
+}): { threadLabel: ThreadLabel; flaggedAsHot?: boolean } {
+  return resolveThreadLabelForClass({
+    previousLabel: input.previousLabel,
+    fallbackLabel: input.fallbackLabel,
+    kind: classifyLeadReply(input.replyText),
+  })
 }
 
 /** After our outbound message: keep sticky semantic labels; clear ephemeral queue/fail pills. */
