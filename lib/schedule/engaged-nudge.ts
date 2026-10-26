@@ -1,4 +1,5 @@
 import { firstName } from '@/lib/agent/outreach-voice'
+import { readConversation } from '@/lib/inbox/conversation-progress'
 import { lintOutreachDraft } from '@/lib/agent/safety-lint'
 import { toChatPunctuation } from '@/lib/agent/usable-signal-text'
 import { leadSignalRole } from '@/lib/leads/lead-signal-role'
@@ -29,6 +30,7 @@ export type EngagedStallSkipReason =
   | 'max_nudges'
   | 'still_waiting'
   | 'auto_reply_only'
+  | 'conversation_loop'
 
 const AUTO_REPLY =
   /\b(thank you for contacting|thanks for contacting|how can we assist|we(?:'re| are) unavailable|leave your message|will respond to you shortly|automatic reply|auto-?reply|out of (?:the )?office)\b/i
@@ -68,6 +70,9 @@ export function diagnoseEngagedStall(
   if (inbound.length === 0) return { ok: false, reason: 'not_engaged' }
   const humanReply = inbound.some((row) => !AUTO_REPLY.test(row.text))
   if (!humanReply) return { ok: false, reason: 'auto_reply_only' }
+  if (readConversation(lead.messages).kind === 'stalled') {
+    return { ok: false, reason: 'conversation_loop' }
+  }
   const last = lastRealMessage(lead)
   if (!last || !OUTBOUND.has(last.sender)) {
     return { ok: false, reason: 'last_not_ours' }

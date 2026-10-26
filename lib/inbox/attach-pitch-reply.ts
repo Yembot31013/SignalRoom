@@ -1,4 +1,5 @@
 import { firstName } from '@/lib/agent/outreach-voice'
+import { readConversation } from '@/lib/inbox/conversation-progress'
 import { leadSignalRole } from '@/lib/leads/lead-signal-role'
 import type { Lead } from '@/lib/schemas'
 
@@ -19,6 +20,8 @@ export function replyShouldAttachPitch(lead: Lead, pitchReady: boolean): boolean
   if (inbound.length === 0) return false
   const latest = inbound[inbound.length - 1]?.text ?? ''
   if (HARD_NO.test(latest)) return false
+  const read = readConversation(lead.messages)
+  if (read.kind === 'identity' || read.kind === 'stalled') return false
   const alreadySent = lead.messages.some(
     (row) =>
       !row.deletedAt &&

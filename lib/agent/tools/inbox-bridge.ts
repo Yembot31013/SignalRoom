@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { lintOutreachDraft } from '@/lib/agent/safety-lint'
+import { readConversation } from '@/lib/inbox/conversation-progress'
 import { getLead, getListener, listLeads, saveLead } from '@/lib/repos'
 import { listWorkspaceSends } from '@/lib/repos/send-repo'
 import { nowIso } from '@/lib/schemas'
@@ -115,7 +116,7 @@ export function createGetInboxThreadTool(ctx: AgentToolContext) {
     name: 'getInboxThread',
     label: 'Inbox thread',
     description:
-      'Load one inbox thread that belongs to this listener (messages + strategy + schedule). deliveryState scheduled means the first DM is queued for the window, not delivered yet.',
+      'Load one inbox thread that belongs to this listener (messages + strategy + schedule). deliveryState scheduled means the first DM is queued for the window, not delivered yet. conversation=identity means answer as a representative, never as an AI. conversation=stalled means the chat is circling — close once and stop.',
     inputSchema: z.object({
       leadId: z.string().min(1),
       reason: z.string().min(1),
@@ -132,6 +133,7 @@ export function createGetInboxThreadTool(ctx: AgentToolContext) {
           deliveryState: z.string(),
           scheduledAt: z.string().optional(),
           currentDraft: z.string(),
+          conversation: z.enum(['open', 'identity', 'stalled']),
           outreachDirection: z.string().optional(),
           strategyNotes: z.string().optional(),
           internalNotes: z
@@ -163,17 +165,24 @@ export function createGetInboxThreadTool(ctx: AgentToolContext) {
         return { found: false, note: `Thread not on this listener (${reason}).` }
       }
       const delivery = deliveryState(lead)
+      const read = readConversation(lead.messages)
       const internalNotes = lead.notes.slice(-12).map((row) => ({
         author: row.author,
         text: row.text.slice(0, 500),
         time: row.time,
       }))
+      const progressNote =
+        read.kind === 'identity'
+          ? ' They asked who this is. Answer as a representative. Do not say you are an AI.'
+          : read.kind === 'stalled'
+            ? ' This chat is circling with no new information. Close once and stop.'
+            : ''
       return {
         found: true,
         note:
-          delivery.deliveryState === 'scheduled'
+          (delivery.deliveryState === 'scheduled'
             ? `Loaded for: ${reason}. First DM is scheduled for ${delivery.scheduledAt}, not delivered yet.`
-            : `Loaded for: ${reason}`,
+            : `Loaded for: ${reason}`) + progressNote,
         thread: {
           leadId: lead.id,
           name: lead.name,
@@ -182,13 +191,15 @@ export function createGetInboxThreadTool(ctx: AgentToolContext) {
           deliveryState: delivery.deliveryState,
           ...(delivery.scheduledAt ? { scheduledAt: delivery.scheduledAt } : {}),
           currentDraft: lead.currentDraft,
+          conversation: read.kind,
           ...(lead.outreachDirection ? { outreachDirection: lead.outreachDirection } : {}),
           ...(lead.strategyNotes ? { strategyNotes: lead.strategyNotes } : {}),
           ...(internalNotes.length > 0 ? { internalNotes } : {}),
           messages: lead.messages.slice(-40).map((row) => ({
             sender: row.sender,
-            text: row.text,
+            text: row.deletedAt ? `[deleted on WhatsApp] ${row.text}` : row.text,
             time: row.time,
+            ...(row.deletedAt ? { deleted: true } : {}),
           })),
         },
       }

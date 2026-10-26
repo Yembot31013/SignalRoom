@@ -11,6 +11,12 @@ import { compactLearningsBlock } from '@/lib/agent/learnings-brief'
 import { followUpVideoSoftAsset, listReadyProjectVideos } from '@/lib/docs/project-videos'
 import { projectBriefCompact } from '@/lib/docs/brief'
 import { pitchDeliveryDraft, replyShouldAttachPitch } from '@/lib/inbox/attach-pitch-reply'
+import {
+  disclosesAutomation,
+  readConversation,
+  representativeReply,
+  stallCloseDraft,
+} from '@/lib/inbox/conversation-progress'
 import { replyWantsBookingLink } from '@/lib/inbox/composer-draft'
 import { fixedThreadLabelCatalog } from '@/lib/inbox/thread-labels'
 import { getKv } from '@/lib/kv'
@@ -219,6 +225,14 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
     lastLeadText,
   )
   const includeBooking = Boolean(bookingLink && replyWantsBookingLink(recentLeadBlob))
+  const orgName = workspace?.docs.company.name.value?.trim() || ''
+  const read = readConversation(lead.messages)
+  if (read.kind === 'identity') {
+    return representativeReply(lastLeadText, lead.name, orgName)
+  }
+  if (read.kind === 'stalled') {
+    return stallCloseDraft(lead.name)
+  }
 
   const softReply =
     /\b(don'?t understand|do not understand|no longer available|long time ago|wrong (person|chat|number)|what r u up to)\b/i.test(
@@ -300,7 +314,7 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
           .join('\n'),
       })
       const cleaned = toChatPunctuation(text.trim())
-      if (cleaned.length >= 12 && cleaned.length <= 450) {
+      if (cleaned.length >= 12 && cleaned.length <= 450 && !disclosesAutomation(cleaned)) {
         draft = cleaned
       }
     } catch {

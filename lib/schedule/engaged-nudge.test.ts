@@ -139,6 +139,29 @@ describe('engaged stall nudge', () => {
     ).toMatchObject({ ok: false, reason: 'last_not_ours' })
   })
 
+  it('does not nudge a chat that is circling', () => {
+    const row = lead({
+      messages: [
+        {
+          id: 'a1',
+          sender: 'agent',
+          text: 'I can send a short video. Would you like me to send it?',
+          time: '2026-10-20T12:00:00.000Z',
+        },
+        { id: 'l1', sender: 'lead', text: 'Hello', time: '2026-10-20T12:10:00.000Z' },
+        {
+          id: 'a2',
+          sender: 'agent',
+          text: 'I can send a quick video. Would that be helpful?',
+          time: '2026-10-21T12:56:00.000Z',
+          status: 'read',
+        },
+        { id: 'l2', sender: 'lead', text: 'Hello', time: '2026-10-21T13:00:00.000Z' },
+      ],
+    })
+    expect(diagnoseEngagedStall(row, opts)).toMatchObject({ ok: false, reason: 'conversation_loop' })
+  })
+
   it('does not nudge when the only inbound is an autoresponder', () => {
     const row = lead({
       messages: [

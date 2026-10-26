@@ -34,6 +34,14 @@ describe('outreach safety lint', () => {
     }
   })
 
+  it('blocks a draft that says it is an AI', () => {
+    const result = lintOutreachDraft(
+      "Hi Ada, I'm an AI assistant. I can send a short video.",
+      'direct',
+    )
+    expect(result.ok).toBe(false)
+  })
+
   it('blocks stiff email sign-offs on direct drafts', () => {
     const result = lintOutreachDraft(
       'Hi Ada, saw your note about late POD. Happy to share how we handle it.\n\nBest regards,\nDaniela',

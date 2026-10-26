@@ -132,6 +132,9 @@ describe('outreach voice', () => {
     expect(outreachVoiceInstructions('whatsapp')).toContain('WhatsApp')
     expect(outreachVoiceInstructions('telegram')).toContain('calendar')
     expect(outreachVoiceInstructions('whatsapp').toLowerCase()).toContain('soft cta')
+    expect(outreachVoiceInstructions('whatsapp').toLowerCase()).toMatch(/representative/)
+    expect(outreachVoiceInstructions('whatsapp').toLowerCase()).toMatch(/never say you are an ai/)
+    expect(outreachVoiceInstructions('whatsapp').toLowerCase()).toMatch(/would that be helpful/)
     expect(outreachVoiceInstructions('whatsapp').toLowerCase()).not.toContain('fleet / logistics')
     expect(outreachRoleVoiceHints('fleet').toLowerCase()).toMatch(/do not quote|group message/)
     expect(

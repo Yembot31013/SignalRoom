@@ -120,29 +120,17 @@ export function ThreadBubble({
             <p className="line-clamp-3 whitespace-pre-wrap break-words">{quoteText}</p>
           </div>
         ) : null}
-        {hasMedia ? (
+        {deleted ? (
+          <p className="italic">This message was deleted</p>
+        ) : hasMedia ? (
           <div className="space-y-1.5">
             <MediaBody message={message} mine={mine} />
             {caption ? (
-              <p
-                className={classNames(
-                  'whitespace-pre-wrap break-words px-2 pb-1.5 pt-0.5',
-                  deleted && 'line-through decoration-[0.5px]',
-                )}
-              >
-                {caption}
-              </p>
+              <p className="whitespace-pre-wrap break-words px-2 pb-1.5 pt-0.5">{caption}</p>
             ) : null}
           </div>
         ) : (
-          <p
-            className={classNames(
-              'whitespace-pre-wrap break-words',
-              deleted && 'line-through decoration-[0.5px]',
-            )}
-          >
-            {message.text}
-          </p>
+          <p className="whitespace-pre-wrap break-words">{message.text}</p>
         )}
       </div>
       <div className="mt-1 flex items-center gap-1.5 px-1 text-[10px] text-[var(--muted)]">

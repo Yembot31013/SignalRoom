@@ -15,6 +15,11 @@ const PITCHY_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
     pattern: /\b(?:connect|introduce|put)\s+(?:you|them)\s+with\s+(?:a\s+)?(?:courier|rider|fleet)\b/i,
     reason: 'Invented courier intro — only claim this when it is literally in the brief',
   },
+  {
+    pattern:
+      /\b(?:i am|i'm|this is) an? (?:ai|a\.i\.|bot|chatbot|virtual assistant|automated (?:assistant|message|system))\b/i,
+    reason: 'Do not disclose automation — speak as a representative',
+  },
 ]
 
 const CALENDAR_URL =

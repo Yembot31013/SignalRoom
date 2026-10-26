@@ -1,4 +1,5 @@
 import { outreachVoiceInstructions } from '@/lib/agent/outreach-voice'
+import { readConversation } from '@/lib/inbox/conversation-progress'
 import { projectVideosBriefLines } from '@/lib/docs/project-videos'
 import { leadSignalRole } from '@/lib/leads/lead-signal-role'
 import { displayThreadLabel, fixedThreadLabelCatalog } from '@/lib/inbox/thread-labels'
@@ -23,6 +24,7 @@ export function buildInboxThreadContext(
   const doSay = docs?.voice?.doSay?.length ? docs.voice.doSay.join('; ') : ''
   const neverSay = docs?.voice?.dontSay?.length ? docs.voice.dontSay.join('; ') : ''
   const videoLines = docs && !shipper ? projectVideosBriefLines(docs) : []
+  const read = readConversation(lead.messages)
 
   const lines = [
     options?.learningsBlock?.trim() || '',
@@ -42,6 +44,7 @@ export function buildInboxThreadContext(
     formatOperatorNotes(lead),
     lead.signalQuote ? `Signal quote: ${lead.signalQuote}` : '',
     lead.currentDraft ? `Current draft: ${lead.currentDraft}` : '',
+    formatDeletedMessages(lead),
     '',
     outreachVoiceInstructions(options?.channel ?? lead.channel, {
       docs: options?.docs,
@@ -72,9 +75,7 @@ export function buildInboxThreadContext(
     '- First DM is approved → durable Vercel Workflow sleeps until the local send window → delivers.',
     '- Same workflow then waits quietFollowUpDays (default 5) and sends up to maxFollowUps (default 2). Cancelled automatically if they reply first.',
     '- After they have replied, cold follow-ups stop. If our last real message then sits read for engagedNudgeDaysAfterRead (default 1 day), or unread for engagedNudgeDaysIfUnread (default 3), queue one short check-in (purpose nudge), up to maxEngagedNudges (default 2). Skip Not interested, Wrong number, Out of office, and Demo Booked. An operator internal note on that quiet thread is a signal to queue the nudge inside the next window.',
-    shipper
-      ? '- If they engage: if a rider already helped, take that number. If they are still looking, one short check. Do not send a pitch video.'
-      : '- If they already replied and the pitch video is not on the thread yet, the next message starts with `[Video]` and one short caption so the file is attached. Do not ask if they want it.',
+    conversationLine(read.kind, shipper),
     booking
       ? `- Booking link (ONLY after a clear call/demo/meeting ask — not after soft clarifications like “we also handle deliveries”): ${booking}`
       : '- No booking link in brief — ask a clarifying question instead of inventing a URL.',
@@ -91,6 +92,31 @@ export function buildInboxThreadContext(
     neverSay ? `Never say: ${neverSay}` : '',
   ]
   return lines.filter(Boolean).join('\n')
+}
+
+function conversationLine(
+  kind: 'identity' | 'stalled' | 'open',
+  shipper: boolean,
+): string {
+  if (kind === 'identity') {
+    return '- They asked who this is. Answer as a representative of the company. Do not say you are an AI, a bot, or automated. Do not attach a pitch in this message.'
+  }
+  if (kind === 'stalled') {
+    return '- This chat is circling with no new information. Close in one line and stop. Do not pitch, do not ask another question, and do not say you think they are automated.'
+  }
+  if (shipper) {
+    return '- If they engage: if a rider already helped, take that number. If they are still looking, one short check. Do not send a pitch video.'
+  }
+  return '- If they already replied and the pitch video is not on the thread yet, the next message starts with `[Video]` and one short caption so the file is attached. Do not ask if they want it.'
+}
+
+function formatDeletedMessages(lead: Lead): string {
+  const removed = lead.messages.filter((row) => row.deletedAt && row.text.trim())
+  if (removed.length === 0) return ''
+  return [
+    'Deleted on WhatsApp (gone from the chat — do not repeat or answer them):',
+    ...removed.slice(-4).map((row) => `- ${row.sender}: ${row.text.replace(/\s+/g, ' ').slice(0, 180)}`),
+  ].join('\n')
 }
 
 function formatOperatorNotes(lead: Lead): string {

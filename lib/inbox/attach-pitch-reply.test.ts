@@ -45,6 +45,43 @@ function lead(partial: Partial<Lead> = {}): Lead {
 }
 
 describe('replyShouldAttachPitch', () => {
+  it('does not attach when they asked who this is or the chat is circling', () => {
+    expect(
+      replyShouldAttachPitch(
+        lead({
+          messages: [
+            ...lead().messages,
+            { id: 'm3', sender: 'lead', text: 'Who is this?', time: '2026-10-26T16:23:00.000Z' },
+          ],
+        }),
+        true,
+      ),
+    ).toBe(false)
+    expect(
+      replyShouldAttachPitch(
+        lead({
+          messages: [
+            {
+              id: 'a1',
+              sender: 'agent',
+              text: 'I can send a short video. Would you like me to send it?',
+              time: '2026-10-26T16:10:00.000Z',
+            },
+            { id: 'l1', sender: 'lead', text: 'Hello', time: '2026-10-26T16:12:00.000Z' },
+            {
+              id: 'a2',
+              sender: 'agent',
+              text: 'I can send a quick video. Would that be helpful?',
+              time: '2026-10-26T16:14:00.000Z',
+            },
+            { id: 'l2', sender: 'lead', text: 'Hello', time: '2026-10-26T16:16:00.000Z' },
+          ],
+        }),
+        true,
+      ),
+    ).toBe(false)
+  })
+
   it('attaches after any real reply when the file has not gone out', () => {
     expect(replyShouldAttachPitch(lead(), true)).toBe(true)
     expect(pitchDeliveryDraft('Mrs. O')).toMatch(/^\[Video\] /)

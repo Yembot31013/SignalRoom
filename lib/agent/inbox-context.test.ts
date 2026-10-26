@@ -148,6 +148,65 @@ describe('buildInboxThreadContext', () => {
     expect(text.toLowerCase()).not.toMatch(/offer that short clip/)
   })
 
+  it('tells the drafter to answer who-is-this as a representative and to stop a loop', () => {
+    const identity = buildInboxThreadContext(
+      lead({
+        messages: [
+          {
+            id: 'm1',
+            sender: 'lead',
+            text: 'Who is this?',
+            time: '2026-10-26T16:30:00.000Z',
+          },
+        ],
+      }),
+    )
+    expect(identity).toMatch(/representative of the company/i)
+    expect(identity).toMatch(/do not say you are an ai/i)
+
+    const stalled = buildInboxThreadContext(
+      lead({
+        messages: [
+          {
+            id: 'a1',
+            sender: 'agent',
+            text: 'I can send a short video. Would you like me to send it?',
+            time: '2026-10-26T16:10:00.000Z',
+          },
+          { id: 'l1', sender: 'lead', text: 'Hello', time: '2026-10-26T16:12:00.000Z' },
+          {
+            id: 'a2',
+            sender: 'agent',
+            text: 'I can send a quick video. Would that be helpful?',
+            time: '2026-10-26T16:14:00.000Z',
+          },
+          { id: 'l2', sender: 'lead', text: 'Hello', time: '2026-10-26T16:16:00.000Z' },
+        ],
+      }),
+    )
+    expect(stalled).toMatch(/circling with no new information/i)
+    expect(stalled).not.toMatch(/the next message starts with `\[Video\]`/)
+  })
+
+  it('tells the drafter when a message was deleted on WhatsApp', () => {
+    const text = buildInboxThreadContext(
+      lead({
+        messages: [
+          {
+            id: 'm1',
+            sender: 'agent',
+            text: 'Got it, I can send a quick video. Would that be helpful?',
+            time: '2026-10-26T16:30:00.000Z',
+            deletedAt: '2026-10-26T16:40:00.000Z',
+          },
+        ],
+      }),
+    )
+    expect(text).toMatch(/Deleted on WhatsApp/i)
+    expect(text).toMatch(/do not repeat/i)
+    expect(text).toMatch(/quick video/i)
+  })
+
   it('mentions thanking shared contacts and deduping schedule/sent', () => {
     const text = buildInboxThreadContext(lead())
     expect(text).toMatch(/thank them/i)
