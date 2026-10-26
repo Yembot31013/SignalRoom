@@ -14,6 +14,8 @@ export type SalesOsContext = {
   channel?: 'whatsapp' | 'telegram'
   /** Mind role. Shippers collect a contact; they do not get the pitch clip. */
   signalRole?: string | null
+  /** Pitch file is already on the thread. Next step is an answer plus a session link. */
+  videoDelivered?: boolean
 }
 
 /** Map outreach / inbox stages onto Sales OS cadence labels. */
@@ -60,7 +62,7 @@ export function salesOsInstructions(ctx: SalesOsContext): string {
     shipper
       ? '- One idea per message. This lead is a shipper: ask if they got a rider and take that contact. No pitch video, no calendar.'
       : '- One idea per message. Earn a reply before deepening. Soft CTA. Video before calendar. Never invent prices, customers, or partners.',
-    cadenceLine(stage, shipper),
+    cadenceLine(stage, shipper, Boolean(ctx.videoDelivered) && !shipper),
     evidenceLine(verified),
     challengerLine(challengerOn, hook, stage),
     objectionLine(docs, shipper),
@@ -68,7 +70,7 @@ export function salesOsInstructions(ctx: SalesOsContext): string {
   return lines.filter(Boolean).join('\n')
 }
 
-function cadenceLine(stage: SalesOsStage, shipper: boolean): string {
+function cadenceLine(stage: SalesOsStage, shipper: boolean, videoDelivered: boolean): string {
   if (shipper) {
     switch (stage) {
       case 'first':
@@ -90,7 +92,9 @@ function cadenceLine(stage: SalesOsStage, shipper: boolean): string {
     case 'quiet':
       return '- Cadence=quiet: shorter bump; yes or clear no; still no calendar. Offer a short clip if ready.'
     case 'engaged':
-      return '- Cadence=engaged: answer briefly; prefer video / one concrete idea before any booking link. If they go quiet on our last message, one short check-in then stop — do not re-pitch.'
+      return videoDelivered
+        ? '- Cadence=engaged: the pitch video is already sent. Do not send another. Answer in one or two lines, then one booking link so they can book a session and ask questions.'
+        : '- Cadence=engaged: answer briefly; prefer video / one concrete idea before any booking link. If they go quiet on our last message, one short check-in then stop — do not re-pitch.'
     case 'hot':
       return '- Cadence=hot: concrete detail; booking only if they ask for a call/meeting.'
     case 'booking':

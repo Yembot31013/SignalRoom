@@ -65,4 +65,26 @@ describe('project docs videos', () => {
     expect(lines[0]).toMatch(/quiet follow-ups/i)
     expect(followUpVideoSoftAsset(docs)).toBe('a short ~2 min pitch video')
   })
+
+  it('keeps the full video description on the normal agent brief', () => {
+    const base = emptyProjectDocs('https://acme.test')
+    const voiceover = 'Night calls versus a tracking link. '.repeat(20).trim()
+    const docs = {
+      ...base,
+      media: {
+        ...emptyProjectMedia(),
+        videos: {
+          ...emptyProjectMedia().videos,
+          pitch: {
+            url: 'https://blob.example/pitch.mp4',
+            description: voiceover,
+            whenToUse: 'After they reply.',
+          },
+        },
+      },
+    }
+    const line = projectVideosBriefLines(docs).find((row) => row.includes('Pitch video')) ?? ''
+    expect(line).toContain(voiceover)
+    expect(line.length).toBeGreaterThan(280)
+  })
 })

@@ -176,8 +176,8 @@ export function projectVideosBriefLines(docs: ProjectDocs): string[] {
   return [
     'Outreach videos (quiet follow-ups + when whenToUse matches — never spam the first cold DM):',
     ...ready.map((row) => {
-      const desc = row.description ? ` — ${row.description.slice(0, 280)}` : ''
-      const when = row.whenToUse ? ` When: ${row.whenToUse.slice(0, 220)}` : ''
+      const desc = row.description ? ` — ${row.description}` : ''
+      const when = row.whenToUse ? ` When: ${row.whenToUse}` : ''
       return `• ${row.title}${desc}.${when} URL: ${row.url}`
     }),
   ]

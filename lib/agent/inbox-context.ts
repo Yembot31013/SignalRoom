@@ -1,5 +1,6 @@
 import { outreachVoiceInstructions } from '@/lib/agent/outreach-voice'
 import { readConversation } from '@/lib/inbox/conversation-progress'
+import { deliveredVideoDescription, videoAlreadyOnThread } from '@/lib/inbox/attach-pitch-reply'
 import { projectVideosBriefLines } from '@/lib/docs/project-videos'
 import { leadSignalRole } from '@/lib/leads/lead-signal-role'
 import { displayThreadLabel, fixedThreadLabelCatalog } from '@/lib/inbox/thread-labels'
@@ -25,6 +26,8 @@ export function buildInboxThreadContext(
   const neverSay = docs?.voice?.dontSay?.length ? docs.voice.dontSay.join('; ') : ''
   const videoLines = docs && !shipper ? projectVideosBriefLines(docs) : []
   const read = readConversation(lead.messages)
+  const videoDelivered = videoAlreadyOnThread(lead) && !shipper
+  const heard = videoDelivered ? deliveredVideoDescription(lead, docs) : ''
 
   const lines = [
     options?.learningsBlock?.trim() || '',
@@ -50,6 +53,7 @@ export function buildInboxThreadContext(
       docs: options?.docs,
       stage: 'reply',
       ...(signalRole ? { signalRole } : {}),
+      ...(videoDelivered ? { videoDelivered: true } : {}),
     }),
     '',
     'Reply rules for THIS thread (drafts the operator may send):',
@@ -75,17 +79,22 @@ export function buildInboxThreadContext(
     '- First DM is approved → durable Vercel Workflow sleeps until the local send window → delivers.',
     '- Same workflow then waits quietFollowUpDays (default 5) and sends up to maxFollowUps (default 2). Cancelled automatically if they reply first.',
     '- After they have replied, cold follow-ups stop. If our last real message then sits read for engagedNudgeDaysAfterRead (default 1 day), or unread for engagedNudgeDaysIfUnread (default 3), queue one short check-in (purpose nudge), up to maxEngagedNudges (default 2). Skip Not interested, Wrong number, Out of office, and Demo Booked. An operator internal note on that quiet thread is a signal to queue the nudge inside the next window.',
-    conversationLine(read.kind, shipper),
-    booking
-      ? `- Booking link (ONLY after a clear call/demo/meeting ask — not after soft clarifications like “we also handle deliveries”): ${booking}`
-      : '- No booking link in brief — ask a clarifying question instead of inventing a URL.',
-    videoLines.length > 0
+    conversationLine(read.kind, shipper, videoDelivered),
+    videoDelivered && booking
+      ? `- The pitch video is already on this thread. Answer them, then include this booking link once so they can book a session and ask questions: ${booking}`
+      : booking
+        ? `- Booking link (ONLY after a clear call/demo/meeting ask — not after soft clarifications like “we also handle deliveries”): ${booking}`
+        : '- No booking link in brief — ask a clarifying question instead of inventing a URL.',
+    !videoDelivered && videoLines.length > 0
       ? '- Outreach videos: use on quiet follow-ups and after engagement before booking; never as the first cold DM unless they asked for a walkthrough.'
       : '',
-    videoLines.length > 0
+    !videoDelivered && videoLines.length > 0
       ? '- When actually delivering a video file now (not merely offering one later), start with `[Video]` then a short caption (caption required — WhatsApp and inbox must match). Do NOT paste the raw URL — the send path attaches the uploaded file.'
       : '',
     ...videoLines,
+    heard
+      ? `What the clip already said (answer from this, do not paste the script, do not send the file again):\n${heard.slice(0, 4000)}`
+      : '',
     firstDm ? `Playbook First DM: ${firstDm}` : '',
     handoff ? `Handoff when: ${handoff}` : '',
     doSay ? `Do say: ${doSay}` : '',
@@ -97,6 +106,7 @@ export function buildInboxThreadContext(
 function conversationLine(
   kind: 'identity' | 'stalled' | 'open',
   shipper: boolean,
+  videoDelivered: boolean,
 ): string {
   if (kind === 'identity') {
     return '- They asked who this is. Answer as a representative of the company. Do not say you are an AI, a bot, or automated. Do not attach a pitch in this message.'
@@ -106,6 +116,9 @@ function conversationLine(
   }
   if (shipper) {
     return '- If they engage: if a rider already helped, take that number. If they are still looking, one short check. Do not send a pitch video.'
+  }
+  if (videoDelivered) {
+    return '- The pitch video is already on the thread. Do not send another video and do not start with `[Video]`. Answer their latest message in one or two lines, then invite them to book a session.'
   }
   return '- If they already replied and the pitch video is not on the thread yet, the next message starts with `[Video]` and one short caption so the file is attached. Do not ask if they want it.'
 }

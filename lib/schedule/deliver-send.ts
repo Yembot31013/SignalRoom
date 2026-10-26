@@ -2,7 +2,12 @@ import { ensureChannelAdapters, getChannelAdapter } from '@/lib/channels'
 import { recordSystemDirectSend } from '@/lib/channels/system-dm'
 import { AppError } from '@/lib/errors'
 import { createId } from '@/lib/ids'
-import { getLead, getListener, getMember, saveLead, saveMember } from '@/lib/repos'
+import {
+  deliveredVideoDescription,
+  sessionReplyDraft,
+  videoAlreadyOnThread,
+} from '@/lib/inbox/attach-pitch-reply'
+import { getLead, getListener, getMember, getWorkspace, saveLead, saveMember } from '@/lib/repos'
 import { getScheduledSend, saveScheduledSend } from '@/lib/repos/send-repo'
 import { followUpOffersPitch, leadSignalRole } from '@/lib/leads/lead-signal-role'
 import { sameTextRecently } from '@/lib/schedule/engaged-nudge'
@@ -96,6 +101,38 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
         mediaByteSize: _mediaByteSize,
         ...withoutMedia
       } = row
+      active = { ...withoutMedia, body }
+      await saveScheduledSend({ ...active, updatedAt: nowIso() })
+      if (lead.autoReply) {
+        await saveLead({
+          ...lead,
+          currentDraft: body,
+          autoReply: { ...lead.autoReply, draft: body },
+        })
+      }
+    }
+  }
+
+  if (active.leadId && active.mediaKind === 'video' && active.mediaUrl) {
+    const lead = await getLead(active.leadId)
+    if (lead && videoAlreadyOnThread(lead) && leadSignalRole(lead) !== 'shipper') {
+      const workspace = await getWorkspace(active.workspaceId)
+      const bookingLink = workspace?.docs.commercial.calendarLink.value?.trim() || ''
+      const body = bookingLink
+        ? sessionReplyDraft(
+            lead.name,
+            bookingLink,
+            deliveredVideoDescription(lead, workspace?.docs),
+          )
+        : active.body.replace(/^\[video(?::[^\]]+)?\]\s*/i, '').trim() || active.body
+      const {
+        mediaKind: _mediaKind,
+        mediaUrl: _mediaUrl,
+        mediaFileName: _mediaFileName,
+        mediaMimeType: _mediaMimeType,
+        mediaByteSize: _mediaByteSize,
+        ...withoutMedia
+      } = active
       active = { ...withoutMedia, body }
       await saveScheduledSend({ ...active, updatedAt: nowIso() })
       if (lead.autoReply) {

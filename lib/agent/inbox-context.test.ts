@@ -148,6 +148,57 @@ describe('buildInboxThreadContext', () => {
     expect(text.toLowerCase()).not.toMatch(/offer that short clip/)
   })
 
+  it('after the pitch video, the next reply books a session instead of another clip', () => {
+    const text = buildInboxThreadContext(
+      lead({
+        messages: [
+          {
+            id: 'vid',
+            sender: 'agent',
+            text: 'Here it is.',
+            time: '2026-10-26T16:53:00.000Z',
+            mediaKind: 'video',
+            mediaUrl: 'https://blob.example/pitch.mp4',
+          },
+          {
+            id: 'ask',
+            sender: 'lead',
+            text: 'How did it work',
+            time: '2026-10-26T17:28:00.000Z',
+          },
+        ],
+      }),
+      {
+        docs: {
+          commercial: {
+            calendarLink: { value: 'https://calendar.app.google/PuYvRHbrtadj3ihc6', source: 'user' },
+          },
+          media: {
+            videos: {
+              pitch: {
+                url: 'https://blob.example/pitch.mp4',
+                description:
+                  'Five traps. The clip asks them to reply interested for full details.',
+                whenToUse: 'After a reply.',
+              },
+              productExplainer: { description: '', whenToUse: '' },
+              howItWorks: { description: '', whenToUse: '' },
+              socialProof: { description: '', whenToUse: '' },
+              objectionHandler: { description: '', whenToUse: '' },
+            },
+            customVideos: [],
+          },
+        } as never,
+      },
+    )
+    expect(text).toMatch(/book a session/i)
+    expect(text).toContain('https://calendar.app.google/PuYvRHbrtadj3ihc6')
+    expect(text).toMatch(/What the clip already said/i)
+    expect(text).toMatch(/five traps/i)
+    expect(text).toMatch(/do not paste the script/i)
+    expect(text).not.toMatch(/the next message starts with `\[Video\]`/)
+  })
+
   it('tells the drafter to answer who-is-this as a representative and to stop a loop', () => {
     const identity = buildInboxThreadContext(
       lead({

@@ -2,6 +2,12 @@ import { waSendableHandle } from '@/lib/channels/sendable-handle'
 import { AppError } from '@/lib/errors'
 import { createId } from '@/lib/ids'
 import {
+  deliveredVideoDescription,
+  sessionReplyDraft,
+  videoAlreadyOnThread,
+} from '@/lib/inbox/attach-pitch-reply'
+import { leadSignalRole } from '@/lib/leads/lead-signal-role'
+import {
   diagnoseOutboundMediaFailure,
   draftRequestsMediaDelivery,
   resolveOutboundMediaFromDraft,
@@ -51,8 +57,15 @@ export async function scheduleLeadReply(input: {
     throw new AppError('validation', 'This chat is paused. Resume it before sending.')
   }
 
-  const rawDraft = (input.draft ?? lead.autoReply?.draft ?? lead.currentDraft ?? '').trim()
+  let rawDraft = (input.draft ?? lead.autoReply?.draft ?? lead.currentDraft ?? '').trim()
   const workspace = await getWorkspace(input.workspaceId)
+  const bookingLink = workspace?.docs.commercial.calendarLink.value?.trim() || ''
+  if (videoAlreadyOnThread(lead) && draftRequestsMediaDelivery(rawDraft)) {
+    rawDraft =
+      bookingLink && leadSignalRole(lead) !== 'shipper'
+        ? sessionReplyDraft(lead.name, bookingLink, deliveredVideoDescription(lead, workspace?.docs))
+        : rawDraft.replace(/^\[video(?::[^\]]+)?\]\s*/i, '').trim()
+  }
   const media = resolveOutboundMediaFromDraft(rawDraft, workspace?.docs ?? null)
   if (draftRequestsMediaDelivery(rawDraft) && !media) {
     const reason = diagnoseOutboundMediaFailure(rawDraft, workspace?.docs ?? null)

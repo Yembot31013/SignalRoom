@@ -35,6 +35,13 @@ describe('sales-os', () => {
     expect(off).toMatch(/Objections/)
   })
 
+  it('moves to a session once the pitch video is already sent', () => {
+    const text = salesOsInstructions({ stage: 'engaged', videoDelivered: true })
+    expect(text).toMatch(/do not send another/i)
+    expect(text).toMatch(/book a session/i)
+    expect(text.toLowerCase()).not.toMatch(/prefer video/)
+  })
+
   it('keeps the pitch clip off a shipper cadence', () => {
     const text = salesOsInstructions({ stage: 'quiet', signalRole: 'shipper' })
     expect(text.toLowerCase()).toMatch(/rider|number|contact/)

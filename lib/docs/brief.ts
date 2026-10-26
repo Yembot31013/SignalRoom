@@ -3,7 +3,6 @@ import type { ProjectDocs } from '@/lib/schemas'
 
 /** Lean brief for evaluate / tight contexts — positioning + voice + playbook neverDo. */
 export function projectBriefCompact(docs: ProjectDocs): string {
-  const readyVideos = listReadyProjectVideos(docs)
   const lines = [
     docs.company.name.value ? `Brand: ${docs.company.name.value}` : '',
     docs.positioning.oneLiner.value ? `Offer: ${docs.positioning.oneLiner.value}` : '',
@@ -24,9 +23,7 @@ export function projectBriefCompact(docs: ProjectDocs): string {
     docs.commercial.calendarLink.value
       ? `Booking (reply-stage only): ${docs.commercial.calendarLink.value}`
       : '',
-    readyVideos.length > 0
-      ? `Outreach videos ready (not first cold DM): ${readyVideos.map((row) => row.title).join(', ')}`
-      : '',
+    ...projectVideosBriefLines(docs),
   ]
   return lines.filter((line) => line.length > 0).join('\n')
 }

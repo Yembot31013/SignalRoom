@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { docsSearchIndex, projectBrief } from '@/lib/docs/brief'
+import { docsSearchIndex, projectBrief, projectBriefCompact } from '@/lib/docs/brief'
 import { emptyProjectDocs, filled } from '@/lib/docs/empty'
 import { docsInsights } from '@/lib/onboarding/extract'
 
@@ -69,5 +69,6 @@ describe('project brief', () => {
     expect(brief).toContain('Pitch video')
     expect(brief).toContain('https://blob.example/pitch.mp4')
     expect(docsSearchIndex(docs).some((item) => item.title === 'Video: Pitch video')).toBe(true)
+    expect(projectBriefCompact(docs)).toContain('Cold pitch on missed drop-offs.')
   })
 })

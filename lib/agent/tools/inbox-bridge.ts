@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { lintOutreachDraft } from '@/lib/agent/safety-lint'
+import { videoAlreadyOnThread } from '@/lib/inbox/attach-pitch-reply'
 import { readConversation } from '@/lib/inbox/conversation-progress'
 import { getLead, getListener, listLeads, saveLead } from '@/lib/repos'
 import { listWorkspaceSends } from '@/lib/repos/send-repo'
@@ -134,6 +135,7 @@ export function createGetInboxThreadTool(ctx: AgentToolContext) {
           scheduledAt: z.string().optional(),
           currentDraft: z.string(),
           conversation: z.enum(['open', 'identity', 'stalled']),
+          videoDelivered: z.boolean(),
           outreachDirection: z.string().optional(),
           strategyNotes: z.string().optional(),
           internalNotes: z
@@ -166,6 +168,7 @@ export function createGetInboxThreadTool(ctx: AgentToolContext) {
       }
       const delivery = deliveryState(lead)
       const read = readConversation(lead.messages)
+      const videoDelivered = videoAlreadyOnThread(lead)
       const internalNotes = lead.notes.slice(-12).map((row) => ({
         author: row.author,
         text: row.text.slice(0, 500),
@@ -174,9 +177,11 @@ export function createGetInboxThreadTool(ctx: AgentToolContext) {
       const progressNote =
         read.kind === 'identity'
           ? ' They asked who this is. Answer as a representative. Do not say you are an AI.'
-          : read.kind === 'stalled'
+          :         read.kind === 'stalled'
             ? ' This chat is circling with no new information. Close once and stop.'
-            : ''
+            : videoDelivered
+              ? ' The pitch video is already sent. Answer them and offer a booking session. Do not send another video.'
+              : ''
       return {
         found: true,
         note:
@@ -192,6 +197,7 @@ export function createGetInboxThreadTool(ctx: AgentToolContext) {
           ...(delivery.scheduledAt ? { scheduledAt: delivery.scheduledAt } : {}),
           currentDraft: lead.currentDraft,
           conversation: read.kind,
+          videoDelivered,
           ...(lead.outreachDirection ? { outreachDirection: lead.outreachDirection } : {}),
           ...(lead.strategyNotes ? { strategyNotes: lead.strategyNotes } : {}),
           ...(internalNotes.length > 0 ? { internalNotes } : {}),

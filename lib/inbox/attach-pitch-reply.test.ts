@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { pitchDeliveryDraft, replyShouldAttachPitch } from '@/lib/inbox/attach-pitch-reply'
+import {
+  clipWithholdsDetails,
+  finalizeSessionReply,
+  pitchDeliveryDraft,
+  replyShouldAttachPitch,
+  replyShouldOfferSession,
+  sessionReplyDraft,
+} from '@/lib/inbox/attach-pitch-reply'
 import type { Lead } from '@/lib/schemas'
 
 function lead(partial: Partial<Lead> = {}): Lead {
@@ -126,5 +133,49 @@ describe('replyShouldAttachPitch', () => {
         true,
       ),
     ).toBe(false)
+  })
+})
+
+describe('session after the pitch video', () => {
+  const booking = 'https://calendar.app.google/PuYvRHbrtadj3ihc6'
+
+  function afterVideo(latest = 'How did it work'): ReturnType<typeof lead> {
+    return lead({
+      messages: [
+        ...lead().messages,
+        {
+          id: 'vid',
+          sender: 'agent',
+          text: 'Here it is. About 90 seconds.',
+          time: '2026-10-26T16:53:00.000Z',
+          mediaKind: 'video',
+          mediaUrl: 'https://blob.example/pitch.mp4',
+        },
+        { id: 'ask', sender: 'lead', text: latest, time: '2026-10-26T17:28:00.000Z' },
+      ],
+    })
+  }
+
+  it('offers a session instead of another video once the clip is on the thread', () => {
+    const row = afterVideo()
+    expect(replyShouldAttachPitch(row, true)).toBe(false)
+    expect(replyShouldOfferSession(row, true)).toBe(true)
+    expect(replyShouldOfferSession(row, false)).toBe(false)
+    expect(replyShouldOfferSession(lead(), true)).toBe(false)
+    expect(replyShouldOfferSession(afterVideo('Not interested'), true)).toBe(false)
+    const pitchNote =
+      '83-second fleet pitch. Five traps. The clip asks them to reply "interested" for full details.'
+    expect(clipWithholdsDetails(pitchNote)).toBe(true)
+    const draft = sessionReplyDraft('Mrs. O', booking, pitchNote)
+    expect(draft).toContain(booking)
+    expect(draft).toMatch(/leaves the full details open/i)
+    expect(draft.toLowerCase()).not.toMatch(/short version of how it works/)
+    expect(draft).not.toMatch(/\[Video\]/i)
+    expect(
+      sessionReplyDraft('Ada', booking, 'A how it works walkthrough of the product.'),
+    ).toMatch(/short version of how it works/i)
+    expect(finalizeSessionReply("[Video] Here's a quick video showing how it works.", 'Mrs. O', booking, pitchNote)).toBe(
+      draft,
+    )
   })
 })

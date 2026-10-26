@@ -10,7 +10,14 @@ import { toChatPunctuation, usableSignalText } from '@/lib/agent/usable-signal-t
 import { compactLearningsBlock } from '@/lib/agent/learnings-brief'
 import { followUpVideoSoftAsset, listReadyProjectVideos } from '@/lib/docs/project-videos'
 import { projectBriefCompact } from '@/lib/docs/brief'
-import { pitchDeliveryDraft, replyShouldAttachPitch } from '@/lib/inbox/attach-pitch-reply'
+import {
+  deliveredVideoDescription,
+  finalizeSessionReply,
+  pitchDeliveryDraft,
+  replyShouldAttachPitch,
+  replyShouldOfferSession,
+  videoAlreadyOnThread,
+} from '@/lib/inbox/attach-pitch-reply'
 import {
   disclosesAutomation,
   readConversation,
@@ -224,7 +231,11 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
     lead.outreachDirection || lead.signalContext || lastLeadText,
     lastLeadText,
   )
-  const includeBooking = Boolean(bookingLink && replyWantsBookingLink(recentLeadBlob))
+  const offerSession = replyShouldOfferSession(lead, Boolean(bookingLink))
+  const heard = deliveredVideoDescription(lead, workspace?.docs)
+  const includeBooking = Boolean(
+    bookingLink && (offerSession || replyWantsBookingLink(recentLeadBlob)),
+  )
   const orgName = workspace?.docs.company.name.value?.trim() || ''
   const read = readConversation(lead.messages)
   if (read.kind === 'identity') {
@@ -278,22 +289,38 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
           outreachVoiceInstructions(channel, {
             docs: workspace.docs,
             stage: 'reply',
+            ...(videoAlreadyOnThread(lead) ? { videoDelivered: true } : {}),
           }),
           'Return ONLY the message body the operator would send 1:1. No quotes, no markdown fences, no commentary.',
           'This is a REPLY in an ongoing 1:1. Ground ONLY on their latest messages + the thread context + the brief.',
           'Convert interest like an expert peer: acknowledge → give a concrete next step → soft ask. Do not race to book a meeting.',
           'If they are confused, say the advert is gone/old, or push back: acknowledge, clarify briefly, do NOT push a calendar link or keep pitching the stale angle.',
           'If they declined or said wrong number: do not write a sales pitch.',
-          pitchVideo && replyShouldAttachPitch(lead, true)
-            ? 'They already replied and the pitch video has not been sent. The message MUST start with [Video] and one short caption so the file is attached. Do not ask if they want the video. Do not say "would that be helpful" or "would you like me to send it".'
-            : pitchVideo
-              ? `Pitch/outreach video ready (${pitchVideo.title}). On a first touch you may mention it. Once they have replied, deliver it with [Video] plus a caption — do not ask permission again.`
-              : '',
-          includeBooking
-            ? `They clearly asked for a call/meeting — you MAY include this booking link once: ${bookingLink}`
-            : bookingLink
-              ? `Booking link exists but they have NOT clearly asked for a call/meeting yet — do NOT include ${bookingLink} or any calendar URL. Offer the video or one concrete idea instead.`
-              : 'Do not invent a calendar/booking link.',
+          offerSession
+            ? [
+                `The pitch video is already on the thread. Do not use [Video] and do not offer another video.`,
+                heard
+                  ? `What the clip already said (answer from this, do not paste the script): ${heard.slice(0, 4000)}`
+                  : '',
+                `If the clip left the full details for later, do not tell them the clip already explained how it works.`,
+                `Answer their latest message in one or two lines from that note, then include this booking link once so they can book a session and ask questions: ${bookingLink}`,
+              ]
+                .filter(Boolean)
+                .join(' ')
+            : pitchVideo && replyShouldAttachPitch(lead, true)
+              ? 'They already replied and the pitch video has not been sent. The message MUST start with [Video] and one short caption so the file is attached. Do not ask if they want the video. Do not say "would that be helpful" or "would you like me to send it".'
+              : videoAlreadyOnThread(lead)
+                ? 'The pitch video is already on the thread. Do not use [Video] and do not offer another video. Answer in text.'
+                : pitchVideo
+                  ? `Pitch/outreach video ready (${pitchVideo.title}). On a first touch you may mention it. If it is not on the thread yet and they have replied, deliver it with [Video] plus a caption — do not ask permission again.`
+                  : '',
+          offerSession
+            ? ''
+            : includeBooking
+              ? `They clearly asked for a call/meeting — you MAY include this booking link once: ${bookingLink}`
+              : bookingLink
+                ? `Booking link exists but they have NOT clearly asked for a call/meeting yet — do NOT include ${bookingLink} or any calendar URL. Offer the video or one concrete idea instead.`
+                : 'Do not invent a calendar/booking link.',
           `Thread labels are a fixed catalog — reuse only: ${fixedThreadLabelCatalog()}. Never invent a new status name.`,
           'Honor Operator learnings when they conflict with the brief.',
         ]
@@ -322,7 +349,9 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
     }
   }
 
-  if (!softReply && replyShouldAttachPitch(lead, Boolean(pitchVideo))) {
+  if (offerSession && bookingLink) {
+    draft = finalizeSessionReply(draft, lead.name, bookingLink, heard)
+  } else if (!softReply && replyShouldAttachPitch(lead, Boolean(pitchVideo))) {
     draft = pitchDeliveryDraft(lead.name)
   }
 
