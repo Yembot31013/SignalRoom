@@ -49,6 +49,21 @@ export async function cancelScheduledSend(
   }
 }
 
+/** Stop queued sends for one lead. Used when the operator deletes our message on WhatsApp. */
+export async function cancelQueuedSendsForLead(
+  lead: { id: string; workspaceId: string },
+  reason: string,
+): Promise<number> {
+  const sends = await listWorkspaceSends(lead.workspaceId)
+  let cancelled = 0
+  for (const row of sends) {
+    if (row.leadId !== lead.id || !CANCELABLE.has(row.status)) continue
+    const result = await cancelScheduledSend(lead.workspaceId, row.id, reason)
+    if (result.ok && result.status === 'blocked') cancelled += 1
+  }
+  return cancelled
+}
+
 /** Cancel every queued / deferred / in-flight send for the workspace. */
 export async function cancelAllQueuedSends(
   workspaceId: string,

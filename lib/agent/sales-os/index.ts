@@ -12,6 +12,8 @@ export type SalesOsContext = {
   docs?: ProjectDocs | null
   stage?: OutreachStage | SalesOsStage
   channel?: 'whatsapp' | 'telegram'
+  /** Mind role. Shippers collect a contact; they do not get the pitch clip. */
+  signalRole?: string | null
 }
 
 /** Map outreach / inbox stages onto Sales OS cadence labels. */
@@ -47,6 +49,7 @@ export function insightHook(docs?: ProjectDocs | null): string {
  */
 export function salesOsInstructions(ctx: SalesOsContext): string {
   const stage = resolveSalesOsStage(ctx.stage)
+  const shipper = (ctx.signalRole ?? '').trim().toLowerCase() === 'shipper'
   const docs = ctx.docs
   const verified = verifiedProofClaims(docs)
   const challengerOn = softChallengerEnabled(docs)
@@ -54,16 +57,33 @@ export function salesOsInstructions(ctx: SalesOsContext): string {
 
   const lines = [
     'Sales OS (Operator learnings still win on conflict):',
-    '- One idea per message. Earn a reply before deepening. Soft CTA. Video before calendar. Never invent prices, customers, or partners.',
-    cadenceLine(stage),
+    shipper
+      ? '- One idea per message. This lead is a shipper: ask if they got a rider and take that contact. No pitch video, no calendar.'
+      : '- One idea per message. Earn a reply before deepening. Soft CTA. Video before calendar. Never invent prices, customers, or partners.',
+    cadenceLine(stage, shipper),
     evidenceLine(verified),
     challengerLine(challengerOn, hook, stage),
-    objectionLine(docs),
+    objectionLine(docs, shipper),
   ]
   return lines.filter(Boolean).join('\n')
 }
 
-function cadenceLine(stage: SalesOsStage): string {
+function cadenceLine(stage: SalesOsStage, shipper: boolean): string {
+  if (shipper) {
+    switch (stage) {
+      case 'first':
+        return '- Cadence=first: ask if they got a rider yet. If yes, ask for the number. No video. No calendar.'
+      case 'quiet':
+        return '- Cadence=quiet: one check — did a rider already help? If yes, take the number. If not, offer to close. No clip.'
+      case 'engaged':
+      case 'hot':
+        return '- Cadence=engaged: if they found someone, take the contact. If still looking, one short check. No pitch video.'
+      case 'booking':
+        return '- Cadence=booking: still no calendar. Thank them and take the rider number if they have it.'
+      default:
+        return ''
+    }
+  }
   switch (stage) {
     case 'first':
       return '- Cadence=first: light value + soft ask. No calendar. No deep pitch dump.'
@@ -106,10 +126,12 @@ function challengerLine(
 }
 
 /** Generic objection micro-moves; optional docs.voice.objections body. */
-function objectionLine(docs?: ProjectDocs | null): string {
+function objectionLine(docs: ProjectDocs | null | undefined, shipper: boolean): string {
   const fromDocs = docs?.voice?.objections?.value?.trim()
   const lines = [
-    '- Objections (one short chat reply, then soft ask): price→outcome from brief; status quo→one gap; competitor→Verified diffs only; timing→async clip + door open.',
+    shipper
+      ? '- Objections: one short reply, then ask for the rider number if they have one. No clip.'
+      : '- Objections (one short chat reply, then soft ask): price→outcome from brief; status quo→one gap; competitor→Verified diffs only; timing→async clip + door open.',
   ]
   if (fromDocs) {
     lines.push(`- Workspace objection notes: ${clamp(fromDocs, 280)}`)

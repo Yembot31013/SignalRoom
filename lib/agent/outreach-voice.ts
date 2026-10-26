@@ -45,6 +45,7 @@ export function outreachVoiceInstructions(
   },
 ): string {
   const label = channel === 'telegram' ? 'Telegram' : 'WhatsApp'
+  const shipper = (options?.signalRole ?? '').trim().toLowerCase() === 'shipper'
   const base = [
     `${label} 1:1 voice (short, clean, human chat — never email prose):`,
     '- Length budget (hard): first DM ≤ ~420 characters total; value line ≤ ~100 characters. Follow-up ≤ ~260. Write so it already fits — never paste a long brief and cut it with “…” mid-word.',
@@ -57,11 +58,21 @@ export function outreachVoiceInstructions(
     '- Too much copy kills replies. No walls of text, no "Dear…", no "Best regards", no pitch decks, no multi-paragraph essays.',
     '- Skip em dashes and double hyphens. Use commas or a new line. Never end a draft with ellipsis because you ran out of space.',
     '- Never pitch in the group. Never invent prices, customers, or calendar URLs.',
-    '- First DM: light value + soft ask. No calendar/booking link. Hold one-pagers / deep pitch / video until they reply when the ask is just a confirm.',
-    '- Follow-up (after quiet days): shorter bump; invite a yes or a clear no — still no calendar. If an outreach video is in the brief, offer that short clip as a soft nudge (more reason not to ignore) — do not paste a long transcript.',
-    '- After they engage: answer briefly. Prefer a short pitch/explainer video (when in the brief) before any calendar link — earn the next step, do not assume they want a meeting.',
-    '- When delivering that video file now (not just offering), start the draft with `[Video]` then a short caption (always include a caption so WhatsApp and the inbox match). Never paste the raw video URL — the pipeline attaches the file.',
-    '- Booking/calendar link ONLY when they clearly ask for a call, demo, meeting, or say yes to booking. Soft clarifications (“ok”, “tell me more”, “we also handle X”) are NOT booking cues — offer the video / one concrete idea instead.',
+    shipper
+      ? '- First DM: ask if they got a rider yet. If yes, ask for the number. No product pitch and no video.'
+      : '- First DM: light value + soft ask. No calendar/booking link. Hold one-pagers / deep pitch / video until they reply when the ask is just a confirm.',
+    shipper
+      ? '- Follow-up (after quiet days): ask if they got a rider yet. If yes, ask for that number. No video, no calendar.'
+      : '- Follow-up (after quiet days): shorter bump; invite a yes or a clear no — still no calendar. If an outreach video is in the brief, offer that short clip as a soft nudge (more reason not to ignore) — do not paste a long transcript.',
+    shipper
+      ? '- After they engage: if a rider helped, take the number. Do not offer a video or calendar.'
+      : '- After they engage: answer briefly. Prefer a short pitch/explainer video (when in the brief) before any calendar link — earn the next step, do not assume they want a meeting.',
+    shipper
+      ? '- Do not send a video file or a booking link on this thread.'
+      : '- When delivering that video file now (not just offering), start the draft with `[Video]` then a short caption (always include a caption so WhatsApp and the inbox match). Never paste the raw video URL — the pipeline attaches the file.',
+    shipper
+      ? '- If they share a rider number, thank them and stop. Never invent a number.'
+      : '- Booking/calendar link ONLY when they clearly ask for a call, demo, meeting, or say yes to booking. Soft clarifications (“ok”, “tell me more”, “we also handle X”) are NOT booking cues — offer the video / one concrete idea instead.',
     '- Never dump a feature list + calendar in one breath. Sound like a sharp peer converting interest, not a bot racing to book.',
     '- Use workspace First DM / Do say / Never say / Booking fields when present. Personalize with grounded company/role/city — never invent facts.',
   ].join('\n')
@@ -69,6 +80,7 @@ export function outreachVoiceInstructions(
     docs: options?.docs,
     stage: options?.stage,
     channel,
+    signalRole: options?.signalRole,
   })
   const roleHints = outreachRoleVoiceHints(options?.signalRole)
   return [base, salesOs, roleHints].filter(Boolean).join('\n')
@@ -87,9 +99,11 @@ export function outreachRoleVoiceHints(signalRole?: string | null): string {
   }
   if (role === 'shipper') {
     return [
-      'Role addendum (shipper — only for this lead):',
+      'Role addendum (shipper — only for this lead; overrides any clip / one-pager / pitch offer):',
+      '- Goal is the contact of whoever moved the package, not a product pitch.',
+      '- Ask if they got a rider yet. If yes, ask for that person\'s number. If not, one soft "still looking?" then stop.',
       '- You may lightly ground on a real route/load detail if it is concrete — never invent one.',
-      '- Keep the ask soft; do not dump a product feature list.',
+      '- Never offer a pitch video, clip, one-pager, feature list, or calendar. Never pitch fleet software.',
     ].join('\n')
   }
   return ''
@@ -111,6 +125,10 @@ export function composeHeuristicOutreachDraft(input: OutreachDraftInput): string
   const hook = personalHook(input)
   const seed = `${input.memberName}|${input.pain}|${input.signalQuote ?? ''}|${input.signalRole ?? ''}|${stage}`
   const fleetish = isFleetish(input)
+
+  if (isShipper(input)) {
+    return toChatPunctuation(composeShipperDraft(input, first, seed))
+  }
 
   const draft =
     stage === 'followup'
@@ -218,7 +236,49 @@ function isWeakSignal(signal: string): boolean {
   return false
 }
 
+function isShipper(input: OutreachDraftInput): boolean {
+  return (input.signalRole ?? '').trim().toLowerCase() === 'shipper'
+}
+
+function composeShipperDraft(input: OutreachDraftInput, first: string, seed: string): string {
+  const stage = input.stage ?? 'first'
+  if (stage === 'followup') {
+    return [`Hi ${first}, quick check.`, pickVariant(SHIPPER_FOLLOWUP_CTAS, seed)].join('\n')
+  }
+  if (stage === 'reply') {
+    return [`Hi ${first}, thanks.`, pickVariant(SHIPPER_REPLY_CTAS, seed)].join('\n')
+  }
+  return [`Hi ${first}, ${shipperHook(input)}.`, pickVariant(SHIPPER_FIRST_CTAS, seed)].join('\n')
+}
+
+function shipperHook(input: OutreachDraftInput): string {
+  const signal = usableSignalText(input.signalQuote || input.pain, '')
+  if (signal && !isWeakSignal(signal)) {
+    return `caught your note on ${clampPhrase(signal, 70)}`
+  }
+  return 'quick one on that delivery'
+}
+
+const SHIPPER_FIRST_CTAS: CtaTemplate[] = [
+  () => 'Did you get a rider yet? If yes, their number is enough.',
+  () => 'Still looking, or did someone already take it? If they did, drop their contact.',
+  () => 'If a rider already helped, mind sharing their number?',
+]
+
+const SHIPPER_FOLLOWUP_CTAS: CtaTemplate[] = [
+  () => 'Did you get a rider yet? If yes, their number is enough.',
+  () => 'Still looking, or did someone already take it? If they did, drop their contact.',
+  () => 'If that move is covered, their WhatsApp number helps. If not, say so and I will close this.',
+  () => 'If a rider already helped, mind sharing their number? If not, all good.',
+]
+
+const SHIPPER_REPLY_CTAS: CtaTemplate[] = [
+  () => 'If someone already took it, drop their number here.',
+  () => 'If you are still looking, say so. If a rider helped, their contact is enough.',
+]
+
 function isFleetish(input: OutreachDraftInput): boolean {
+  if (isShipper(input)) return false
   const blob = [
     input.signalRole,
     input.role,

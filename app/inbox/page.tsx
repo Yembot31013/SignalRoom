@@ -11,7 +11,9 @@ import {
   MessageSquareText,
   PanelRight,
   PanelRightClose,
+  Pause,
   Phone,
+  Play,
   Search,
   SendHorizontal,
   Star,
@@ -67,6 +69,7 @@ type LeadRow = {
   starred?: boolean
   unread?: boolean
   flaggedAsHot?: boolean
+  outreachPaused?: boolean
   notes?: Array<{ id: string; author: string; text: string; time: string }>
   telegramAccessHash?: string
   autoReply?: { scheduledAt: string; draft: string }
@@ -435,6 +438,32 @@ function InboxContent() {
     }
   }
 
+  async function patchLead(leadId: string, body: Record<string, unknown>) {
+    const response = await fetch(`/api/leads/${leadId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const envelope = readApiEnvelope(await response.json())
+    if (!response.ok || !envelope?.success) {
+      throw new Error(envelope?.error ?? 'Could not update this chat.')
+    }
+    await mutate()
+  }
+
+  async function togglePaused(leadId: string, outreachPaused: boolean) {
+    setSendError(null)
+    try {
+      await patchLead(leadId, { outreachPaused })
+    } catch (caught) {
+      setSendError(caught instanceof Error ? caught.message : 'Could not pause this chat.')
+    }
+  }
+
+  async function holdOutbound(leadId: string, holdOutbound: boolean) {
+    await patchLead(leadId, { holdOutbound })
+  }
+
   async function toggleStarred(leadId: string, starred: boolean) {
     await mutate(
       (current) =>
@@ -449,14 +478,7 @@ function InboxContent() {
       { revalidate: false },
     )
     try {
-      const response = await fetch(`/api/leads/${leadId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ starred }),
-      })
-      const envelope = readApiEnvelope(await response.json())
-      if (!response.ok || !envelope?.success) throw new Error('star failed')
-      await mutate()
+      await patchLead(leadId, { starred })
     } catch {
       await mutate()
     }
@@ -588,6 +610,10 @@ function InboxContent() {
     }
     if (failure?.needsPeerWarm) {
       setSendError('Prepare contact first — Send now stays disabled until Telegram peer is ready.')
+      return
+    }
+    if (selected.outreachPaused) {
+      setSendError('This chat is paused. Resume it before sending.')
       return
     }
     const body = draft.trim() || selected.currentDraft?.trim() || ''
@@ -1010,6 +1036,19 @@ function InboxContent() {
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void togglePaused(selected.id, !selected.outreachPaused)}
+                    className={classNames(
+                      'flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-bold shadow-2xs',
+                      selected.outreachPaused
+                        ? 'border-[#e2b72f] bg-[#fff4c9] text-[#7d5600] dark:bg-[#332608] dark:text-[#fcd34d]'
+                        : 'border-[var(--border)] bg-white text-[var(--ink)] dark:border-[#2a2a30] dark:bg-[#161619] dark:text-white',
+                    )}
+                  >
+                    {selected.outreachPaused ? <Play size={12} /> : <Pause size={12} />}
+                    {selected.outreachPaused ? 'Resume' : 'Pause'}
+                  </button>
                   <ThreadLabelMenu
                     leadId={selected.id}
                     value={displayThreadLabel({
@@ -1059,6 +1098,12 @@ function InboxContent() {
                 </div>
               </div>
             </header>
+
+            {selected.outreachPaused ? (
+              <div className="shrink-0 border-b border-[#e2b72f] bg-[#fff8ec] px-6 py-2 text-[11px] font-semibold text-[#7d5600] dark:border-[#3a3010] dark:bg-[#1c1c20] dark:text-[#fcd34d]">
+                Chat paused. Nothing queued will send until you resume.
+              </div>
+            ) : null}
 
             {pendingApproval ? (
               <div className="shrink-0 space-y-3 border-b border-[var(--border)] bg-[#fff8ec] px-6 py-4 dark:border-[#222226] dark:bg-[#1c1c20]">
@@ -1277,9 +1322,9 @@ function InboxContent() {
                         </p>
                       ) : (
                         <p className="mt-1 px-2 text-[10px] text-[var(--muted)]">
-                          AI queues this for your{' '}
-                          {selected.channel === 'telegram' ? 'Telegram' : 'WhatsApp'} window
-                          (sooner when they sound hot). Edit to change it, or Send now.
+                          {composerEditing
+                            ? 'Send is held until you finish editing.'
+                            : `AI queues this for your ${selected.channel === 'telegram' ? 'Telegram' : 'WhatsApp'} window (sooner when they sound hot). Edit holds the send. Pause stops the chat.`}
                         </p>
                       )}
                       {warmNotice ? (
@@ -1300,6 +1345,7 @@ function InboxContent() {
                                   selected.autoReply?.draft || selected.currentDraft || draft,
                                 )
                                 setComposerEditing(false)
+                                void holdOutbound(selected.id, false).catch(() => undefined)
                               }}
                               className="rounded-full border border-[var(--border)] px-3 py-1.5 text-[11px] font-bold dark:border-[#333]"
                             >
@@ -1324,12 +1370,21 @@ function InboxContent() {
                                 // Peer not ready — save draft locally only, do not queue send.
                                 if (sendNowBlockedForPeer) {
                                   setComposerEditing(false)
+                                  void holdOutbound(selected.id, false).catch(() => undefined)
                                   return
                                 }
                                 void queueOrSendReply('schedule')
                                 return
                               }
-                              setComposerEditing(true)
+                              void holdOutbound(selected.id, true)
+                                .then(() => setComposerEditing(true))
+                                .catch((caught: unknown) => {
+                                  setSendError(
+                                    caught instanceof Error
+                                      ? caught.message
+                                      : 'Could not hold the send.',
+                                  )
+                                })
                             }}
                             className="rounded-full border border-[var(--border)] px-3 py-1.5 text-[11px] font-bold disabled:opacity-40 dark:border-[#333]"
                           >
@@ -1350,7 +1405,8 @@ function InboxContent() {
                                 warmBusy ||
                                 !hasReplyDraftBody ||
                                 sendFailureBlocksComposer ||
-                                sendNowBlockedForPeer
+                                sendNowBlockedForPeer ||
+                                Boolean(selected.outreachPaused)
                               }
                               onClick={() => void queueOrSendReply('now')}
                               className="rounded-full bg-[var(--ink)] px-3 py-1.5 text-[11px] font-black text-white disabled:opacity-40 dark:bg-white dark:text-[#0c0c0e]"

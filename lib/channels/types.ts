@@ -41,7 +41,7 @@ export type ParsedWebhookEvent =
       replyToId?: string
       replyToText?: string
     }
-  | { kind: 'deleted'; externalId: string }
+  | { kind: 'deleted'; externalId: string; alternateIds?: string[] }
   | { kind: 'receipt'; externalId: string; status: DeliveryStatus; alternateIds?: string[] }
 
 export type ChannelGroupInfo = {

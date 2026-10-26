@@ -10,6 +10,7 @@ import { toChatPunctuation, usableSignalText } from '@/lib/agent/usable-signal-t
 import { compactLearningsBlock } from '@/lib/agent/learnings-brief'
 import { followUpVideoSoftAsset, listReadyProjectVideos } from '@/lib/docs/project-videos'
 import { projectBriefCompact } from '@/lib/docs/brief'
+import { pitchDeliveryDraft, replyShouldAttachPitch } from '@/lib/inbox/attach-pitch-reply'
 import { replyWantsBookingLink } from '@/lib/inbox/composer-draft'
 import { fixedThreadLabelCatalog } from '@/lib/inbox/thread-labels'
 import { getKv } from '@/lib/kv'
@@ -36,6 +37,15 @@ export async function ensureLeadReplyDraft(leadId: string): Promise<EnsureReplyD
   let lead = await getLead(leadId)
   if (!lead) {
     return { draft: '', generated: false, blocked: true, reasons: ['Lead not found'] }
+  }
+  if (lead.outreachPaused) {
+    return {
+      draft: lead.autoReply?.draft?.trim() || lead.currentDraft.trim(),
+      generated: false,
+      blocked: false,
+      reasons: ['paused'],
+      scheduledAt: lead.autoReply?.scheduledAt ?? null,
+    }
   }
 
   // Heal threads where inbound landed but a quiet follow-up ETA (5–6d) was left behind.
@@ -260,9 +270,11 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
           'Convert interest like an expert peer: acknowledge → give a concrete next step → soft ask. Do not race to book a meeting.',
           'If they are confused, say the advert is gone/old, or push back: acknowledge, clarify briefly, do NOT push a calendar link or keep pitching the stale angle.',
           'If they declined or said wrong number: do not write a sales pitch.',
-          pitchVideo
-            ? `Pitch/outreach video ready (${pitchVideo.title}). Prefer offering that short clip before any calendar link when they have not clearly asked for a call/meeting.`
-            : '',
+          pitchVideo && replyShouldAttachPitch(lead, true)
+            ? 'They already replied and the pitch video has not been sent. The message MUST start with [Video] and one short caption so the file is attached. Do not ask if they want the video. Do not say "would that be helpful" or "would you like me to send it".'
+            : pitchVideo
+              ? `Pitch/outreach video ready (${pitchVideo.title}). On a first touch you may mention it. Once they have replied, deliver it with [Video] plus a caption — do not ask permission again.`
+              : '',
           includeBooking
             ? `They clearly asked for a call/meeting — you MAY include this booking link once: ${bookingLink}`
             : bookingLink
@@ -294,6 +306,10 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
     } catch {
       // keep heuristic
     }
+  }
+
+  if (!softReply && replyShouldAttachPitch(lead, Boolean(pitchVideo))) {
+    draft = pitchDeliveryDraft(lead.name)
   }
 
   // Hard guard — never leak calendar when the reply was not a booking ask.

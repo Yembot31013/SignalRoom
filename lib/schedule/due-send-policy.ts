@@ -27,6 +27,7 @@ export function shouldTrackInDueIndex(status: ScheduledSend['status']): boolean 
  * - sending stuck longer than STALE_SENDING_MS (crash recovery)
  */
 export function isDueForDelivery(row: ScheduledSend, nowMs: number = Date.now()): boolean {
+  if (row.held) return false
   if (row.status === 'queued' || row.status === 'deferred') {
     return Date.parse(row.notBefore) <= nowMs
   }

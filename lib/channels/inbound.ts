@@ -24,6 +24,8 @@ import {
   saveMember,
 } from '@/lib/repos'
 import { deriveInboxStatus, inboxThreadLabel } from '@/lib/channels/inbox-status'
+import { cancelQueuedSendsForLead } from '@/lib/schedule/cancel-send'
+import { sameTextRecently } from '@/lib/schedule/engaged-nudge'
 import {
   resolveThreadLabelAfterInbound,
   resolveThreadLabelAfterOutbound,
@@ -68,7 +70,8 @@ export async function ingestWebhookEvent(
     return ingestInboundMessage(channel, event.message)
   }
   if (event.kind === 'deleted') {
-    const marked = await markDeleted(channel, event.externalId)
+    const ids = [event.externalId, ...(event.alternateIds ?? [])]
+    const marked = await markDeleted(channel, ids)
     logger.info('webhook.ingest', marked ? 'deleted message marked' : 'drop — delete with no anchor', {
       channel,
       externalId: event.externalId,
@@ -96,7 +99,7 @@ export async function ingestWebhookEvent(
     // Phone send into an existing SignalRoom thread — mirror as sender "me".
     if (event.kind === 'sent') {
       const phone = await ingestPhoneOutbound(channel, event)
-      if (phone.accepted) return phone
+      if (phone.accepted || phone.duplicate) return phone
     }
     logger.info('webhook.ingest', `drop — ${event.kind} with no system anchor`, {
       channel,
@@ -380,6 +383,10 @@ async function ingestPhoneOutbound(
   if (!(await claimMessage(channel, event.externalId))) {
     return { accepted: false, duplicate: true, reason: 'duplicate' }
   }
+  // Wasender echoes our own send with a different id. That is not a second message.
+  if (sameTextRecently(lead, text, 30 * 60 * 1000, Date.parse(event.sentAt) || Date.now())) {
+    return { accepted: false, duplicate: true, reason: 'echo_of_system_send' }
+  }
   await appendLeadMessage(lead.id, {
     id: event.externalId,
     sender: 'me',
@@ -412,26 +419,50 @@ async function claimMessage(channel: 'whatsapp' | 'telegram', externalId: string
   return Boolean(first)
 }
 
-async function markDeleted(channel: 'whatsapp' | 'telegram', externalId: string): Promise<boolean> {
+async function markDeleted(channel: 'whatsapp' | 'telegram', ids: string[]): Promise<boolean> {
   const deletedAt = nowIso()
-  const anchor = await readAnchor(channel, externalId)
-  if (!anchor) return false
-  if (anchor.kind === 'member') {
-    const members = await membersMaybe(anchor.id)
-    if (!members) return false
-    await saveMember({
-      ...members,
-      messages: members.messages.map((item) =>
-        item.id === externalId ? { ...item, deletedAt } : item,
-      ),
-    })
-    if (members.inboxLeadId) {
-      await patchLeadMessage(members.inboxLeadId, externalId, { deletedAt })
+  const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))]
+  const leadIds = new Set<string>()
+  let marked = false
+  for (const externalId of unique) {
+    const anchor = await readAnchor(channel, externalId)
+    if (!anchor) continue
+    if (anchor.kind === 'member') {
+      const members = await membersMaybe(anchor.id)
+      if (!members) continue
+      await saveMember({
+        ...members,
+        messages: members.messages.map((item) =>
+          item.id === externalId ? { ...item, deletedAt } : item,
+        ),
+      })
+      if (members.inboxLeadId) {
+        await patchLeadMessage(members.inboxLeadId, externalId, { deletedAt })
+        leadIds.add(members.inboxLeadId)
+      }
+      marked = true
+      continue
     }
-    return true
+    await patchLeadMessage(anchor.id, externalId, { deletedAt })
+    leadIds.add(anchor.id)
+    marked = true
   }
-  await patchLeadMessage(anchor.id, externalId, { deletedAt })
-  return true
+  for (const leadId of leadIds) {
+    const lead = await getLead(leadId)
+    if (!lead) continue
+    const revokedOurs = lead.messages.some(
+      (row) =>
+        unique.includes(row.id) &&
+        row.deletedAt &&
+        (row.sender === 'agent' || row.sender === 'me'),
+    )
+    if (!revokedOurs) continue
+    await cancelQueuedSendsForLead(
+      lead,
+      'Deleted on WhatsApp — queued send stopped',
+    )
+  }
+  return marked
 }
 
 async function markDelivery(

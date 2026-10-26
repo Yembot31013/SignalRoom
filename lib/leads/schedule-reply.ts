@@ -47,6 +47,9 @@ export async function scheduleLeadReply(input: {
   if ((lead.leadApproval ?? 'pending') === 'pending') {
     throw new AppError('validation', 'Approve the first DM before scheduling a reply.')
   }
+  if (lead.outreachPaused) {
+    throw new AppError('validation', 'This chat is paused. Resume it before sending.')
+  }
 
   const rawDraft = (input.draft ?? lead.autoReply?.draft ?? lead.currentDraft ?? '').trim()
   const workspace = await getWorkspace(input.workspaceId)

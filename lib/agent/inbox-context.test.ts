@@ -98,7 +98,7 @@ describe('buildInboxThreadContext', () => {
     expect(text).toContain('https://blob.example/pitch.mp4')
     expect(text).toMatch(/before booking|quiet follow-ups/i)
     expect(text).toMatch(/never as the first cold DM/i)
-    expect(text).toMatch(/do not assume they want a meeting|Prefer an outreach video/i)
+    expect(text).toMatch(/\[Video\]|do not ask if they want it/i)
     expect(text).toMatch(/\[Video\]/)
     expect(text).toMatch(/caption required|short caption/i)
   })
@@ -114,6 +114,38 @@ describe('buildInboxThreadContext', () => {
     expect(text).not.toMatch(/explee/i)
     expect(text).toContain('Ops')
     expect(text).toContain('Fleet Co')
+  })
+
+  it('keeps the pitch video off a shipper thread', () => {
+    const text = buildInboxThreadContext(
+      lead({
+        signalRole: 'shipper',
+        signalQuote: 'Mile 2 to Epe. Any rider please Dm',
+      }),
+      {
+        docs: {
+          commercial: { calendarLink: { value: '', source: 'user' } },
+          media: {
+            videos: {
+              pitch: {
+                url: 'https://blob.example/pitch.mp4',
+                description: 'Cold pitch.',
+                whenToUse: 'Quiet follow-up.',
+              },
+              productExplainer: { description: '', whenToUse: '' },
+              howItWorks: { description: '', whenToUse: '' },
+              socialProof: { description: '', whenToUse: '' },
+              objectionHandler: { description: '', whenToUse: '' },
+            },
+            customVideos: [],
+          },
+        } as never,
+      },
+    )
+    expect(text).toMatch(/shipper/i)
+    expect(text).toMatch(/number|contact/i)
+    expect(text).not.toContain('https://blob.example/pitch.mp4')
+    expect(text.toLowerCase()).not.toMatch(/offer that short clip/)
   })
 
   it('mentions thanking shared contacts and deduping schedule/sent', () => {

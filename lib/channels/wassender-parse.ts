@@ -11,7 +11,13 @@ const INBOUND_EVENTS = new Set([
 ])
 
 const SENT_EVENTS = new Set(['message.sent', 'messages.sent'])
-const DELETE_EVENTS = new Set(['messages.delete', 'message.deleted', 'messages.deleted'])
+const DELETE_EVENTS = new Set([
+  'messages.delete',
+  'message.deleted',
+  'messages.deleted',
+  'message.revoke',
+  'messages.revoke',
+])
 const RECEIPT_EVENTS = new Set(['message-receipt.update', 'messages.update'])
 
 export function parseWassenderWebhook(payload: unknown): ParsedWebhookEvent | null {
@@ -21,9 +27,16 @@ export function parseWassenderWebhook(payload: unknown): ParsedWebhookEvent | nu
   const ids = collectMessageIds(data, key)
   const externalId = ids[0] ?? ''
 
-  if (DELETE_EVENTS.has(event) || data.deleted === true) {
-    if (!externalId) return null
-    return { kind: 'deleted', externalId }
+  const message = isRecord(data.message) ? data.message : {}
+  if (DELETE_EVENTS.has(event) || data.deleted === true || isMessageRevoke(data, message)) {
+    const deleteIds = collectDeleteIds(data, key, message)
+    const deleteId = deleteIds[0]
+    if (!deleteId) return null
+    return {
+      kind: 'deleted',
+      externalId: deleteId,
+      ...(deleteIds.length > 1 ? { alternateIds: deleteIds.slice(1) } : {}),
+    }
   }
   // message.sent = Wasender accepted an outbound. Never treat messages.update as "sent" —
   // updates carry status 2/3/4 (server/delivered/read) and must stay receipts.
@@ -68,7 +81,7 @@ function parseInbound(
   const message = isRecord(data.message) ? data.message : {}
   const remoteJid = stringField(data, 'groupJid', 'remoteJid', 'chatId') || stringField(key, 'remoteJid')
   const fromMe = data.fromMe === true || key.fromMe === true
-  if (fromMe) return null
+  if (fromMe || isMessageRevoke(data, message)) return null
   const text = extractText(data, message)
   if (!text) return null
   // Prefer real phone (cleanedSenderPn / senderPn) over privacy LID remoteJid.
@@ -196,6 +209,48 @@ function receiptStatus(
   return null
 }
 
+/** Baileys revoke: protocol type 0, stub type 1, or a keys[] delete (including fromMe). */
+export function isMessageRevoke(
+  data: Record<string, unknown>,
+  message: Record<string, unknown>,
+): boolean {
+  const protocol = isRecord(message.protocolMessage)
+    ? message.protocolMessage
+    : isRecord(data.protocolMessage)
+      ? data.protocolMessage
+      : null
+  if (protocol) {
+    const type = protocol.type
+    if (type === 0 || type === '0' || type === 'REVOKE' || type === 'revoke') return true
+  }
+  const stub = data.messageStubType ?? message.messageStubType
+  if (stub === 1 || stub === '1' || stub === 'REVOKE') return true
+  const update = isRecord(data.update) ? data.update : null
+  if (update && (update.status === 'REVOKED' || update.status === 'revoke')) return true
+  return false
+}
+
+function collectDeleteIds(
+  data: Record<string, unknown>,
+  key: Record<string, unknown>,
+  message: Record<string, unknown>,
+): string[] {
+  const ids: string[] = []
+  const protocol = isRecord(message.protocolMessage) ? message.protocolMessage : null
+  if (protocol && isRecord(protocol.key)) {
+    ids.push(...collectMessageIds(protocol, protocol.key))
+  }
+  if (Array.isArray(data.keys)) {
+    for (const row of data.keys) {
+      if (!isRecord(row)) continue
+      const nestedKey = isRecord(row.key) ? row.key : row
+      ids.push(...collectMessageIds(row, nestedKey))
+    }
+  }
+  if (ids.length === 0) ids.push(...collectMessageIds(data, key))
+  return [...new Set(ids.filter((value) => value.length > 0))]
+}
+
 function extractText(data: Record<string, unknown>, message: Record<string, unknown>): string {
   const direct = stringField(data, 'messageBody', 'body', 'text', 'caption')
   if (direct) return direct
@@ -281,7 +336,8 @@ export function diagnoseWassenderIgnore(payload: unknown): string {
     return `unhandled_event:${event || 'unknown'}`
   }
 
-  if (DELETE_EVENTS.has(event) || data.deleted === true) {
+  const earlyMessage = isRecord(data.message) ? data.message : {}
+  if (DELETE_EVENTS.has(event) || data.deleted === true || isMessageRevoke(data, earlyMessage)) {
     return 'delete_missing_id'
   }
   if (SENT_EVENTS.has(event)) {

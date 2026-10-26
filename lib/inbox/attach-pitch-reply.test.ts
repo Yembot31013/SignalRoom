@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest'
+import { pitchDeliveryDraft, replyShouldAttachPitch } from '@/lib/inbox/attach-pitch-reply'
+import type { Lead } from '@/lib/schemas'
+
+function lead(partial: Partial<Lead> = {}): Lead {
+  return {
+    id: 'lead_1',
+    workspaceId: 'ws',
+    listenerId: 'lsn',
+    name: 'Mrs. O',
+    role: '',
+    company: 'Gofernets Jobs',
+    bio: '',
+    source: 'group',
+    listenerName: 'Jobs',
+    channel: 'whatsapp',
+    phone: '234801',
+    handle: '234801',
+    inboxStatus: 'needs-reply',
+    threadLabel: 'Interested',
+    flaggedAsHot: false,
+    preview: 'Hello',
+    timestamp: '2026-10-26T16:22:00.000Z',
+    unread: false,
+    starred: false,
+    intentScore: 60,
+    dealEstimate: '',
+    signalQuote: 'hiring riders',
+    signalContext: '',
+    reasons: ['fleet'],
+    currentDraft: '',
+    leadApproval: 'approved',
+    messages: [
+      {
+        id: 'm1',
+        sender: 'agent',
+        text: 'Still useful on your side?',
+        time: '2026-10-26T16:19:00.000Z',
+      },
+      { id: 'm2', sender: 'lead', text: 'Hello', time: '2026-10-26T16:22:00.000Z' },
+    ],
+    notes: [],
+    ...partial,
+  }
+}
+
+describe('replyShouldAttachPitch', () => {
+  it('attaches after any real reply when the file has not gone out', () => {
+    expect(replyShouldAttachPitch(lead(), true)).toBe(true)
+    expect(pitchDeliveryDraft('Mrs. O')).toMatch(/^\[Video\] /)
+    expect(pitchDeliveryDraft('Mrs. O').toLowerCase()).not.toMatch(/would that be helpful|like me to send/)
+  })
+
+  it('does not attach for a shipper, a hard no, a pause, or a video already on the thread', () => {
+    expect(replyShouldAttachPitch(lead({ signalRole: 'shipper' }), true)).toBe(false)
+    expect(replyShouldAttachPitch(lead(), false)).toBe(false)
+    expect(replyShouldAttachPitch(lead({ outreachPaused: true }), true)).toBe(false)
+    expect(
+      replyShouldAttachPitch(
+        lead({
+          messages: [
+            ...lead().messages,
+            {
+              id: 'm3',
+              sender: 'lead',
+              text: 'Not interested',
+              time: '2026-10-26T16:30:00.000Z',
+            },
+          ],
+        }),
+        true,
+      ),
+    ).toBe(false)
+    expect(
+      replyShouldAttachPitch(
+        lead({
+          messages: [
+            ...lead().messages,
+            {
+              id: 'm3',
+              sender: 'agent',
+              text: 'short look',
+              time: '2026-10-26T16:26:00.000Z',
+              mediaKind: 'video',
+              mediaUrl: 'https://blob.example/pitch.mp4',
+            },
+          ],
+        }),
+        true,
+      ),
+    ).toBe(false)
+  })
+})

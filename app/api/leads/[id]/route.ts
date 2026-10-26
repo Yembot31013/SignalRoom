@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { requireUserId } from '@/lib/auth/session'
 import { AppError, errorResponse, ok } from '@/lib/errors'
 import { getLead, saveLead } from '@/lib/repos'
+import { cancelQueuedSendsForLead } from '@/lib/schedule/cancel-send'
+import { setLeadOutboundHold } from '@/lib/schedule/edit-send'
 import { queueEngagedNudge } from '@/lib/schedule/engaged-nudge'
 import { threadLabelSchema } from '@/lib/schemas'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
@@ -13,6 +15,9 @@ const patchSchema = z.object({
   starred: z.boolean().optional(),
   flaggedAsHot: z.boolean().optional(),
   currentDraft: z.string().max(2000).optional(),
+  outreachPaused: z.boolean().optional(),
+  /** true = freeze queued sends while the composer is open. */
+  holdOutbound: z.boolean().optional(),
   note: z
     .object({
       text: z.string().min(1).max(2000),
@@ -45,6 +50,13 @@ export async function PATCH(request: Request, { params }: Params): Promise<Respo
         }
       : null
 
+    if (parsed.data.outreachPaused === true) {
+      await cancelQueuedSendsForLead(lead, 'Chat paused — queued send stopped')
+    }
+    if (parsed.data.holdOutbound !== undefined && parsed.data.outreachPaused !== true) {
+      await setLeadOutboundHold(lead, parsed.data.holdOutbound)
+    }
+
     const next = await saveLead({
       ...lead,
       ...(parsed.data.threadLabel ? { threadLabel: parsed.data.threadLabel } : {}),
@@ -55,6 +67,10 @@ export async function PATCH(request: Request, { params }: Params): Promise<Respo
       ...(parsed.data.currentDraft !== undefined
         ? { currentDraft: parsed.data.currentDraft }
         : {}),
+      ...(parsed.data.outreachPaused !== undefined
+        ? { outreachPaused: parsed.data.outreachPaused }
+        : {}),
+      ...(parsed.data.outreachPaused === true ? { autoReply: undefined } : {}),
       ...(note ? { notes: [...lead.notes, note].slice(-40) } : {}),
     })
 

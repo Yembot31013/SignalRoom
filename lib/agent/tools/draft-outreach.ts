@@ -81,7 +81,9 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
 
       const cleanPain = usableSignalText(pain, 'your note')
       const cleanSignal = signalQuote ? usableSignalText(signalQuote, '') : undefined
-      const fleetFirst = (signalRole ?? '').toLowerCase() === 'fleet' && stage === 'first'
+      const signalRoleKey = (signalRole ?? '').toLowerCase()
+      const fleetFirst = signalRoleKey === 'fleet' && stage === 'first'
+      const shipper = signalRoleKey === 'shipper'
       const replyBlob = [cleanPain, cleanSignal].filter(Boolean).join('\n')
       const includeBooking = Boolean(
         stage === 'reply' && bookingLink && replyWantsBookingLink(replyBlob),
@@ -96,7 +98,7 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
         stage: stage as OutreachStage,
         offerLine,
         includeBooking,
-        ...(softAsset && !fleetFirst ? { softAsset } : {}),
+        ...(softAsset && !fleetFirst && !shipper ? { softAsset } : {}),
         ...(includeBooking && bookingLink ? { bookingLink } : {}),
       })
 
@@ -121,11 +123,13 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
                   : 'Do not include a calendar/booking link in this draft.',
               fleetFirst
                 ? 'This is a FIRST DM to a fleet lead. Do not quote their group message. Confirm ops, one value line, soft yes/no.'
-                : stage === 'first'
-                  ? 'This is a FIRST DM after a real group signal. Hook from role/company/signal, one value line, soft CTA.'
-                  : stage === 'followup'
-                    ? 'This is a FOLLOW-UP after quiet days with no reply. Re-anchor the pain; invite a yes or a clear no.'
-                    : 'This is a REPLY after the lead showed interest. Share ideas/details first; booking only if they clearly asked for a call/meeting.',
+                : shipper
+                  ? 'This lead is a shipper. Ask if they got a rider yet and, if yes, that person\'s number. Do not pitch the product, a video, or a one-pager.'
+                  : stage === 'first'
+                    ? 'This is a FIRST DM after a real group signal. Hook from role/company/signal, one value line, soft CTA.'
+                    : stage === 'followup'
+                      ? 'This is a FOLLOW-UP after quiet days with no reply. Re-anchor the pain; invite a yes or a clear no.'
+                      : 'This is a REPLY after the lead showed interest. Share ideas/details first; booking only if they clearly asked for a call/meeting.',
             ].join('\n'),
             prompt: [
               projectBrief(workspace.docs),

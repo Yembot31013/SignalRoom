@@ -30,6 +30,7 @@ export type QueueQuietFollowUpResult = {
 export async function queueQuietFollowUpForLead(leadId: string): Promise<QueueQuietFollowUpResult> {
   const lead = await getLead(leadId)
   if (!lead) return { queued: false, reason: 'missing_lead' }
+  if (lead.outreachPaused) return { queued: false, reason: 'paused', lead }
   if ((lead.leadApproval ?? 'pending') !== 'approved') {
     return { queued: false, reason: 'not_approved' }
   }

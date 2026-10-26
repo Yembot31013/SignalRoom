@@ -78,6 +78,32 @@ describe('wassender webhook parse', () => {
     ).toEqual({ kind: 'deleted', externalId: 'wamid.1' })
   })
 
+  it('treats a fromMe revoke as a delete, including keys[] payloads', () => {
+    expect(
+      parseWassenderWebhook({
+        event: 'messages.delete',
+        data: {
+          keys: [{ remoteJid: '2348012345678@s.whatsapp.net', fromMe: true, id: '3EB0OWN' }],
+        },
+      }),
+    ).toMatchObject({ kind: 'deleted', externalId: '3EB0OWN' })
+
+    expect(
+      parseWassenderWebhook({
+        event: 'messages.upsert',
+        data: {
+          key: { id: '3EB0REVOKE', fromMe: true, remoteJid: '2348012345678@s.whatsapp.net' },
+          message: {
+            protocolMessage: {
+              type: 0,
+              key: { id: '3EB0OWN', fromMe: true },
+            },
+          },
+        },
+      }),
+    ).toMatchObject({ kind: 'deleted', externalId: '3EB0OWN' })
+  })
+
   it('parses phone message.sent body and inbound swipe-to-reply quotes', () => {
     const sent = parseWassenderWebhook({
       event: 'message.sent',

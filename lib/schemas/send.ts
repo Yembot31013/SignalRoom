@@ -27,6 +27,8 @@ export const scheduledSendSchema = z.object({
   status: sendStatusSchema,
   notBefore: isoDateSchema,
   reason: z.string().optional(),
+  /** Operator is editing this send — cron and workflow must not deliver it. */
+  held: z.boolean().optional(),
   /** Vercel Workflow run id when driven by outreachLeadWorkflow. */
   workflowRunId: z.string().optional(),
   createdAt: isoDateSchema,

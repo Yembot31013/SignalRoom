@@ -4,8 +4,10 @@ import { AppError } from '@/lib/errors'
 import { createId } from '@/lib/ids'
 import { getLead, getListener, getMember, saveLead, saveMember } from '@/lib/repos'
 import { getScheduledSend, saveScheduledSend } from '@/lib/repos/send-repo'
+import { followUpOffersPitch, leadSignalRole } from '@/lib/leads/lead-signal-role'
+import { sameTextRecently } from '@/lib/schedule/engaged-nudge'
 import { ensureQuietFollowUpAfterFirstDm } from '@/lib/schedule/ensure-quiet-followup'
-import { leadHasInboundReply } from '@/lib/schedule/quiet-followups'
+import { buildFollowUpDraft, leadHasInboundReply } from '@/lib/schedule/quiet-followups'
 import { nowIso, type Lead } from '@/lib/schemas'
 
 export type DeliverSendReason =
@@ -14,6 +16,9 @@ export type DeliverSendReason =
   | 'already_blocked'
   | 'lead_replied'
   | 'needs_reply'
+  | 'held'
+  | 'paused'
+  | 'duplicate_nudge'
   | 'send_not_found'
   | 'channel_error'
 
@@ -37,7 +42,30 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
   if (row.status === 'blocked') {
     return { status: 'cancelled', sendId, reason: 'already_blocked' }
   }
+  if (row.held) {
+    return { status: 'cancelled', sendId, reason: 'held' }
+  }
+  if (row.leadId) {
+    const gateLead = await getLead(row.leadId)
+    if (gateLead?.outreachPaused) {
+      return { status: 'cancelled', sendId, reason: 'paused' }
+    }
+    if (
+      gateLead &&
+      row.purpose === 'nudge' &&
+      sameTextRecently(gateLead, row.body, 30 * 60 * 1000)
+    ) {
+      await saveScheduledSend({
+        ...row,
+        status: 'blocked',
+        updatedAt: nowIso(),
+        reason: 'Duplicate check-in — the same line is already on the thread',
+      })
+      return { status: 'cancelled', sendId, reason: 'duplicate_nudge' }
+    }
+  }
 
+  let active = row
   if (row.leadId && row.purpose === 'follow-up') {
     const lead = await getLead(row.leadId)
     if (lead && (leadHasInboundReply(lead) || lead.inboxStatus === 'needs-reply')) {
@@ -58,25 +86,45 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
       }
       return { status: 'cancelled', sendId, reason, lead }
     }
+    if (lead && leadSignalRole(lead) === 'shipper' && followUpOffersPitch(row.body)) {
+      const body = buildFollowUpDraft(lead)
+      const {
+        mediaKind: _mediaKind,
+        mediaUrl: _mediaUrl,
+        mediaFileName: _mediaFileName,
+        mediaMimeType: _mediaMimeType,
+        mediaByteSize: _mediaByteSize,
+        ...withoutMedia
+      } = row
+      active = { ...withoutMedia, body }
+      await saveScheduledSend({ ...active, updatedAt: nowIso() })
+      if (lead.autoReply) {
+        await saveLead({
+          ...lead,
+          currentDraft: body,
+          autoReply: { ...lead.autoReply, draft: body },
+        })
+      }
+    }
   }
 
   const stamped = nowIso()
-  await saveScheduledSend({ ...row, status: 'sending', updatedAt: stamped })
+  await saveScheduledSend({ ...active, status: 'sending', updatedAt: stamped })
   try {
     ensureChannelAdapters()
-    const adapter = getChannelAdapter(row.channel)
+    const adapter = getChannelAdapter(active.channel)
     let externalId = createId('dm')
     let sendAlternateIds: string[] | undefined
     try {
-      const listener = row.listenerId ? await getListener(row.listenerId) : null
-      const member = row.memberId ? await getMember(row.memberId) : null
+      const listener = active.listenerId ? await getListener(active.listenerId) : null
+      const member = active.memberId ? await getMember(active.memberId) : null
       const usernameHint =
         member?.channelUserId?.startsWith('@')
           ? member.channelUserId
           : member?.name?.startsWith('@')
             ? member.name
             : undefined
-      const leadForPeer = row.leadId ? await getLead(row.leadId) : null
+      const leadForPeer = active.leadId ? await getLead(active.leadId) : null
       const accessHash =
         leadForPeer?.telegramAccessHash || member?.telegramAccessHash || undefined
       const groupMessageIds = (member?.messages ?? [])
@@ -86,15 +134,15 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
         })
         .filter((id) => Number.isFinite(id) && id > 0)
       const result = await adapter.sendDirectMessage({
-        workspaceId: row.workspaceId,
-        to: row.to,
-        text: row.body,
+        workspaceId: active.workspaceId,
+        to: active.to,
+        text: active.body,
         ...(listener?.groupId ? { groupId: listener.groupId } : {}),
         ...(usernameHint ? { username: usernameHint } : {}),
         ...(accessHash ? { accessHash } : {}),
         ...(groupMessageIds.length ? { groupMessageIds } : {}),
-        ...(row.mediaKind && row.mediaUrl
-          ? { mediaKind: row.mediaKind, mediaUrl: row.mediaUrl }
+        ...(active.mediaKind && active.mediaUrl
+          ? { mediaKind: active.mediaKind, mediaUrl: active.mediaUrl }
           : {}),
       })
       externalId = result.externalId || externalId
@@ -111,23 +159,23 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
 
     const sentAt = nowIso()
     let freshLead: Lead | undefined
-    if (row.leadId) {
+    if (active.leadId) {
       await recordSystemDirectSend({
-        channel: row.channel,
-        leadId: row.leadId,
+        channel: active.channel,
+        leadId: active.leadId,
         externalId,
-        text: row.body,
+        text: active.body,
         sentAt,
         status: 'sent',
         ...(sendAlternateIds?.length ? { alternateIds: sendAlternateIds } : {}),
-        ...(row.mediaKind && row.mediaUrl
+        ...(active.mediaKind && active.mediaUrl
           ? {
-              mediaKind: row.mediaKind,
-              mediaUrl: row.mediaUrl,
-              ...(row.mediaFileName ? { mediaFileName: row.mediaFileName } : {}),
-              ...(row.mediaMimeType ? { mediaMimeType: row.mediaMimeType } : {}),
-              ...(typeof row.mediaByteSize === 'number'
-                ? { mediaByteSize: row.mediaByteSize }
+              mediaKind: active.mediaKind,
+              mediaUrl: active.mediaUrl,
+              ...(active.mediaFileName ? { mediaFileName: active.mediaFileName } : {}),
+              ...(active.mediaMimeType ? { mediaMimeType: active.mediaMimeType } : {}),
+              ...(typeof active.mediaByteSize === 'number'
+                ? { mediaByteSize: active.mediaByteSize }
                 : {}),
             }
           : {}),
@@ -135,12 +183,12 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
       // recordSystemDirectSend already derived inboxStatus from messages
       // (sent / got-reply / needs-reply). Never force "sent" — that parks
       // threads that already got a reply in the wrong tab after our follow-up.
-      const lead = await getLead(row.leadId)
+      const lead = await getLead(active.leadId)
       if (lead) {
         const followUpCount =
-          (lead.followUpCount ?? 0) + (row.purpose === 'follow-up' ? 1 : 0)
+          (lead.followUpCount ?? 0) + (active.purpose === 'follow-up' ? 1 : 0)
         const engagedNudgeCount =
-          (lead.engagedNudgeCount ?? 0) + (row.purpose === 'nudge' ? 1 : 0)
+          (lead.engagedNudgeCount ?? 0) + (active.purpose === 'nudge' ? 1 : 0)
         freshLead = await saveLead({
           ...lead,
           leadApproval: 'approved',
@@ -153,12 +201,12 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
           (message) => message.sender === 'agent',
         ).length
         if (
-          row.purpose === 'first-dm' ||
-          (row.purpose === 'manual' && agentOutbound <= 1 && followUpCount === 0)
+          active.purpose === 'first-dm' ||
+          (active.purpose === 'manual' && agentOutbound <= 1 && followUpCount === 0)
         ) {
           try {
             const ensured = await ensureQuietFollowUpAfterFirstDm({
-              leadId: row.leadId,
+              leadId: active.leadId,
               anchorSendId: sendId,
             })
             if (ensured.lead) freshLead = ensured.lead
@@ -169,8 +217,8 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
       }
     }
 
-    if (row.memberId) {
-      const member = await getMember(row.memberId)
+    if (active.memberId) {
+      const member = await getMember(active.memberId)
       if (member) {
         const { outboundScheduledAt: _cleared, ...rest } = member
         await saveMember({
@@ -178,13 +226,13 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
           status: 'reached-out',
           aiMindCategory: 'already-reached',
           aiMindThought:
-            row.purpose === 'follow-up'
+            active.purpose === 'follow-up'
               ? 'Quiet follow-up sent — still waiting on a reply; inbox owns the thread.'
-              : row.purpose === 'nudge'
+              : active.purpose === 'nudge'
                 ? 'Engaged nudge sent — they had replied, then went quiet on our last message.'
                 : 'First DM sent — inbox reply drafts / schedule own this thread.',
           reasoning:
-            row.purpose === 'follow-up'
+            active.purpose === 'follow-up'
               ? 'Delivered quiet follow-up from durable outreach workflow.'
               : 'Delivered from durable outreach workflow.',
           inMind: true,
@@ -195,7 +243,7 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
     }
 
     await saveScheduledSend({
-      ...row,
+      ...active,
       status: 'sent',
       updatedAt: sentAt,
       sentAt,
@@ -210,29 +258,29 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
     const failedAt = nowIso()
     const message = error instanceof Error ? error.message : 'Send failed'
     await saveScheduledSend({
-      ...row,
+      ...active,
       status: 'failed',
       updatedAt: failedAt,
       reason: message,
     })
 
     // Keep the inbox lane (Sent / Needs reply / Got reply); mark Send failed for UI.
-    if (row.leadId) {
-      const lead = await getLead(row.leadId)
+    if (active.leadId) {
+      const lead = await getLead(active.leadId)
       if (lead) {
         const purposeLabel =
-          row.purpose === 'follow-up'
+          active.purpose === 'follow-up'
             ? 'Follow-up'
-            : row.purpose === 'nudge'
+            : active.purpose === 'nudge'
               ? 'Nudge'
-              : row.purpose === 'manual'
+              : active.purpose === 'manual'
                 ? 'DM'
                 : 'First DM'
         await saveLead({
           ...lead,
           autoReply: undefined,
           threadLabel: 'Send failed',
-          currentDraft: lead.currentDraft?.trim() || row.body,
+          currentDraft: lead.currentDraft?.trim() || active.body,
           notes: [
             ...lead.notes,
             {
@@ -245,8 +293,8 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
         })
       }
     }
-    if (row.memberId) {
-      const member = await getMember(row.memberId)
+    if (active.memberId) {
+      const member = await getMember(active.memberId)
       if (member) {
         const { outboundScheduledAt: _cleared, ...rest } = member
         await saveMember({

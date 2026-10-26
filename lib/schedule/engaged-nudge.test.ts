@@ -139,10 +139,40 @@ describe('engaged stall nudge', () => {
     ).toMatchObject({ ok: false, reason: 'last_not_ours' })
   })
 
+  it('does not nudge when the only inbound is an autoresponder', () => {
+    const row = lead({
+      messages: [
+        {
+          id: 'in',
+          sender: 'lead',
+          text: "Thank you for your message. We're unavailable right now, please leave your message and we will respond to you shortly.",
+          time: '2026-10-20T12:10:00.000Z',
+        },
+        lead().messages[1]!,
+      ],
+    })
+    expect(diagnoseEngagedStall(row, opts)).toMatchObject({ ok: false, reason: 'auto_reply_only' })
+  })
+
+  it('stops once the thread already has the nudge cap, even if the counter was missed', () => {
+    const nudge = {
+      id: 'nudge',
+      sender: 'agent' as const,
+      text: "Hi Mrs, I'll leave this here. Tell me if it's useful, or I'll close it.",
+      time: '2026-10-22T12:56:00.000Z',
+      status: 'read' as const,
+    }
+    const row = lead({
+      engagedNudgeCount: 0,
+      messages: [...lead().messages, nudge, { ...nudge, id: 'nudge2', sender: 'me' }],
+    })
+    expect(diagnoseEngagedStall(row, opts)).toMatchObject({ ok: false, reason: 'max_nudges' })
+  })
+
   it('builds a short check-in and keeps operator notes off the outbound text', () => {
     const plain = buildEngagedNudgeDraft(lead())
-    expect(plain.toLowerCase()).toMatch(/circling back/)
-    expect(plain.toLowerCase()).toMatch(/close this out/)
+    expect(plain.toLowerCase()).toMatch(/leave this here/)
+    expect(plain.toLowerCase()).not.toMatch(/circling back/)
     expect(plain).not.toMatch(/https?:\/\//)
 
     const withNote = buildEngagedNudgeDraft(

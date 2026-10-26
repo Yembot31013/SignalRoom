@@ -77,6 +77,21 @@ describe('outreach voice', () => {
     expect(draft.toLowerCase()).toMatch(/reply|curious|worth|open to|happy to|peek|pain|chat/)
   })
 
+  it('shipper follow-up asks for the contact and ignores the pitch video', () => {
+    const draft = composeHeuristicOutreachDraft({
+      memberName: 'Chioma',
+      pain: 'Mile 2 to Epe',
+      signalQuote: 'Mile 2 to Epe. Any rider please Dm',
+      signalRole: 'shipper',
+      stage: 'followup',
+      offerLine: 'fleet dispatch software with live tracking',
+      softAsset: 'a short ~2 min pitch video',
+      bookingLink: 'https://calendar.example/demo',
+    })
+    expect(draft.toLowerCase()).toMatch(/rider|number|contact/)
+    expect(draft.toLowerCase()).not.toMatch(/pitch video|clip|software|calendar\.example/)
+  })
+
   it('follow-up stays light and still avoids calendar', () => {
     const draft = composeHeuristicOutreachDraft({
       memberName: 'Eze',

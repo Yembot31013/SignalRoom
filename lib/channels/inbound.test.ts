@@ -200,6 +200,27 @@ describe('webhook ingest', () => {
     })
   })
 
+  it('does not mirror a Wasender echo of a message we just sent', async () => {
+    await saveLead(baseLead())
+    await recordSystemDirectSend({
+      channel: 'whatsapp',
+      leadId: 'lead_1',
+      externalId: 'sys.out.echo',
+      text: 'Hi there, circling back on my last note.',
+      sentAt: '2026-10-06T10:00:00.000Z',
+    })
+    const result = await ingestWebhookEvent('whatsapp', {
+      kind: 'sent',
+      externalId: 'phone.echo',
+      to: '2348012345678',
+      sentAt: '2026-10-06T10:02:00.000Z',
+      text: 'Hi there, circling back on my last note.',
+    })
+    expect(result).toMatchObject({ accepted: false, duplicate: true, reason: 'echo_of_system_send' })
+    const lead = await getLead('lead_1')
+    expect(lead?.messages.filter((item) => /circling back/i.test(item.text))).toHaveLength(1)
+  })
+
   it('accepts personal replies only after recordSystemDirectSend', async () => {
     await saveLead(baseLead())
     await recordSystemDirectSend({

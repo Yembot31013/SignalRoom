@@ -1,5 +1,6 @@
 import { composeHeuristicOutreachDraft } from '@/lib/agent/outreach-voice'
 import { usableSignalText } from '@/lib/agent/usable-signal-text'
+import { leadSignalRole } from '@/lib/leads/lead-signal-role'
 import { listWorkspaceSends } from '@/lib/repos/send-repo'
 import type { Lead, ProjectDocs } from '@/lib/schemas'
 
@@ -71,11 +72,16 @@ export function buildFollowUpDraft(
   options?: { softAsset?: string; docs?: ProjectDocs | null },
 ): string {
   // Sales OS cadence=quiet — short bump, soft CTA, no calendar (stage=followup).
+  const signalRole =
+    leadSignalRole(lead) ||
+    lead.reasons.find((row) => /^(fleet|shipper|unclear)$/i.test(row)) ||
+    undefined
   const pain = usableSignalText(
     lead.signalQuote || lead.outreachDirection || lead.preview,
     'your note',
   )
-  const softAsset = options?.softAsset?.trim()
+  // Shippers are a contact ask, not a product bump — never attach the pitch clip.
+  const softAsset = signalRole === 'shipper' ? undefined : options?.softAsset?.trim()
   // Prefer a Verified claim snippet as light value when brief offer is thin.
   const verified =
     options?.docs?.product?.proofClaims?.find((row) => row.status === 'Verified')?.claim?.trim()
@@ -88,7 +94,7 @@ export function buildFollowUpDraft(
     signalQuote: usableSignalText(lead.signalQuote, ''),
     company: lead.company,
     role: lead.role,
-    signalRole: lead.reasons.find((row) => /^(fleet|shipper|unclear)$/i.test(row)) || undefined,
+    signalRole,
     stage: 'followup',
     offerLine: offer,
     ...(softAsset ? { softAsset } : {}),

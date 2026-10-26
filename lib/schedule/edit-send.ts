@@ -1,10 +1,10 @@
 import { createId } from '@/lib/ids'
 import { getLead, saveLead } from '@/lib/repos'
 import { requireWorkspaceSchedule } from '@/lib/repos/schedule-repo'
-import { getScheduledSend, saveScheduledSend } from '@/lib/repos/send-repo'
+import { getScheduledSend, listWorkspaceSends, saveScheduledSend } from '@/lib/repos/send-repo'
 import { nextSendSlot } from '@/lib/schedule/next-slot'
 import type { SendUrgency } from '@/lib/schedule/send-urgency'
-import { nowIso, type ScheduledSend } from '@/lib/schemas'
+import { nowIso, type Lead, type ScheduledSend } from '@/lib/schemas'
 
 const EDITABLE = new Set(['queued', 'deferred'])
 
@@ -99,6 +99,26 @@ export async function updateScheduledSend(input: {
     send: next,
     note: `Scheduled send updated (${bits.join(', ')}).`,
   }
+}
+
+const HOLDABLE = new Set(['queued', 'deferred'])
+
+/** Freeze or release every queued send on this lead. A held send is not due. */
+export async function setLeadOutboundHold(lead: Lead, held: boolean): Promise<number> {
+  const sends = await listWorkspaceSends(lead.workspaceId)
+  let changed = 0
+  for (const row of sends) {
+    if (row.leadId !== lead.id || !HOLDABLE.has(row.status)) continue
+    if (Boolean(row.held) === held) continue
+    await saveScheduledSend({
+      ...row,
+      held,
+      updatedAt: nowIso(),
+      reason: held ? 'Held while the operator edits' : row.reason,
+    })
+    changed += 1
+  }
+  return changed
 }
 
 async function syncLeadFromSend(

@@ -1,6 +1,7 @@
 import { firstName } from '@/lib/agent/outreach-voice'
 import { lintOutreachDraft } from '@/lib/agent/safety-lint'
 import { toChatPunctuation } from '@/lib/agent/usable-signal-text'
+import { leadSignalRole } from '@/lib/leads/lead-signal-role'
 import { createId } from '@/lib/ids'
 import { getLead, saveLead } from '@/lib/repos'
 import { nextSendSlot } from '@/lib/schedule/next-slot'
@@ -27,6 +28,13 @@ export type EngagedStallSkipReason =
   | 'closed_label'
   | 'max_nudges'
   | 'still_waiting'
+  | 'auto_reply_only'
+
+const AUTO_REPLY =
+  /\b(thank you for contacting|thanks for contacting|how can we assist|we(?:'re| are) unavailable|leave your message|will respond to you shortly|automatic reply|auto-?reply|out of (?:the )?office)\b/i
+
+const NUDGE_LINE =
+  /close this out|leave this here|circling back|found a (?:rider|courier)|sharing their (?:number|contact)/i
 
 export function lastRealMessage(lead: Lead): ThreadMessage | null {
   for (let i = lead.messages.length - 1; i >= 0; i -= 1) {
@@ -56,13 +64,16 @@ export function diagnoseEngagedStall(
   if (CLOSED_LABELS.has(lead.threadLabel)) {
     return { ok: false, reason: 'closed_label' }
   }
-  const engaged = lead.messages.some((row) => row.sender === 'lead' && !row.deletedAt)
-  if (!engaged) return { ok: false, reason: 'not_engaged' }
+  const inbound = lead.messages.filter((row) => row.sender === 'lead' && !row.deletedAt && row.text.trim())
+  if (inbound.length === 0) return { ok: false, reason: 'not_engaged' }
+  const humanReply = inbound.some((row) => !AUTO_REPLY.test(row.text))
+  if (!humanReply) return { ok: false, reason: 'auto_reply_only' }
   const last = lastRealMessage(lead)
   if (!last || !OUTBOUND.has(last.sender)) {
     return { ok: false, reason: 'last_not_ours' }
   }
-  if ((lead.engagedNudgeCount ?? 0) >= opts.maxNudges) {
+  const nudgeCount = Math.max(lead.engagedNudgeCount ?? 0, countNudgeMessages(lead))
+  if (nudgeCount >= opts.maxNudges) {
     return { ok: false, reason: 'max_nudges' }
   }
   if (!opts.ignoreWindow) {
@@ -77,24 +88,51 @@ export function diagnoseEngagedStall(
   return { ok: true, last }
 }
 
+export function sameTextRecently(
+  lead: Lead,
+  text: string,
+  withinMs: number,
+  now = Date.now(),
+): boolean {
+  const norm = text.replace(/\s+/g, ' ').trim().toLowerCase()
+  if (!norm) return false
+  return lead.messages.some((row) => {
+    if (row.deletedAt) return false
+    if (row.sender !== 'agent' && row.sender !== 'me') return false
+    if (row.text.replace(/\s+/g, ' ').trim().toLowerCase() !== norm) return false
+    const ts = Date.parse(row.time)
+    return !Number.isNaN(ts) && now - ts <= withinMs
+  })
+}
+
+function countNudgeMessages(lead: Lead): number {
+  return lead.messages.filter(
+    (row) =>
+      !row.deletedAt &&
+      (row.sender === 'agent' || row.sender === 'me') &&
+      NUDGE_LINE.test(row.text),
+  ).length
+}
+
 /** One short check-in. Never a new pitch, and never the operator's private note. */
 export function buildEngagedNudgeDraft(lead: Lead): string {
   const name = firstName(lead.name)
-  const draft = toChatPunctuation(
-    [
-      `Hi ${name}, circling back on my last note.`,
-      'Still useful on your side, or should I close this out?',
-    ].join('\n'),
-  )
+  const who = name === 'there' ? 'Hi,' : `Hi ${name},`
+  const line =
+    leadSignalRole(lead) === 'shipper'
+      ? `${who} if a courier already took that, their number is enough. If not, I'll leave it.`
+      : `${who} I'll leave this here. Tell me if it's useful, or I'll close it.`
+  const draft = toChatPunctuation(line)
   const lint = lintOutreachDraft(draft, 'direct', { maxLength: 450, disallowCalendar: true })
   if (lint.ok) return draft
-  return toChatPunctuation(`Hi ${name}, circling back. Still useful, or should I close this out?`)
+  return toChatPunctuation(`${who} I'll leave this here.`)
 }
 
 export async function queueEngagedNudge(
   lead: Lead,
   opts?: { ignoreWindow?: boolean; reason?: string },
 ): Promise<{ queued: boolean; reason?: string; lead?: Lead }> {
+  if (lead.outreachPaused) return { queued: false, reason: 'paused', lead }
   if (await hasPendingOutbound(lead.id, lead.workspaceId)) {
     return { queued: false, reason: 'pending_outbound', lead }
   }
@@ -108,6 +146,9 @@ export async function queueEngagedNudge(
   if (!decision.ok) return { queued: false, reason: decision.reason, lead }
 
   const draft = buildEngagedNudgeDraft(lead)
+  if (countNudgeMessages(lead) > 0 && sameTextRecently(lead, draft, 6 * 24 * 60 * 60 * 1000)) {
+    return { queued: false, reason: 'max_nudges', lead }
+  }
   const to = lead.phone.trim() || lead.handle.trim()
   if (!to) return { queued: false, reason: 'no_handle', lead }
 

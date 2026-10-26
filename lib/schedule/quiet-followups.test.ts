@@ -108,6 +108,20 @@ describe('quiet follow-ups', () => {
     expect(lastOutboundAt(lead())).toBe(Date.parse('2026-10-01T10:00:00.000Z'))
   })
 
+  it('asks a shipper for the rider contact instead of the pitch video', () => {
+    const draft = buildFollowUpDraft(
+      lead({
+        name: 'Chioma',
+        signalRole: 'shipper',
+        signalQuote: 'Mile 2 to Epe. Any rider please Dm',
+      }),
+      'Kilo is fleet dispatch software',
+      { softAsset: 'a short ~2 min pitch video' },
+    )
+    expect(draft.toLowerCase()).toMatch(/rider|number|contact/)
+    expect(draft.toLowerCase()).not.toMatch(/pitch video|clip|software|dispatch/)
+  })
+
   it('can offer a pitch video on quiet follow-up as a soft nudge', () => {
     const draft = buildFollowUpDraft(lead(), undefined, {
       softAsset: 'a short ~2 min pitch video',

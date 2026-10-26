@@ -18,7 +18,7 @@ vi.mock('@/lib/channels', () => ({
   }),
 }))
 
-function lead(): Lead {
+function lead(partial: Partial<Lead> = {}): Lead {
   return {
     id: 'lead_fail',
     workspaceId: 'ws_1',
@@ -53,6 +53,7 @@ function lead(): Lead {
       draft: 'Hi there from Kilo',
     },
     memberId: 'mem_fail',
+    ...partial,
   }
 }
 
@@ -136,5 +137,40 @@ describe('deliverScheduledSend honesty', () => {
     const nextMember = await getMember('mem_fail')
     expect(nextMember?.outboundScheduledAt).toBeUndefined()
     expect(nextMember?.status).not.toBe('reached-out')
+  })
+
+  it('rewrites a queued shipper follow-up that offers the pitch video', async () => {
+    await saveLead(
+      lead({
+        signalRole: 'shipper',
+        signalQuote: 'Mile 2 to Epe. Any rider please Dm',
+        autoReply: {
+          scheduledAt: '2026-10-13T08:00:00.000Z',
+          draft: 'I can still send a short ~2 min pitch video if helpful.',
+        },
+      }),
+    )
+    await saveMember(member())
+    await saveScheduledSend({
+      id: 'snd_shipper',
+      workspaceId: 'ws_1',
+      listenerId: 'lsn_1',
+      leadId: 'lead_fail',
+      memberId: 'mem_fail',
+      channel: 'whatsapp',
+      kind: 'direct',
+      purpose: 'follow-up',
+      to: '2348100164055',
+      body: 'Hi Ada, quick bump. I can still send a short ~2 min pitch video if helpful.',
+      status: 'queued',
+      notBefore: '2026-10-01T08:00:00.000Z',
+      createdAt: '2026-10-01T07:00:00.000Z',
+    })
+
+    const result = await deliverScheduledSend('snd_shipper')
+    expect(result.status).toBe('failed')
+    const send = await getScheduledSend('snd_shipper')
+    expect(send?.body.toLowerCase()).toMatch(/rider|number|contact/)
+    expect(send?.body.toLowerCase()).not.toMatch(/pitch video/)
   })
 })

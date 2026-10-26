@@ -35,6 +35,12 @@ describe('sales-os', () => {
     expect(off).toMatch(/Objections/)
   })
 
+  it('keeps the pitch clip off a shipper cadence', () => {
+    const text = salesOsInstructions({ stage: 'quiet', signalRole: 'shipper' })
+    expect(text.toLowerCase()).toMatch(/rider|number|contact/)
+    expect(text.toLowerCase()).not.toMatch(/offer a short clip|video before calendar/)
+  })
+
   it('injects insightHook only when soft Challenger is enabled', () => {
     const docs = emptyProjectDocs('https://example.com')
     docs.playbook.softChallengerEnabled = true

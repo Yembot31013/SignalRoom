@@ -35,6 +35,15 @@ describe('due-send-policy', () => {
     expect(shouldTrackInDueIndex('failed')).toBe(false)
   })
 
+  it('does not deliver a send the operator is editing', () => {
+    expect(
+      isDueForDelivery(
+        send({ status: 'queued', notBefore: '2026-10-11T08:00:00.000Z', held: true }),
+        now,
+      ),
+    ).toBe(false)
+  })
+
   it('marks queued rows due only after notBefore', () => {
     expect(
       isDueForDelivery(send({ status: 'queued', notBefore: '2026-10-11T10:00:00.000Z' }), now),

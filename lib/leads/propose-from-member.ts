@@ -1,4 +1,5 @@
 import { lintOutreachDraft } from '@/lib/agent/safety-lint'
+import { normalizeSignalRole } from '@/lib/leads/lead-signal-role'
 import { refreshInboxFromGroupActivity } from '@/lib/channels/refresh-inbox-from-group'
 import { resolveWaSendableHandle } from '@/lib/channels/sendable-handle'
 import { createId } from '@/lib/ids'
@@ -59,6 +60,7 @@ function buildLeadProfile(input: {
     .filter((row): row is string => Boolean(row && row.trim()))
     .join(' ')
 
+  const signalRole = normalizeSignalRole(member.signalRole)
   const reasons = Array.from(
     new Set(
       [
@@ -103,6 +105,7 @@ function buildLeadProfile(input: {
     signalQuote,
     signalContext,
     reasons,
+    ...(signalRole ? { signalRole } : {}),
     outreachDirection,
     // Hot is earned by a real inbound interest reply (or operator), not by Mind score alone.
     flaggedAsHot: false,
