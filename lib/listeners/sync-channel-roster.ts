@@ -230,7 +230,7 @@ async function upsertParticipant(
       displayName: participant.name || prior?.name || handle,
       handle,
     },
-    { avoidAdmins: listener.avoidAdmins },
+    { avoidAdmins: listener.avoidAdmins, groupName: listener.name },
   )
   const blocked = role.exclude
   const accessHash = participant.accessHash || prior?.telegramAccessHash

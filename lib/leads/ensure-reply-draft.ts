@@ -25,11 +25,13 @@ import {
   stallCloseDraft,
 } from '@/lib/inbox/conversation-progress'
 import { replyWantsBookingLink } from '@/lib/inbox/composer-draft'
+import { shouldStopOutreach } from '@/lib/inbox/stop-outreach'
 import { fixedThreadLabelCatalog } from '@/lib/inbox/thread-labels'
 import { getKv } from '@/lib/kv'
 import { scheduleLeadReply } from '@/lib/leads/schedule-reply'
 import { getLead, getListener, getTargetingScope, getWorkspace, saveLead } from '@/lib/repos'
 import { listWorkspaceSends } from '@/lib/repos/send-repo'
+import { cancelQueuedSendsForLead } from '@/lib/schedule/cancel-send'
 import { cancelPendingQuietFollowUpsForLead } from '@/lib/schedule/cancel-quiet-followups'
 import type { Lead } from '@/lib/schemas'
 
@@ -58,6 +60,22 @@ export async function ensureLeadReplyDraft(leadId: string): Promise<EnsureReplyD
       blocked: false,
       reasons: ['paused'],
       scheduledAt: lead.autoReply?.scheduledAt ?? null,
+    }
+  }
+
+  if (shouldStopOutreach(lead)) {
+    await cancelQueuedSendsForLead(lead, 'Stopped — lead declined or wrong number')
+    await cancelPendingQuietFollowUpsForLead(lead)
+    const fresh = (await getLead(leadId)) ?? lead
+    if (fresh.currentDraft.trim() || fresh.autoReply) {
+      await saveLead({ ...fresh, currentDraft: '', autoReply: undefined })
+    }
+    return {
+      draft: '',
+      generated: false,
+      blocked: false,
+      reasons: ['closed'],
+      scheduledAt: null,
     }
   }
 
@@ -153,6 +171,7 @@ async function autoScheduleReplyIfNeeded(leadId: string): Promise<string | null>
   const lead = await getLead(leadId)
   if (!lead) return null
   if ((lead.leadApproval ?? 'pending') === 'pending') return null
+  if (shouldStopOutreach(lead)) return null
   if (lead.inboxStatus !== 'needs-reply') return null
   if (!leadHasInboundReply(lead)) return null
 

@@ -77,7 +77,7 @@ export async function evaluateMemberMind(input: {
       displayName: member.name,
       handle: member.channelUserId,
     },
-    { avoidAdmins: listener.avoidAdmins },
+    { avoidAdmins: listener.avoidAdmins, groupName: listener.name },
   )
   const staffContent = looksLikeGroupStaffContent(
     [member.lastSnippet, ...(member.messages ?? []).map((row) => row.text)],

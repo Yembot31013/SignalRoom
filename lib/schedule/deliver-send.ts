@@ -7,6 +7,7 @@ import {
   sessionReplyDraft,
   videoAlreadyOnThread,
 } from '@/lib/inbox/attach-pitch-reply'
+import { shouldStopOutreach } from '@/lib/inbox/stop-outreach'
 import { getLead, getListener, getMember, getWorkspace, saveLead, saveMember } from '@/lib/repos'
 import { getScheduledSend, saveScheduledSend } from '@/lib/repos/send-repo'
 import { followUpOffersPitch, leadSignalRole } from '@/lib/leads/lead-signal-role'
@@ -23,6 +24,7 @@ export type DeliverSendReason =
   | 'needs_reply'
   | 'held'
   | 'paused'
+  | 'closed'
   | 'duplicate_nudge'
   | 'send_not_found'
   | 'channel_error'
@@ -54,6 +56,18 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
     const gateLead = await getLead(row.leadId)
     if (gateLead?.outreachPaused) {
       return { status: 'cancelled', sendId, reason: 'paused' }
+    }
+    if (gateLead && shouldStopOutreach(gateLead)) {
+      await saveScheduledSend({
+        ...row,
+        status: 'blocked',
+        updatedAt: nowIso(),
+        reason: 'Cancelled — lead declined or wrong number',
+      })
+      if (gateLead.autoReply || gateLead.currentDraft.trim()) {
+        await saveLead({ ...gateLead, autoReply: undefined, currentDraft: '' })
+      }
+      return { status: 'cancelled', sendId, reason: 'closed', lead: gateLead }
     }
     if (
       gateLead &&

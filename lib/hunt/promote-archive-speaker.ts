@@ -48,7 +48,7 @@ export async function promoteArchiveSpeaker(input: {
       displayName,
       handle: rosterHandle,
     },
-    { avoidAdmins: listener.avoidAdmins },
+    { avoidAdmins: listener.avoidAdmins, groupName: listener.name },
   )
 
   if (!member && sendable) {

@@ -109,6 +109,34 @@ describe('ensureLeadReplyDraft', () => {
     expect(await listWorkspaceSends('ws_1')).toHaveLength(1)
   })
 
+  it('does not draft or queue after they say not interested', async () => {
+    await saveLead(
+      lead({
+        threadLabel: 'Hot',
+        flaggedAsHot: true,
+        inboxStatus: 'needs-reply',
+        messages: [
+          {
+            id: 'out.1',
+            sender: 'agent',
+            text: 'Here is the clip.',
+            time: '2026-10-26T16:53:00.000Z',
+          },
+          {
+            id: 'in.1',
+            sender: 'lead',
+            text: "Please I'm not interested",
+            time: '2026-10-26T18:06:00.000Z',
+          },
+        ],
+      }),
+    )
+    const result = await ensureLeadReplyDraft('lead_1')
+    expect(result).toMatchObject({ draft: '', generated: false, reasons: ['closed'] })
+    expect((await getLead('lead_1'))?.currentDraft).toBe('')
+    expect(await listWorkspaceSends('ws_1')).toHaveLength(0)
+  })
+
   it('skips generation when the lead has not replied yet', async () => {
     await saveLead(
       lead({

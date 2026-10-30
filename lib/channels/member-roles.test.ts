@@ -34,4 +34,25 @@ describe('shouldExcludeChannelRole', () => {
       ).exclude,
     ).toBe(false)
   })
+
+  it('excludes a display name that is just the group / room brand', () => {
+    expect(
+      shouldExcludeChannelRole(
+        { displayName: 'Gofernets' },
+        { groupName: 'Gofernets Jobs' },
+      ).exclude,
+    ).toBe(true)
+    expect(
+      shouldExcludeChannelRole(
+        { displayName: 'Gofernets™' },
+        { groupName: 'Gofernets™' },
+      ).exclude,
+    ).toBe(true)
+    expect(
+      shouldExcludeChannelRole(
+        { displayName: 'Ada Okonkwo' },
+        { groupName: 'Gofernets Jobs' },
+      ).exclude,
+    ).toBe(false)
+  })
 })

@@ -2,6 +2,7 @@ import { createId } from '@/lib/ids'
 import { classifyInboundReply } from '@/lib/inbox/classify-inbound'
 import { resolveThreadLabelForClass } from '@/lib/inbox/classify-reply'
 import { inboxThreadLabel } from '@/lib/channels/inbox-status'
+import { shouldStopOutreach } from '@/lib/inbox/stop-outreach'
 import { getKv } from '@/lib/kv'
 import { composeReplyDraft } from '@/lib/leads/ensure-reply-draft'
 import { logger } from '@/lib/logger'
@@ -61,24 +62,30 @@ export async function refreshQueuedReplyOnInbound(
     const pending = await listPendingManualSends(lead)
     if (pending.length === 0 && !lead.autoReply?.draft?.trim()) {
       // Model sets the pill. Keywords are only the fallback inside classifyInboundReply.
-      const { labeled } = await labelFromLatest(lead)
+      const { labeled, kind } = await labelFromLatest(lead)
+      const decline = kind === 'not_interested' || kind === 'wrong_number'
       if (
         labeled.threadLabel !== lead.threadLabel ||
         labeled.flaggedAsHot !== lead.flaggedAsHot ||
-        quiet.cancelled > 0
+        quiet.cancelled > 0 ||
+        decline ||
+        shouldStopOutreach({ ...lead, threadLabel: labeled.threadLabel })
       ) {
         await saveLead({
           ...lead,
           threadLabel: labeled.threadLabel,
           ...(labeled.flaggedAsHot !== undefined ? { flaggedAsHot: labeled.flaggedAsHot } : {}),
-          ...(quiet.cancelled > 0
+          ...(decline ? { currentDraft: '', autoReply: undefined, flaggedAsHot: false } : {}),
+          ...(quiet.cancelled > 0 || decline
             ? {
                 notes: [
                   ...lead.notes,
                   {
                     id: createId('note'),
                     author: 'system',
-                    text: `Quiet follow-up cancelled — lead replied (${quiet.cancelled} queued).`,
+                    text: decline
+                      ? `No reply drafted — lead ${kind}. Conversation closed.`
+                      : `Quiet follow-up cancelled — lead replied (${quiet.cancelled} queued).`,
                     time: nowIso(),
                   },
                 ].slice(-40),
@@ -87,9 +94,10 @@ export async function refreshQueuedReplyOnInbound(
         })
         return {
           acted: true,
-          action: quiet.cancelled > 0 ? 'cancelled' : 'kept',
-          note:
-            quiet.cancelled > 0
+          action: quiet.cancelled > 0 || decline ? 'cancelled' : 'kept',
+          note: decline
+            ? `Label → ${labeled.threadLabel}. No close-out reply will be sent.`
+            : quiet.cancelled > 0
               ? `Cancelled ${quiet.cancelled} quiet follow-up(s). Label → ${labeled.threadLabel}.`
               : `Label → ${labeled.threadLabel} (no queued send).`,
           threadLabel: labeled.threadLabel,

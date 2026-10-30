@@ -499,7 +499,7 @@ async function upsertSpeakerMessages(
       displayName,
       handle,
     },
-    { avoidAdmins: listener.avoidAdmins },
+    { avoidAdmins: listener.avoidAdmins, groupName: listener.name },
   )
   const inbound = rows.map((row) => ({
     id: row.id,
