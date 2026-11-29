@@ -97,6 +97,9 @@ describe('replyShouldAttachPitch', () => {
 
   it('does not attach for a shipper, a hard no, a pause, or a video already on the thread', () => {
     expect(replyShouldAttachPitch(lead({ signalRole: 'shipper' }), true)).toBe(false)
+    expect(
+      replyShouldAttachPitch(lead({ signalRole: undefined, signalQuote: 'Any rider to Ajah?' }), true),
+    ).toBe(false)
     expect(replyShouldAttachPitch(lead(), false)).toBe(false)
     expect(replyShouldAttachPitch(lead({ outreachPaused: true }), true)).toBe(false)
     expect(

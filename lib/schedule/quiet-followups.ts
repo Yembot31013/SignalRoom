@@ -74,14 +74,19 @@ export function buildFollowUpDraft(
   // Sales OS cadence=quiet — short bump, soft CTA, no calendar (stage=followup).
   const signalRole =
     leadSignalRole(lead) ||
-    lead.reasons.find((row) => /^(fleet|shipper|unclear)$/i.test(row)) ||
+    lead.reasons.find((row) => /^(provider|requester|fleet|shipper|unclear)$/i.test(row)) ||
     undefined
+  const voiceRole =
+    signalRole === 'requester' ? 'shipper' : signalRole === 'provider' ? 'fleet' : signalRole
   const pain = usableSignalText(
     lead.signalQuote || lead.outreachDirection || lead.preview,
     'your note',
   )
-  // Shippers are a contact ask, not a product bump — never attach the pitch clip.
-  const softAsset = signalRole === 'shipper' ? undefined : options?.softAsset?.trim()
+  // Requesters are a contact ask, not a product bump — never attach the pitch clip.
+  const softAsset =
+    typeof signalRole === 'string' && /^(requester|shipper)$/i.test(signalRole)
+      ? undefined
+      : options?.softAsset?.trim()
   // Prefer a Verified claim snippet as light value when brief offer is thin.
   const verified =
     options?.docs?.product?.proofClaims?.find((row) => row.status === 'Verified')?.claim?.trim()
@@ -94,7 +99,7 @@ export function buildFollowUpDraft(
     signalQuote: usableSignalText(lead.signalQuote, ''),
     company: lead.company,
     role: lead.role,
-    signalRole,
+    signalRole: voiceRole,
     stage: 'followup',
     offerLine: offer,
     ...(softAsset ? { softAsset } : {}),

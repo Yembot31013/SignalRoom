@@ -45,7 +45,7 @@ export function buildDefaultListenerPurpose(scope: TargetingScope | null | undef
   const exclude = uniqueLines([
     ...exclusions,
     'One-off chat noise with no business-fit angle',
-    'Admins, bots, and promo accounts',
+    'Bots and promo accounts',
   ]).slice(0, 5)
 
   return [
@@ -97,5 +97,5 @@ function lowerFirst(value: string): string {
 }
 
 function isWeakBuyer(value: string): boolean {
-  return /^(admins?|staff|members?|users?)$/i.test(value.trim())
+  return /^(staff|members?|users?)$/i.test(value.trim())
 }

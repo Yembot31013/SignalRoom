@@ -6,8 +6,10 @@
 
 import type { ProjectDocs, TargetingScope } from '@/lib/schemas'
 
-const LOGISTICS_HINT =
-  /\b(fleet|logistics|logistic|courier|dispatch|rider|riders|delivery|deliveries|haulage|cargo|truck|trucking|last[\s-]?mile|shipper)\b/i
+const STRONG_LOGISTICS_HINT =
+  /\b(fleet|logistics|logistic|courier|rider|riders|haulage|cargo|truck|trucking|last[\s-]?mile|shipper)\b/i
+const WEAK_LOGISTICS_HINT =
+  /\b(fleet|logistics|logistic|courier|dispatch|rider|riders|delivery|deliveries|transport|haulage|cargo|truck|trucking|last[\s-]?mile|shipper)\b/i
 
 /** Strong signals — industry / category / ICP lists (not free-text one-liners alone). */
 function strongLogisticsBlobs(
@@ -52,8 +54,12 @@ function weakLogisticsBlobs(
   return blobs.filter((row) => row.trim())
 }
 
-function hitCount(blobs: string[]): number {
-  return blobs.filter((row) => LOGISTICS_HINT.test(row)).length
+function hitCount(blobs: string[], hint: RegExp): number {
+  return blobs.filter((row) => hint.test(row)).length
+}
+
+function anyAnchorHit(blobs: string[]): boolean {
+  return blobs.some((row) => STRONG_LOGISTICS_HINT.test(row))
 }
 
 /**
@@ -61,18 +67,20 @@ function hitCount(blobs: string[]): number {
  * Requires either:
  * - at least 2 strong hits, or
  * - 1 strong + at least 1 weak hit, or
- * - at least 3 weak hits.
+ * - at least 3 weak hits that include at least one strong logistics anchor.
  * This keeps generic projects from flipping into logistics mode on thin wording.
  */
 export function workspaceLooksLogistics(
   docs?: ProjectDocs | null,
   targeting?: TargetingScope | null,
 ): boolean {
-  const strong = hitCount(strongLogisticsBlobs(docs, targeting))
-  const weak = hitCount(weakLogisticsBlobs(docs, targeting))
+  const strongBlobs = strongLogisticsBlobs(docs, targeting)
+  const weakBlobs = weakLogisticsBlobs(docs, targeting)
+  const strong = hitCount(strongBlobs, STRONG_LOGISTICS_HINT)
+  const weak = hitCount(weakBlobs, WEAK_LOGISTICS_HINT)
   if (strong >= 2) return true
   if (strong >= 1 && weak >= 1) return true
-  return weak >= 3
+  return weak >= 3 && anyAnchorHit(weakBlobs)
 }
 
 /** Warm-thread / fill-Mind logistics rules — only when workspaceLooksLogistics. */

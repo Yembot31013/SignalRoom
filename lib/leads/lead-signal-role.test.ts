@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { followUpOffersPitch, leadSignalRole } from '@/lib/leads/lead-signal-role'
+import { followUpOffersPitch, leadSignalRole, looksLikeShipperRequest } from '@/lib/leads/lead-signal-role'
 import type { Lead } from '@/lib/schemas'
 
 function lead(partial: Partial<Lead> = {}): Lead {
@@ -45,18 +45,18 @@ describe('leadSignalRole', () => {
           signalQuote: 'Mile 2 to Epe. Any rider please Dm',
         }),
       ),
-    ).toBe('fleet')
+    ).toBe('provider')
   })
 
   it('reads a labeled outreach direction when the role was never stored', () => {
     expect(
       leadSignalRole(
         lead({
-          outreachDirection: 'Ada · shipper · ask if they got a rider',
+          outreachDirection: 'Ada · requester · ask if they got a rider',
           signalQuote: 'we cover lekki',
         }),
       ),
-    ).toBe('shipper')
+    ).toBe('requester')
   })
 
   it('does not infer role from a bare quote alone', () => {
@@ -85,5 +85,38 @@ describe('followUpOffersPitch', () => {
     expect(followUpOffersPitch('Did you get a rider yet? If yes, their number is enough.')).toBe(
       false,
     )
+  })
+})
+
+describe('looksLikeShipperRequest', () => {
+  it('flags obvious rider/courier request phrasing even when role is unlabeled', () => {
+    expect(
+      looksLikeShipperRequest(
+        lead({
+          signalQuote: 'Mile 2 to Epe. Any rider please Dm',
+        }),
+      ),
+    ).toBe(true)
+    expect(
+      looksLikeShipperRequest(
+        lead({
+          outreachDirection: 'Need delivery from Yaba to Lekki today',
+        }),
+      ),
+    ).toBe(true)
+    expect(
+      looksLikeShipperRequest(
+        lead({
+          signalQuote: 'We run hiring for support staff',
+        }),
+      ),
+    ).toBe(false)
+    expect(
+      looksLikeShipperRequest(
+        lead({
+          signalQuote: 'Moving from our vendor to your platform next month',
+        }),
+      ),
+    ).toBe(false)
   })
 })

@@ -6,7 +6,7 @@ import {
   sessionReplyDraft,
   videoAlreadyOnThread,
 } from '@/lib/inbox/attach-pitch-reply'
-import { leadSignalRole } from '@/lib/leads/lead-signal-role'
+import { leadSignalRole, looksLikeShipperRequest } from '@/lib/leads/lead-signal-role'
 import {
   diagnoseOutboundMediaFailure,
   draftRequestsMediaDelivery,
@@ -62,7 +62,7 @@ export async function scheduleLeadReply(input: {
   const bookingLink = workspace?.docs.commercial.calendarLink.value?.trim() || ''
   if (videoAlreadyOnThread(lead) && draftRequestsMediaDelivery(rawDraft)) {
     rawDraft =
-      bookingLink && leadSignalRole(lead) !== 'shipper'
+      bookingLink && leadSignalRole(lead) !== 'requester' && !looksLikeShipperRequest(lead)
         ? sessionReplyDraft(lead.name, bookingLink, deliveredVideoDescription(lead, workspace?.docs))
         : rawDraft.replace(/^\[video(?::[^\]]+)?\]\s*/i, '').trim()
   }

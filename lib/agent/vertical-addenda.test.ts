@@ -59,6 +59,20 @@ describe('workspaceLooksLogistics', () => {
     }
     expect(workspaceLooksLogistics(docs)).toBe(true)
   })
+
+  it('stays false for generic operations wording without logistics anchors', () => {
+    const docs = emptyProjectDocs('https://example.com')
+    docs.positioning.whoItsFor = { value: 'Operations teams', source: 'user' }
+    docs.positioning.oneLiner = {
+      value: 'Improve delivery quality and dispatch visibility across teams',
+      source: 'user',
+    }
+    docs.product.howItWorks = {
+      value: 'Transport planning and delivery reporting workflow',
+      source: 'user',
+    }
+    expect(workspaceLooksLogistics(docs)).toBe(false)
+  })
 })
 
 describe('vertical addenda copy', () => {

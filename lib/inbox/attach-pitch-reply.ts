@@ -1,7 +1,7 @@
 import { firstName } from '@/lib/agent/outreach-voice'
 import { listReadyProjectVideos } from '@/lib/docs/project-videos'
 import { readConversation } from '@/lib/inbox/conversation-progress'
-import { leadSignalRole } from '@/lib/leads/lead-signal-role'
+import { leadSignalRole, looksLikeShipperRequest } from '@/lib/leads/lead-signal-role'
 import type { Lead, ProjectDocs } from '@/lib/schemas'
 
 const HARD_NO =
@@ -13,7 +13,7 @@ const HARD_NO =
  */
 export function replyShouldAttachPitch(lead: Lead, pitchReady: boolean): boolean {
   if (!pitchReady) return false
-  if (leadSignalRole(lead) === 'shipper') return false
+  if (leadSignalRole(lead) === 'requester' || looksLikeShipperRequest(lead)) return false
   if (lead.outreachPaused) return false
   const inbound = lead.messages.filter(
     (row) => row.sender === 'lead' && !row.deletedAt && row.text.trim(),
@@ -50,7 +50,7 @@ export function videoAlreadyOnThread(lead: Lead): boolean {
  */
 export function replyShouldOfferSession(lead: Lead, bookingReady: boolean): boolean {
   if (!bookingReady) return false
-  if (leadSignalRole(lead) === 'shipper') return false
+  if (leadSignalRole(lead) === 'requester' || looksLikeShipperRequest(lead)) return false
   if (lead.outreachPaused) return false
   const video = [...lead.messages].reverse().find(
     (row) =>

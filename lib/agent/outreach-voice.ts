@@ -47,8 +47,9 @@ export function outreachVoiceInstructions(
   },
 ): string {
   const label = channel === 'telegram' ? 'Telegram' : 'WhatsApp'
-  const shipper = (options?.signalRole ?? '').trim().toLowerCase() === 'shipper'
-  const videoDelivered = Boolean(options?.videoDelivered) && !shipper
+  const signalRole = normalizeRoleLabel(options?.signalRole)
+  const requester = signalRole === 'requester'
+  const videoDelivered = Boolean(options?.videoDelivered) && !requester
   const base = [
     `${label} 1:1 voice (short, clean, human chat — never email prose):`,
     '- Length budget (hard): first DM ≤ ~420 characters total; value line ≤ ~100 characters. Follow-up ≤ ~260. Write so it already fits — never paste a long brief and cut it with “…” mid-word.',
@@ -64,23 +65,23 @@ export function outreachVoiceInstructions(
     '- Too much copy kills replies. No walls of text, no "Dear…", no "Best regards", no pitch decks, no multi-paragraph essays.',
     '- Skip em dashes and double hyphens. Use commas or a new line. Never end a draft with ellipsis because you ran out of space.',
     '- Never pitch in the group. Never invent prices, customers, or calendar URLs.',
-    shipper
+    requester
       ? '- First DM: ask if they got a rider yet. If yes, ask for the number. No product pitch and no video.'
       : '- First DM: light value + soft ask. No calendar/booking link. Hold one-pagers / deep pitch / video until they reply when the ask is just a confirm.',
-    shipper
+    requester
       ? '- Follow-up (after quiet days): ask if they got a rider yet. If yes, ask for that number. No video, no calendar.'
       : '- Follow-up (after quiet days): shorter bump; invite a yes or a clear no — still no calendar. If an outreach video is in the brief, offer that short clip as a soft nudge (more reason not to ignore) — do not paste a long transcript.',
-    shipper
+    requester
       ? '- After they engage: if a rider helped, take the number. Do not offer a video or calendar.'
       : videoDelivered
         ? '- The pitch video is already on the thread. Do not send another video. Answer their latest message in one or two lines, then invite them to book a session and include the booking link so they can get questions answered.'
         : '- After they engage: answer briefly. Prefer a short pitch/explainer video (when in the brief) before any calendar link — earn the next step, do not assume they want a meeting.',
-    shipper
+    requester
       ? '- Do not send a video file or a booking link on this thread.'
       : videoDelivered
         ? '- Do not start this message with `[Video]` and do not attach another file.'
         : '- When delivering that video file now (not just offering), start the draft with `[Video]` then a short caption (always include a caption so WhatsApp and the inbox must match). Never paste the raw video URL — the pipeline attaches the file.',
-    shipper
+    requester
       ? '- If they share a rider number, thank them and stop. Never invent a number.'
       : videoDelivered
         ? '- Include the booking link once. Booking a session is the next step after the video, including when they ask how it works.'
@@ -92,7 +93,7 @@ export function outreachVoiceInstructions(
     docs: options?.docs,
     stage: options?.stage,
     channel,
-    signalRole: options?.signalRole,
+    signalRole: normalizeRoleLabel(options?.signalRole),
     ...(videoDelivered ? { videoDelivered: true } : {}),
   })
   const roleHints = outreachRoleVoiceHints(options?.signalRole)
@@ -101,8 +102,8 @@ export function outreachVoiceInstructions(
 
 /** Role-only addendum — empty for unknown roles so the general prompt stays clean. */
 export function outreachRoleVoiceHints(signalRole?: string | null): string {
-  const role = (signalRole ?? '').trim().toLowerCase()
-  if (role === 'fleet') {
+  const role = normalizeRoleLabel(signalRole)
+  if (role === 'provider') {
     return [
       'Role addendum (fleet / logistics capacity — only for this lead):',
       '- Do NOT quote or paraphrase their group message (“saw your note about…”, “you posted…”). They already know what they posted.',
@@ -110,7 +111,7 @@ export function outreachRoleVoiceHints(signalRole?: string | null): string {
       '- Open by confirming they still run fleet/courier ops (or that they are the right person on dispatch), one light value line, soft yes/no. Deep pitch / one-pager only after they reply.',
     ].join('\n')
   }
-  if (role === 'shipper') {
+  if (role === 'requester') {
     return [
       'Role addendum (shipper — only for this lead; overrides any clip / one-pager / pitch offer):',
       '- Goal is the contact of whoever moved the package, not a product pitch.',
@@ -250,7 +251,7 @@ function isWeakSignal(signal: string): boolean {
 }
 
 function isShipper(input: OutreachDraftInput): boolean {
-  return (input.signalRole ?? '').trim().toLowerCase() === 'shipper'
+  return normalizeRoleLabel(input.signalRole) === 'requester'
 }
 
 function composeShipperDraft(input: OutreachDraftInput, first: string, seed: string): string {
@@ -303,9 +304,16 @@ function isFleetish(input: OutreachDraftInput): boolean {
     .filter(Boolean)
     .join(' ')
     .toLowerCase()
-  return /\b(fleet|courier|logistics|rider|dispatch|delivery|transport|truck|haulage)\b/.test(
+  return /\b(provider|fleet|courier|logistics|rider|dispatch|delivery|transport|truck|haulage)\b/.test(
     blob,
   )
+}
+
+function normalizeRoleLabel(role?: string | null): string {
+  const value = (role ?? '').trim().toLowerCase()
+  if (value === 'shipper') return 'requester'
+  if (value === 'fleet') return 'provider'
+  return value
 }
 
 function personalHook(input: OutreachDraftInput): string {

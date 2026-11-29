@@ -124,7 +124,7 @@ export function buildEngagedNudgeDraft(lead: Lead): string {
   const name = firstName(lead.name)
   const who = name === 'there' ? 'Hi,' : `Hi ${name},`
   const line =
-    leadSignalRole(lead) === 'shipper'
+    leadSignalRole(lead) === 'requester'
       ? `${who} if a courier already took that, their number is enough. If not, I'll leave it.`
       : `${who} I'll leave this here. Tell me if it's useful, or I'll close it.`
   const draft = toChatPunctuation(line)

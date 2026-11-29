@@ -1,14 +1,20 @@
-import type { SignalRole } from '@/lib/agent/signal-role'
 import type { Lead } from '@/lib/schemas'
 
-const EXACT_ROLE = /^(fleet|shipper|unclear)$/i
-const MARKED_ROLE = /(?:^|[·|:])\s*(fleet|shipper|unclear)\b/im
+export type OutreachSignalRole = 'provider' | 'requester' | 'unclear'
 
-export function normalizeSignalRole(value: string | undefined | null): SignalRole | undefined {
+const EXACT_ROLE = /^(fleet|shipper|provider|requester|unclear)$/i
+const MARKED_ROLE = /(?:^|[·|:])\s*(fleet|shipper|provider|requester|unclear)\b/im
+const SHIPPER_REQUEST_HINT =
+  /\b(any rider|need (?:a )?(?:rider|dispatch|delivery|courier)|looking for (?:a )?(?:rider|dispatch|delivery|courier)|send (?:a )?(?:rider|dispatch)|from \S+ to \S+|to \S+ from \S+)\b/i
+
+export function normalizeSignalRole(
+  value: string | undefined | null,
+): OutreachSignalRole | undefined {
   const normalized = (value ?? '').trim().toLowerCase()
-  if (normalized === 'fleet' || normalized === 'shipper' || normalized === 'unclear') {
+  if (normalized === 'provider' || normalized === 'requester' || normalized === 'unclear')
     return normalized
-  }
+  if (normalized === 'fleet') return 'provider'
+  if (normalized === 'shipper') return 'requester'
   return undefined
 }
 
@@ -25,7 +31,7 @@ export function leadSignalRole(
     | 'outreachDirection'
     | 'strategyNotes'
   >,
-): SignalRole | undefined {
+): OutreachSignalRole | undefined {
   const stored = normalizeSignalRole(lead.signalRole)
   if (stored) return stored
 
@@ -47,4 +53,18 @@ export function followUpOffersPitch(body: string): boolean {
   return /\bpitch video\b|\bshort clip\b|\bone-pager\b|\bhow[- ]it[- ]works\b|\[video\b/i.test(
     body,
   )
+}
+
+/**
+ * Safety-only signal: obvious service-request phrasing means we should avoid
+ * product pitch/video follow-ups even if role labeling is missing.
+ */
+export function looksLikeShipperRequest(
+  lead: Pick<Lead, 'signalQuote' | 'signalContext' | 'outreachDirection' | 'preview'>,
+): boolean {
+  const blob = [lead.signalQuote, lead.signalContext, lead.outreachDirection, lead.preview]
+    .filter((row): row is string => Boolean(row?.trim()))
+    .join('\n')
+  if (!blob) return false
+  return SHIPPER_REQUEST_HINT.test(blob)
 }

@@ -53,7 +53,7 @@ describe('buildDefaultListenerPurpose', () => {
     expect(text.length).toBeGreaterThan(80)
   })
 
-  it('skips weak buyers like Admins and Staff in the hunt focus', () => {
+  it('keeps Admins as potentially valid buyers while skipping weak generic roles', () => {
     const text = buildDefaultListenerPurpose(
       scope({
         decisionMakers: dim(['Revenue lead', 'Admins', 'Staff', 'Owners']),
@@ -61,8 +61,9 @@ describe('buildDefaultListenerPurpose', () => {
     )
     expect(text).toMatch(/Revenue lead/)
     expect(text).toMatch(/Owners/)
-    expect(text).toMatch(/Important exclusions:[\s\S]*- Admins/i)
-    expect(text).not.toMatch(/- Admins with active ownership/i)
+    expect(text).toMatch(/- Admins with active ownership/i)
+    expect(text).not.toMatch(/Bots and promo accounts[\s\S]*Admins/i)
+    expect(text).toMatch(/Important exclusions:[\s\S]*- Bots and promo accounts/i)
     expect(text).not.toMatch(/- Staff with active ownership/i)
   })
 })

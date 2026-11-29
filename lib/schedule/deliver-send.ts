@@ -10,7 +10,7 @@ import {
 import { shouldStopOutreach } from '@/lib/inbox/stop-outreach'
 import { getLead, getListener, getMember, getWorkspace, saveLead, saveMember } from '@/lib/repos'
 import { getScheduledSend, saveScheduledSend } from '@/lib/repos/send-repo'
-import { followUpOffersPitch, leadSignalRole } from '@/lib/leads/lead-signal-role'
+import { followUpOffersPitch, leadSignalRole, looksLikeShipperRequest } from '@/lib/leads/lead-signal-role'
 import { sameTextRecently } from '@/lib/schedule/engaged-nudge'
 import { ensureQuietFollowUpAfterFirstDm } from '@/lib/schedule/ensure-quiet-followup'
 import { buildFollowUpDraft, leadHasInboundReply } from '@/lib/schedule/quiet-followups'
@@ -105,7 +105,11 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
       }
       return { status: 'cancelled', sendId, reason, lead }
     }
-    if (lead && leadSignalRole(lead) === 'shipper' && followUpOffersPitch(row.body)) {
+    if (
+      lead &&
+      (leadSignalRole(lead) === 'requester' || looksLikeShipperRequest(lead)) &&
+      followUpOffersPitch(row.body)
+    ) {
       const body = buildFollowUpDraft(lead)
       const {
         mediaKind: _mediaKind,
@@ -129,7 +133,12 @@ export async function deliverScheduledSend(sendId: string): Promise<DeliverSendR
 
   if (active.leadId && active.mediaKind === 'video' && active.mediaUrl) {
     const lead = await getLead(active.leadId)
-    if (lead && videoAlreadyOnThread(lead) && leadSignalRole(lead) !== 'shipper') {
+    if (
+      lead &&
+      videoAlreadyOnThread(lead) &&
+      leadSignalRole(lead) !== 'requester' &&
+      !looksLikeShipperRequest(lead)
+    ) {
       const workspace = await getWorkspace(active.workspaceId)
       const bookingLink = workspace?.docs.commercial.calendarLink.value?.trim() || ''
       const body = bookingLink
