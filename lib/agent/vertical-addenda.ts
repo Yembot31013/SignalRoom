@@ -58,16 +58,21 @@ function hitCount(blobs: string[]): number {
 
 /**
  * True when Project Docs / targeting clearly point at logistics or fleet ops.
- * Requires a strong industry/ICP hit, or ≥2 weak free-text hits (avoids one “delivery”
- * in a SaaS one-liner flipping the whole vertical on).
+ * Requires either:
+ * - at least 2 strong hits, or
+ * - 1 strong + at least 1 weak hit, or
+ * - at least 3 weak hits.
+ * This keeps generic projects from flipping into logistics mode on thin wording.
  */
 export function workspaceLooksLogistics(
   docs?: ProjectDocs | null,
   targeting?: TargetingScope | null,
 ): boolean {
   const strong = hitCount(strongLogisticsBlobs(docs, targeting))
-  if (strong >= 1) return true
-  return hitCount(weakLogisticsBlobs(docs, targeting)) >= 2
+  const weak = hitCount(weakLogisticsBlobs(docs, targeting))
+  if (strong >= 2) return true
+  if (strong >= 1 && weak >= 1) return true
+  return weak >= 3
 }
 
 /** Warm-thread / fill-Mind logistics rules — only when workspaceLooksLogistics. */

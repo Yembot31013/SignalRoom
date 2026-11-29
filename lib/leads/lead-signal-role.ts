@@ -1,4 +1,4 @@
-import { classifySignalRole, type SignalRole } from '@/lib/agent/signal-role'
+import type { SignalRole } from '@/lib/agent/signal-role'
 import type { Lead } from '@/lib/schemas'
 
 const EXACT_ROLE = /^(fleet|shipper|unclear)$/i
@@ -14,8 +14,8 @@ export function normalizeSignalRole(value: string | undefined | null): SignalRol
 
 /**
  * Who this lead is for outreach. Stored role wins. Otherwise a labeled
- * direction, then a shipper read of their own group quote (so an old lead
- * still skips the fleet pitch).
+ * direction/reason. We do NOT auto-classify from raw quotes here, because
+ * that leaks one niche into unrelated businesses.
  */
 export function leadSignalRole(
   lead: Pick<
@@ -24,9 +24,6 @@ export function leadSignalRole(
     | 'reasons'
     | 'outreachDirection'
     | 'strategyNotes'
-    | 'signalQuote'
-    | 'signalContext'
-    | 'name'
   >,
 ): SignalRole | undefined {
   const stored = normalizeSignalRole(lead.signalRole)
@@ -42,11 +39,6 @@ export function leadSignalRole(
   const fromMark = normalizeSignalRole(labeled.match(MARKED_ROLE)?.[1])
   if (fromMark && fromMark !== 'unclear') return fromMark
 
-  const classified = classifySignalRole(
-    [lead.signalQuote, lead.signalContext].filter((row) => row.trim()),
-    { name: lead.name },
-  )
-  if (classified === 'shipper') return 'shipper'
   return undefined
 }
 

@@ -12,19 +12,17 @@ function scope(partial: Partial<TargetingScope> = {}): TargetingScope {
     workspaceId: 'ws_1',
     name: 'Project',
     isDefault: true,
-    offer: 'Advanced B2B logistics and rider management platform for courier services.',
+    offer: 'A platform that helps teams run outbound and follow-up without losing context.',
     customerProblem:
-      'Local courier companies in Nigeria struggle with manual dispatch and opaque tracking.',
+      'Teams in Nigeria struggle with manual follow-up and poor visibility across conversations.',
     geography: dim(['Nigeria']),
     companySize: dim(),
-    decisionMakers: dim(['Fleet operators', 'Owners', 'Managers']),
+    decisionMakers: dim(['Revenue lead', 'Owners', 'Managers']),
     painTriggers: dim([
-      'Struggling with manual dispatch processes',
-      'Lack of transparent tracking for deliveries',
+      'Struggling with manual follow-up',
+      'Lack of transparent handoff between team members',
     ]),
-    negativeExclusions: dim([
-      'Individual independent riders (unless part of a managed fleet using Kilo)',
-    ]),
+    negativeExclusions: dim(['Students asking for assignments']),
     ...partial,
   }
 }
@@ -32,19 +30,19 @@ function scope(partial: Partial<TargetingScope> = {}): TargetingScope {
 describe('buildDefaultListenerPurpose', () => {
   it('builds a structured purpose from the project ICP', () => {
     const text = buildDefaultListenerPurpose(scope())
-    expect(text).toMatch(/Fleet operators/i)
+    expect(text).toMatch(/Revenue lead/i)
     expect(text).toMatch(/Nigeria/i)
     expect(text).toMatch(/Prioritize:/)
     expect(text).toMatch(/Important exclusions:/)
-    expect(text).toMatch(/Individual independent riders/i)
-    expect(text).toMatch(/fleet businesses in general/i)
-    expect(text).toMatch(/send a package|find a courier/i)
+    expect(text).toMatch(/Students asking for assignments/i)
+    expect(text).toMatch(/decision authority/i)
+    expect(text).toMatch(/active ownership/i)
   })
 
   it('covers warm DM check-ins and referral contacts', () => {
     const text = buildDefaultListenerPurpose(scope())
     expect(text).toMatch(/Warm follow-ups & referrals/i)
-    expect(text).toMatch(/got anyone yet/i)
+    expect(text).toMatch(/continue from their latest context/i)
     expect(text).toMatch(/resolveContact|openReferralLead/)
   })
 
@@ -58,12 +56,13 @@ describe('buildDefaultListenerPurpose', () => {
   it('skips weak buyers like Admins and Staff in the hunt focus', () => {
     const text = buildDefaultListenerPurpose(
       scope({
-        decisionMakers: dim(['Fleet operators', 'Admins', 'Staff', 'Owners']),
+        decisionMakers: dim(['Revenue lead', 'Admins', 'Staff', 'Owners']),
       }),
     )
-    expect(text).toMatch(/Fleet operators/)
+    expect(text).toMatch(/Revenue lead/)
     expect(text).toMatch(/Owners/)
-    expect(text).not.toMatch(/^- Admins running/m)
-    expect(text).not.toMatch(/^- Staff running/m)
+    expect(text).toMatch(/Important exclusions:[\s\S]*- Admins/i)
+    expect(text).not.toMatch(/- Admins with active ownership/i)
+    expect(text).not.toMatch(/- Staff with active ownership/i)
   })
 })

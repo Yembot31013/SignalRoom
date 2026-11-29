@@ -59,7 +59,7 @@ describe('leadSignalRole', () => {
     ).toBe('shipper')
   })
 
-  it('treats a bare rider-seek quote as a shipper', () => {
+  it('does not infer role from a bare quote alone', () => {
     expect(
       leadSignalRole(
         lead({
@@ -67,7 +67,7 @@ describe('leadSignalRole', () => {
           signalQuote: 'Mile 2 to Epe. Any rider please Dm',
         }),
       ),
-    ).toBe('shipper')
+    ).toBeUndefined()
   })
 
   it('does not invent a role for a weak quote', () => {

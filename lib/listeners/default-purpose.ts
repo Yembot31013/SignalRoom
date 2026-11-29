@@ -16,17 +16,17 @@ export function buildDefaultListenerPurpose(scope: TargetingScope | null | undef
   const who =
     buyers.length > 0
       ? buyers.slice(0, 3).join(', ')
-      : 'fleet operators, owners, and ops managers'
+      : 'owners, operators, and decision-makers'
 
   const where = geo.length > 0 ? ` in ${geo.join(', ')}` : ''
 
   const painLine =
     pains.length > 0
       ? pains.map((item) => lowerFirst(item)).join('; ')
-      : 'manual dispatch, weak tracking, or messy rider coordination'
+      : 'manual workflows, weak visibility, or slow follow-through'
 
   const opener = [
-    `Hunt two kinds of people${where}: (1) ${who} who run courier / delivery fleets — not only when they vent, also solid fleet businesses worth a clean intro; (2) people who need to send a package / find a reliable courier and may already be talking in DMs.`,
+    `Hunt two kinds of people${where}: (1) ${who} with clear ownership over the problem this project solves; (2) people actively asking for help around that problem and likely open to a 1:1 follow-up.`,
     problem ? `Context: ${problem}` : '',
     offer ? `We help with: ${offer}` : '',
     pains.length > 0 ? `Common pains to listen for: ${painLine}.` : '',
@@ -35,17 +35,16 @@ export function buildDefaultListenerPurpose(scope: TargetingScope | null | undef
     .join(' ')
 
   const prioritize = uniqueLines([
-    ...buyers.slice(0, 3).map((buyer) => `${buyer} running a real fleet / dispatch operation`),
-    'Fleet businesses in general — ops talk, hiring riders, covering routes, not only public complaints',
-    'People asking how to send a package, find a courier, or get something delivered',
-    'Warm DM threads: check if they found someone yet; if yes, thank them and pull the contact/number into a referral thread',
+    ...buyers.slice(0, 3).map((buyer) => `${buyer} with active ownership and decision authority`),
+    'People describing the exact pain this project solves, especially when they mention urgency or repeat friction',
+    'Warm DM threads where there is already context, trust, or a clear follow-up angle',
+    'People asking for practical next steps, comparisons, pricing, or implementation detail',
     ...pains.slice(0, 2).map((pain) => `Anyone citing ${lowerFirst(pain)}`),
   ]).slice(0, 6)
 
   const exclude = uniqueLines([
     ...exclusions,
-    'Individual independent riders not running a managed fleet',
-    'One-off chat noise with no delivery or fleet angle',
+    'One-off chat noise with no business-fit angle',
     'Admins, bots, and promo accounts',
   ]).slice(0, 5)
 
@@ -56,8 +55,8 @@ export function buildDefaultListenerPurpose(scope: TargetingScope | null | undef
     ...prioritize.map((line) => `- ${line}`),
     '',
     'Warm follow-ups & referrals:',
-    '- If we already DMed someone who needed a courier/package moved: ask if they got anyone yet.',
-    '- If yes: thank them, ask how they source fleet/partners when useful, and take the contact/number.',
+    '- If we already DMed someone and they replied, continue from their latest context instead of restarting the pitch.',
+    '- If they share a useful contact/referral, thank them and qualify that contact before opening a new thread.',
     '- Before opening a new thread: resolveContact. If new, openReferralLead. Never invent numbers or duplicate scheduled/sent people.',
     '',
     'Important exclusions:',

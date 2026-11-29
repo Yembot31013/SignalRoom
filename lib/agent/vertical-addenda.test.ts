@@ -18,6 +18,9 @@ describe('workspaceLooksLogistics', () => {
   it('is true when industry or ICP mentions logistics', () => {
     const docs = emptyProjectDocs('https://example.com')
     docs.company.industry = { value: 'Fleet logistics software', source: 'user' }
+    // One strong signal is not enough by itself.
+    expect(workspaceLooksLogistics(docs)).toBe(false)
+    docs.icp.painTriggers = ['Manual rider assignment']
     expect(workspaceLooksLogistics(docs)).toBe(true)
   })
 
@@ -26,6 +29,9 @@ describe('workspaceLooksLogistics', () => {
     const targeting = {
       painTriggers: { selected: ['Finding reliable riders'], custom: [] },
     } as unknown as TargetingScope
+    expect(workspaceLooksLogistics(docs, targeting)).toBe(false)
+    docs.positioning.whoItsFor = { value: 'Courier operators', source: 'user' }
+    docs.product.howItWorks = { value: 'Dispatch board for riders', source: 'user' }
     expect(workspaceLooksLogistics(docs, targeting)).toBe(true)
   })
 
@@ -37,6 +43,21 @@ describe('workspaceLooksLogistics', () => {
       source: 'user',
     }
     expect(workspaceLooksLogistics(docs)).toBe(false)
+  })
+
+  it('is true when three weak logistics hints are present', () => {
+    const docs = emptyProjectDocs('https://example.com')
+    docs.company.industry = { value: 'Commerce workflow software', source: 'user' }
+    docs.positioning.whoItsFor = { value: 'Courier dispatch teams', source: 'user' }
+    docs.positioning.oneLiner = {
+      value: 'Improve delivery coordination for teams',
+      source: 'user',
+    }
+    docs.product.howItWorks = {
+      value: 'Shared dispatch board and transport visibility',
+      source: 'user',
+    }
+    expect(workspaceLooksLogistics(docs)).toBe(true)
   })
 })
 
