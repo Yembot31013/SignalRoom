@@ -77,10 +77,14 @@ export async function ensureListenerKickoffReply(
 
     const result = streamText({
       model,
-      system: await buildListenerInstructions(workspace, listener.groupName ?? listener.name, {
-        listener,
-        targeting,
-      }),
+      instructions: await buildListenerInstructions(
+        workspace,
+        listener.groupName ?? listener.name,
+        {
+          listener,
+          targeting,
+        },
+      ),
       messages: await convertToModelMessages(latestMessages),
       tools,
       stopWhen: isStepCount(LISTENER_KICKOFF_MAX_STEPS),

@@ -42,10 +42,13 @@ describe('sales-os', () => {
     expect(text.toLowerCase()).not.toMatch(/prefer video/)
   })
 
-  it('keeps the pitch clip off a shipper cadence', () => {
-    const text = salesOsInstructions({ stage: 'quiet', signalRole: 'shipper' })
-    expect(text.toLowerCase()).toMatch(/rider|number|contact/)
-    expect(text.toLowerCase()).not.toMatch(/offer a short clip|video before calendar/)
+  it('keeps the pitch clip off a requester cadence', () => {
+    const legacy = salesOsInstructions({ stage: 'quiet', signalRole: 'shipper' })
+    const modern = salesOsInstructions({ stage: 'quiet', signalRole: 'requester' })
+    expect(legacy.toLowerCase()).toMatch(/number|contact|help/)
+    expect(modern.toLowerCase()).toMatch(/number|contact|help/)
+    expect(legacy.toLowerCase()).not.toMatch(/offer a short clip|video before calendar/)
+    expect(modern.toLowerCase()).not.toMatch(/offer a short clip|video before calendar/)
   })
 
   it('injects insightHook only when soft Challenger is enabled', () => {

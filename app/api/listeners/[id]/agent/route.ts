@@ -145,10 +145,14 @@ export async function POST(
     try {
       const result = streamText({
         model,
-        system: await buildListenerInstructions(workspace, listener.groupName ?? listener.name, {
-          listener,
-          targeting,
-        }),
+        instructions: await buildListenerInstructions(
+          workspace,
+          listener.groupName ?? listener.name,
+          {
+            listener,
+            targeting,
+          },
+        ),
         messages: await convertToModelMessages(messages),
         tools,
         stopWhen: isStepCount(LISTENER_AGENT_MAX_STEPS),

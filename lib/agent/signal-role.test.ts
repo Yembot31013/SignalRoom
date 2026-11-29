@@ -108,8 +108,10 @@ describe('looksLikeGroupManagement', () => {
 
 describe('formatSignalRoleLabel', () => {
   it('uses friendly operator labels', () => {
-    expect(formatSignalRoleLabel('fleet')).toBe('Fleet')
-    expect(formatSignalRoleLabel('shipper')).toBe('Shipper')
+    expect(formatSignalRoleLabel('fleet')).toBe('Provider')
+    expect(formatSignalRoleLabel('provider')).toBe('Provider')
+    expect(formatSignalRoleLabel('shipper')).toBe('Requester')
+    expect(formatSignalRoleLabel('requester')).toBe('Requester')
     expect(formatSignalRoleLabel('unclear')).toBe('Not sure yet')
     expect(formatSignalRoleLabel(undefined)).toBe('Not sure yet')
   })

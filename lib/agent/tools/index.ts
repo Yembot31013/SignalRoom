@@ -8,7 +8,9 @@ import {
   createSetThreadStrategyTool,
 } from './inbox-bridge'
 import { createIngestChatExportTool } from './ingest-chat-export'
+import { createLoadSkillTool } from './load-skill'
 import { createListListenerPulseTool } from './list-listener-pulse'
+import { createSetThreadOutreachTool } from './set-thread-outreach'
 import { createCancelScheduledSendTool } from './cancel-scheduled-send'
 import { createEditScheduledSendTool } from './edit-scheduled-send'
 import {
@@ -44,6 +46,8 @@ import type { AgentToolContext } from './context'
 
 export function createAgentToolset(ctx: AgentToolContext) {
   return [
+    createLoadSkillTool(ctx),
+    createSetThreadOutreachTool(ctx),
     createListListenerPulseTool(ctx),
     createSyncListenerArchiveTool(ctx),
     createSearchProjectDocsTool(ctx),

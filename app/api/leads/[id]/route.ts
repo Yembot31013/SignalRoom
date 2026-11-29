@@ -1,8 +1,8 @@
 import { z } from 'zod'
 import { requireUserId } from '@/lib/auth/session'
 import { AppError, errorResponse, ok } from '@/lib/errors'
+import { setLeadOutreachState } from '@/lib/leads/set-outreach-state'
 import { getLead, saveLead } from '@/lib/repos'
-import { cancelQueuedSendsForLead } from '@/lib/schedule/cancel-send'
 import { setLeadOutboundHold } from '@/lib/schedule/edit-send'
 import { queueEngagedNudge } from '@/lib/schedule/engaged-nudge'
 import { threadLabelSchema } from '@/lib/schemas'
@@ -50,15 +50,30 @@ export async function PATCH(request: Request, { params }: Params): Promise<Respo
         }
       : null
 
+    let working = lead
     if (parsed.data.outreachPaused === true) {
-      await cancelQueuedSendsForLead(lead, 'Chat paused — queued send stopped')
+      const paused = await setLeadOutreachState({
+        leadId: lead.id,
+        workspaceId: workspace.id,
+        action: 'pause',
+        reason: 'Chat paused from inbox',
+      })
+      if (paused.lead) working = paused.lead
+    } else if (parsed.data.outreachPaused === false) {
+      const resumed = await setLeadOutreachState({
+        leadId: lead.id,
+        workspaceId: workspace.id,
+        action: 'resume',
+        reason: 'Chat resumed from inbox',
+      })
+      if (resumed.lead) working = resumed.lead
     }
     if (parsed.data.holdOutbound !== undefined && parsed.data.outreachPaused !== true) {
-      await setLeadOutboundHold(lead, parsed.data.holdOutbound)
+      await setLeadOutboundHold(working, parsed.data.holdOutbound)
     }
 
     const next = await saveLead({
-      ...lead,
+      ...working,
       ...(parsed.data.threadLabel ? { threadLabel: parsed.data.threadLabel } : {}),
       ...(parsed.data.starred !== undefined ? { starred: parsed.data.starred } : {}),
       ...(parsed.data.flaggedAsHot !== undefined
@@ -67,11 +82,7 @@ export async function PATCH(request: Request, { params }: Params): Promise<Respo
       ...(parsed.data.currentDraft !== undefined
         ? { currentDraft: parsed.data.currentDraft }
         : {}),
-      ...(parsed.data.outreachPaused !== undefined
-        ? { outreachPaused: parsed.data.outreachPaused }
-        : {}),
-      ...(parsed.data.outreachPaused === true ? { autoReply: undefined } : {}),
-      ...(note ? { notes: [...lead.notes, note].slice(-40) } : {}),
+      ...(note ? { notes: [...working.notes, note].slice(-40) } : {}),
     })
 
     if (note) {

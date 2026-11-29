@@ -12,10 +12,15 @@ export type SalesOsContext = {
   docs?: ProjectDocs | null
   stage?: OutreachStage | SalesOsStage
   channel?: 'whatsapp' | 'telegram'
-  /** Mind role. Shippers collect a contact; they do not get the pitch clip. */
+  /** Mind role. Requesters collect a contact; they do not get the pitch clip. */
   signalRole?: string | null
   /** Pitch file is already on the thread. Next step is an answer plus a session link. */
   videoDelivered?: boolean
+}
+
+function isRequesterRole(signalRole?: string | null): boolean {
+  const role = (signalRole ?? '').trim().toLowerCase()
+  return role === 'requester' || role === 'shipper'
 }
 
 /** Map outreach / inbox stages onto Sales OS cadence labels. */
@@ -51,7 +56,7 @@ export function insightHook(docs?: ProjectDocs | null): string {
  */
 export function salesOsInstructions(ctx: SalesOsContext): string {
   const stage = resolveSalesOsStage(ctx.stage)
-  const shipper = (ctx.signalRole ?? '').trim().toLowerCase() === 'shipper'
+  const requester = isRequesterRole(ctx.signalRole)
   const docs = ctx.docs
   const verified = verifiedProofClaims(docs)
   const challengerOn = softChallengerEnabled(docs)
@@ -59,29 +64,29 @@ export function salesOsInstructions(ctx: SalesOsContext): string {
 
   const lines = [
     'Sales OS (Operator learnings still win on conflict):',
-    shipper
-      ? '- One idea per message. This lead is a shipper: ask if they got a rider and take that contact. No pitch video, no calendar.'
+    requester
+      ? '- One idea per message. This lead is a requester: ask if they already got help and take that contact. No pitch video, no calendar.'
       : '- One idea per message. Earn a reply before deepening. Soft CTA. Video before calendar. Never invent prices, customers, or partners.',
-    cadenceLine(stage, shipper, Boolean(ctx.videoDelivered) && !shipper),
+    cadenceLine(stage, requester, Boolean(ctx.videoDelivered) && !requester),
     evidenceLine(verified),
     challengerLine(challengerOn, hook, stage),
-    objectionLine(docs, shipper),
+    objectionLine(docs, requester),
   ]
   return lines.filter(Boolean).join('\n')
 }
 
-function cadenceLine(stage: SalesOsStage, shipper: boolean, videoDelivered: boolean): string {
-  if (shipper) {
+function cadenceLine(stage: SalesOsStage, requester: boolean, videoDelivered: boolean): string {
+  if (requester) {
     switch (stage) {
       case 'first':
-        return '- Cadence=first: ask if they got a rider yet. If yes, ask for the number. No video. No calendar.'
+        return '- Cadence=first: ask if they got help yet. If yes, ask for the number. No video. No calendar.'
       case 'quiet':
-        return '- Cadence=quiet: one check — did a rider already help? If yes, take the number. If not, offer to close. No clip.'
+        return '- Cadence=quiet: one check — did someone already help? If yes, take the number. If not, offer to close. No clip.'
       case 'engaged':
       case 'hot':
         return '- Cadence=engaged: if they found someone, take the contact. If still looking, one short check. No pitch video.'
       case 'booking':
-        return '- Cadence=booking: still no calendar. Thank them and take the rider number if they have it.'
+        return '- Cadence=booking: still no calendar. Thank them and take the contact number if they have it.'
       default:
         return ''
     }
@@ -130,11 +135,11 @@ function challengerLine(
 }
 
 /** Generic objection micro-moves; optional docs.voice.objections body. */
-function objectionLine(docs: ProjectDocs | null | undefined, shipper: boolean): string {
+function objectionLine(docs: ProjectDocs | null | undefined, requester: boolean): string {
   const fromDocs = docs?.voice?.objections?.value?.trim()
   const lines = [
-    shipper
-      ? '- Objections: one short reply, then ask for the rider number if they have one. No clip.'
+    requester
+      ? '- Objections: one short reply, then ask for the contact number if they have one. No clip.'
       : '- Objections (one short chat reply, then soft ask): price→outcome from brief; status quo→one gap; competitor→Verified diffs only; timing→async clip + door open.',
   ]
   if (fromDocs) {

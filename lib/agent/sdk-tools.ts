@@ -10,7 +10,9 @@ import {
   createSetThreadStrategyTool,
 } from './tools/inbox-bridge'
 import { createIngestChatExportTool } from './tools/ingest-chat-export'
+import { createLoadSkillTool } from './tools/load-skill'
 import { createListListenerPulseTool } from './tools/list-listener-pulse'
+import { createSetThreadOutreachTool } from './tools/set-thread-outreach'
 import { createCancelScheduledSendTool } from './tools/cancel-scheduled-send'
 import { createEditScheduledSendTool } from './tools/edit-scheduled-send'
 import {
@@ -44,6 +46,8 @@ import {
 } from './tools/background-hunt'
 
 export function createSdkTools(ctx: AgentToolContext) {
+  const loadSkillTool = createLoadSkillTool(ctx)
+  const setThreadOutreach = createSetThreadOutreachTool(ctx)
   const pulse = createListListenerPulseTool(ctx)
   const syncArchive = createSyncListenerArchiveTool(ctx)
   const searchDocs = createSearchProjectDocsTool(ctx)
@@ -81,6 +85,16 @@ export function createSdkTools(ctx: AgentToolContext) {
   const archiveLearning = createArchiveLearningTool(ctx)
 
   return {
+    loadSkill: tool({
+      description: loadSkillTool.description,
+      inputSchema: loadSkillTool.inputSchema,
+      execute: loadSkillTool.execute,
+    }),
+    setThreadOutreach: tool({
+      description: setThreadOutreach.description,
+      inputSchema: setThreadOutreach.inputSchema,
+      execute: setThreadOutreach.execute,
+    }),
     listListenerPulse: tool({
       description: pulse.description,
       inputSchema: pulse.inputSchema,

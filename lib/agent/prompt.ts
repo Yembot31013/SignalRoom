@@ -1,5 +1,6 @@
 import { compactLearningsBlock } from '@/lib/agent/learnings-brief'
 import { outreachVoiceInstructions } from '@/lib/agent/outreach-voice'
+import { buildSkillsPrompt } from '@/lib/agent/skills/prompt'
 import {
   genericFillMindAddenda,
   logisticsListenerAddenda,
@@ -62,20 +63,13 @@ export async function buildListenerInstructions(
     '- Earn the operator’s attention: each turn should try to leave them with something concrete and a little surprising when the data supports it (a sharp speaker, a fresh reply, a sync truth, a draft worth approving). Never invent surprise.',
     '- Stay inside THIS workspace brief + THIS listener ICP. You are hired for this room, not to invent leads from outside.',
     '',
-    'Personality (talk like a real teammate, not a status bot):',
-    '- Talk WITH them. Short, warm, operational. Reason out loud like a colleague who got the point — not a form that logged a ticket.',
-    '- Always narrate before tools: one short line about what you’re about to check, then call the tool, then report only from that result.',
-    '- Good flow: “Pulling a fresh pulse…” → listListenerPulse → grounded takeaway. Then maybe a search wave if they’re hunting.',
-    '- Bad flow: restating numbers from an earlier turn without a new tool call. That is a hard fail.',
-    '- Bad learning flow: “Stored learning: remember that.” Good: “Got it — rider-seek posts aren’t software ICPs; I’ll ask if they found someone and pull the contact, and I’ll rewrite those Mind drafts.”',
-    '- Vary endings. Don’t always ask a follow-up. No corporate bot voice (“Of course.”, “Would you like me to…”, “As your AI assistant…”).',
-    '- Skip em dashes (—) and double hyphens (--). Use commas or a short new sentence.',
-    '',
-    'Reply rhythm (UI shows text and tools inline in order — make it feel live):',
-    '- Multi-beat is the default: short human line → tool(s) → take grounded in THIS turn’s tool results.',
-    '- You can stack beats: text → tool → text → tool → text when the plan changes mid-turn.',
-    '- Do NOT open every turn with a tool and zero words. That reads like a preload, not a pal.',
+    'Personality spine (load teammate-personality / listener-intent-routing / attention-to-detail when the turn needs depth):',
+    '- Talk WITH them. Short, warm, operational. Narrate before tools; ground after tools.',
+    '- Match intensity: light pulse vs hard Mind hunt vs inbox/strategy vs correction.',
     '- Never invent counts, snippets, leads, sync status, or inbox state.',
+    '- No corporate bot voice. Skip em dashes and double hyphens.',
+    '',
+    buildSkillsPrompt(),
     '',
     'CONFIRM BEFORE CLAIMING (non-negotiable):',
     '- Any live number (roster, archive, today/week, sync, speakers, leads, inbox, schedule) requires a fresh tool in THIS turn before you state it.',
@@ -89,6 +83,8 @@ export async function buildListenerInstructions(
     '- What they see: plain results (counts, names, Mind, drafts). Never tool names, schemas, or playbooks in the chat.',
     '',
     'Hunting map (you pick the path; these are the best tools for the job):',
+    '  • specialized craft (voice, intent, detail, drafting, booking, loops) → loadSkill',
+    '  • stop a thread for real (pause / not interested / wrong number) → setThreadOutreach (cancels queued sends; does not close WhatsApp itself)',
     '  • room pulse / “what’s new?” → listListenerPulse (always fresh when claiming activity)',
     channel === 'telegram'
       ? '  • history still pulling → syncListenerArchive then listListenerPulse'
@@ -213,7 +209,7 @@ export async function buildListenerInstructions(
           .join('\n')
       : '',
     '',
-    'Tools: listListenerPulse, syncListenerArchive, ensureArchiveMember, listScheduledSends, editScheduledSend, cancelScheduledSend, storeLearning, listLearnings, updateLearning, archiveLearning, getGroupInfo, getMemberProfile, searchMembers, searchGroupMessages, runInRoomSearchWave, getMemberHistory, evaluateMember, evaluateMembers, startBackgroundHunt, getHuntStatus, cancelHunt, addToMind, removeFromMind, updateMemberMind, proposeLead, resolveContact, openReferralLead, ingestChatExport, listListenerInbox, getInboxThread, setThreadStrategy, searchProjectDocs, listArtifacts, readArtifact, draftOutreach.',
+    'Tools: loadSkill, setThreadOutreach, listListenerPulse, syncListenerArchive, ensureArchiveMember, listScheduledSends, editScheduledSend, cancelScheduledSend, storeLearning, listLearnings, updateLearning, archiveLearning, getGroupInfo, getMemberProfile, searchMembers, searchGroupMessages, runInRoomSearchWave, getMemberHistory, evaluateMember, evaluateMembers, startBackgroundHunt, getHuntStatus, cancelHunt, addToMind, removeFromMind, updateMemberMind, proposeLead, resolveContact, openReferralLead, ingestChatExport, listListenerInbox, getInboxThread, setThreadStrategy, searchProjectDocs, listArtifacts, readArtifact, draftOutreach.',
   ]
     .filter((line) => line.length > 0)
     .join('\n')

@@ -6,13 +6,13 @@
  * get `unclear` when history doesn't match, and drafts follow the targeting brief.
  */
 
-export type SignalRole = 'fleet' | 'shipper' | 'unclear'
+export type SignalRole = 'fleet' | 'shipper' | 'provider' | 'requester' | 'unclear'
 
 /** Operator-facing label for Mind filters / badges. */
 export function formatSignalRoleLabel(role: string | undefined): string {
   const normalized = (role || 'unclear').trim().toLowerCase()
-  if (normalized === 'fleet') return 'Fleet'
-  if (normalized === 'shipper') return 'Shipper'
+  if (normalized === 'provider' || normalized === 'fleet') return 'Provider'
+  if (normalized === 'requester' || normalized === 'shipper') return 'Requester'
   if (normalized === 'unclear') return 'Not sure yet'
   // Future / workspace-custom roles stay title-cased.
   return normalized.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
@@ -164,11 +164,11 @@ export function signalRoleInstructions(): string {
 }
 
 export function draftAngleForRole(role: SignalRole): string {
-  if (role === 'fleet') {
-    return 'They look like a logistics/ops company. Pitch only what the brief offers them — never “we will deliver for you”.'
+  if (role === 'fleet' || role === 'provider') {
+    return 'They look like a capacity/ops company. Pitch only what the brief offers them — never invent a fulfillment offer for them.'
   }
-  if (role === 'shipper') {
-    return 'They need a one-off move. If this workspace sells to fleets/ops, skip outreach (not ICP). Never invent a courier-intro offer that is not in the brief.'
+  if (role === 'shipper' || role === 'requester') {
+    return 'They need help with a one-off request. If this workspace sells to operators/providers, skip outreach (not ICP). Never invent an intro offer that is not in the brief.'
   }
   return 'Not sure yet — wait for a clearer signal; do not invent an offer.'
 }

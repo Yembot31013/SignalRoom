@@ -84,8 +84,10 @@ export const leadSchema = z.object({
   signalContext: z.string(),
   reasons: z.array(z.string()),
   currentDraft: z.string(),
-  /** Mind role copied at propose time (fleet | shipper | unclear). */
-  signalRole: z.enum(['fleet', 'shipper', 'unclear']).optional(),
+  /** Mind role copied at propose time. Legacy fleet/shipper still accepted. */
+  signalRole: z
+    .enum(['provider', 'requester', 'unclear', 'fleet', 'shipper'])
+    .optional(),
   /** Angle for inbox reply drafts once this lead is approved. */
   outreachDirection: z.string().optional(),
   /** Approve the lead (not each first DM). pending = needs operator OK. */

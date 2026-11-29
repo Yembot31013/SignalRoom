@@ -62,6 +62,8 @@ describe('crawl js-shell detection', () => {
 describe('registries', () => {
   it('exposes pulse, mind, and inbox bridge tools', () => {
     const ctx = { workspaceId: 'ws_1', listenerId: 'lsn_1' }
+    expect(getAgentTool('loadSkill', ctx)?.name).toBe('loadSkill')
+    expect(getAgentTool('setThreadOutreach', ctx)?.name).toBe('setThreadOutreach')
     expect(getAgentTool('listListenerPulse', ctx)?.name).toBe('listListenerPulse')
     expect(getAgentTool('searchProjectDocs', ctx)?.name).toBe('searchProjectDocs')
     expect(getAgentTool('getGroupInfo', ctx)?.name).toBe('getGroupInfo')

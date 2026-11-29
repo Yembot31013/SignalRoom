@@ -49,7 +49,7 @@ const evaluateOutputSchema = z.object({
   /** One-line behaviour pattern grounded in their posts (for draft voice). */
   behaviorPattern: z.string().max(220).optional(),
   /** Role label for filters — fleet | shipper | unclear (or brief-aligned synonym). */
-  signalRole: z.enum(['fleet', 'shipper', 'unclear']).optional(),
+  signalRole: z.enum(['provider', 'requester', 'unclear', 'fleet', 'shipper']).optional(),
   /** Short thinking flow the operator can read. */
   mindThinking: z.string().max(500).optional(),
 })

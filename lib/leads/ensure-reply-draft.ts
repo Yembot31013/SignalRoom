@@ -24,6 +24,7 @@ import {
   representativeReply,
   stallCloseDraft,
 } from '@/lib/inbox/conversation-progress'
+import { loadSelectedSkillBodies } from '@/lib/agent/skills/select'
 import { replyWantsBookingLink } from '@/lib/inbox/composer-draft'
 import { shouldStopOutreach } from '@/lib/inbox/stop-outreach'
 import { fixedThreadLabelCatalog } from '@/lib/inbox/thread-labels'
@@ -257,6 +258,11 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
   )
   const orgName = workspace?.docs.company.name.value?.trim() || ''
   const read = readConversation(lead.messages)
+  const skillCoach = loadSelectedSkillBodies({
+    stage: 'reply',
+    conversationKind: read.kind,
+    offerSession,
+  })
   if (read.kind === 'identity') {
     return representativeReply(lastLeadText, lead.name, orgName)
   }
@@ -315,6 +321,7 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
           'Convert interest like an expert peer: acknowledge → give a concrete next step → soft ask. Do not race to book a meeting.',
           'If they are confused, say the advert is gone/old, or push back: acknowledge, clarify briefly, do NOT push a calendar link or keep pitching the stale angle.',
           'If they declined or said wrong number: do not write a sales pitch.',
+          skillCoach ? `Craft skills for this turn:\n${skillCoach}` : '',
           offerSession
             ? [
                 `The pitch video is already on the thread. Do not use [Video] and do not offer another video.`,
