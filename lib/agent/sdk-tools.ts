@@ -18,6 +18,7 @@ import { createEditScheduledSendTool } from './tools/edit-scheduled-send'
 import {
   createArchiveLearningTool,
   createListLearningsTool,
+  createRecallLearningsTool,
   createStoreLearningTool,
   createUpdateLearningTool,
 } from './tools/learnings'
@@ -81,6 +82,7 @@ export function createSdkTools(ctx: AgentToolContext) {
   const cancelScheduledSend = createCancelScheduledSendTool(ctx)
   const storeLearning = createStoreLearningTool(ctx)
   const listLearnings = createListLearningsTool(ctx)
+  const recallLearnings = createRecallLearningsTool(ctx)
   const updateLearning = createUpdateLearningTool(ctx)
   const archiveLearning = createArchiveLearningTool(ctx)
 
@@ -259,6 +261,11 @@ export function createSdkTools(ctx: AgentToolContext) {
       description: listLearnings.description,
       inputSchema: listLearnings.inputSchema,
       execute: listLearnings.execute,
+    }),
+    recallLearnings: tool({
+      description: recallLearnings.description,
+      inputSchema: recallLearnings.inputSchema,
+      execute: recallLearnings.execute,
     }),
     updateLearning: tool({
       description: updateLearning.description,

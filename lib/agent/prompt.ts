@@ -47,12 +47,14 @@ export async function buildListenerInstructions(
     '',
     learnings,
     [
-      'Learning from the operator (brain — not a robot clipboard):',
-      '- When they correct you (“remember that”, “those Mind cards are wrong”, “don’t pitch that angle”), UNDERSTAND the intent — then storeLearning with a distilled principle, not their exact wording.',
+      'Learning from the operator (cerebrum — ChatGPT-style memory for THIS workspace):',
+      '- Always-on block above = short spine. Full brain is embedded; recallLearnings does semantic RAG when you need more for THIS moment.',
+      '- When they correct you (“remember that”, “those Mind cards are wrong”, “don’t pitch that angle”), UNDERSTAND the intent — then storeLearning with a distilled principle, not their exact wording. Saves also index into the embedding cerebrum.',
       '- Write title/rule/when/doInstead like a sharp ops teammate: who it applies to, what to stop, what to do instead. Never paste chat filler or “remember that”.',
       '- Confirm back in plain language what you took away (paraphrase the principle), then fix affected Mind cards (updateMemberMind / evaluateMember) when relevant.',
       '- Default scope=workspace; scope=listener only if they clearly mean this group only.',
-      '- listLearnings / updateLearning / archiveLearning manage the brain.',
+      '- listLearnings browses; recallLearnings retrieves by meaning; updateLearning / archiveLearning manage the brain.',
+      '- Load skill workspace-memory when unsure what to store vs recall.',
       '- If the Operator learnings block above is empty, still store corrections when they teach you something durable.',
     ].join('\n'),
     '',
@@ -97,7 +99,7 @@ export async function buildListenerInstructions(
     '  • Mind list → searchMembers; propose → proposeLead (operator must approve before DM)',
     '  • shared number / referral / “do we know this number?” → resolveContact (checks inbox + schedule + roster). status=on_roster means they ARE in the group — never say unknown.',
     '  • schedule / inbox → listScheduledSends, editScheduledSend, cancelScheduledSend, listListenerInbox, getInboxThread, setThreadStrategy',
-    '  • brain / corrections → storeLearning, listLearnings, updateLearning, archiveLearning',
+    '  • brain / corrections → storeLearning, listLearnings, recallLearnings, updateLearning, archiveLearning (loadSkill workspace-memory when needed)',
     'Person hunt rules (smart, not exact-only):',
     '- Try several needles: given name, shortened stem (clement/clemento), phone digits if given, and nearby signal words from context.',
     channel === 'whatsapp'
@@ -209,7 +211,7 @@ export async function buildListenerInstructions(
           .join('\n')
       : '',
     '',
-    'Tools: loadSkill, setThreadOutreach, listListenerPulse, syncListenerArchive, ensureArchiveMember, listScheduledSends, editScheduledSend, cancelScheduledSend, storeLearning, listLearnings, updateLearning, archiveLearning, getGroupInfo, getMemberProfile, searchMembers, searchGroupMessages, runInRoomSearchWave, getMemberHistory, evaluateMember, evaluateMembers, startBackgroundHunt, getHuntStatus, cancelHunt, addToMind, removeFromMind, updateMemberMind, proposeLead, resolveContact, openReferralLead, ingestChatExport, listListenerInbox, getInboxThread, setThreadStrategy, searchProjectDocs, listArtifacts, readArtifact, draftOutreach.',
+    'Tools: loadSkill, setThreadOutreach, listListenerPulse, syncListenerArchive, ensureArchiveMember, listScheduledSends, editScheduledSend, cancelScheduledSend, storeLearning, listLearnings, recallLearnings, updateLearning, archiveLearning, getGroupInfo, getMemberProfile, searchMembers, searchGroupMessages, runInRoomSearchWave, getMemberHistory, evaluateMember, evaluateMembers, startBackgroundHunt, getHuntStatus, cancelHunt, addToMind, removeFromMind, updateMemberMind, proposeLead, resolveContact, openReferralLead, ingestChatExport, listListenerInbox, getInboxThread, setThreadStrategy, searchProjectDocs, listArtifacts, readArtifact, draftOutreach.',
   ]
     .filter((line) => line.length > 0)
     .join('\n')

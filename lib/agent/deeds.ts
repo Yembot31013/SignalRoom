@@ -157,6 +157,11 @@ const DEED_COPY: Record<string, { running: string; done: string; error: string }
     done: 'Learnings checked',
     error: 'Learnings lookup failed',
   },
+  recallLearnings: {
+    running: 'Recalling memory…',
+    done: 'Memory recalled',
+    error: 'Memory recall failed',
+  },
   updateLearning: {
     running: 'Updating learning…',
     done: 'Learning updated',

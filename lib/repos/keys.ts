@@ -11,6 +11,9 @@ export const keys = {
   workspaceDocs: (workspaceId: string) => `workspace:${workspaceId}:docs`,
   workspaceLearnings: (workspaceId: string) => `workspace:${workspaceId}:learnings`,
   listenerLearnings: (listenerId: string) => `listener:${listenerId}:learnings`,
+  /** Embedding cerebrum for workspace learnings (RAG recall). */
+  workspaceLearningVectors: (workspaceId: string) =>
+    `workspace:${workspaceId}:learning-vectors`,
   workspaceTargeting: (workspaceId: string) => `workspace:${workspaceId}:targeting`,
   workspaceConnections: (workspaceId: string) => `workspace:${workspaceId}:connections`,
   workspaceSends: (workspaceId: string) => `workspace:${workspaceId}:sends`,

@@ -7,7 +7,7 @@ export function buildSkillsPrompt(skills: SkillMetadata[] = listSkillMetadata())
   const lines = skills.map((skill) => `- ${skill.name}: ${skill.description}`)
   return [
     '## Skills (progressive disclosure)',
-    'Use loadSkill when a turn needs specialized craft (personality, intent routing, detail, drafting, booking, loops, referrals).',
+    'Use loadSkill when a turn needs specialized craft (personality, memory/cerebrum, intent routing, detail, drafting, booking, loops, referrals).',
     'Load only what this turn needs — do not load every skill.',
     'Hard send/stop/booking/video rules in the product still win over skill advice.',
     'Available skills:',

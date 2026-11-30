@@ -14,6 +14,7 @@ describe('agent skills catalog', () => {
     expect(new Set(names).size).toBe(names.length)
     expect(rows.every((row) => row.description.length >= 24)).toBe(true)
     expect(names).toContain('teammate-personality')
+    expect(names).toContain('workspace-memory')
     expect(names).toContain('listener-intent-routing')
     expect(names).toContain('attention-to-detail')
     expect(names).toContain('close-outreach')

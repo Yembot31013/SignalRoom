@@ -90,6 +90,7 @@ describe('registries', () => {
     expect(getAgentTool('cancelScheduledSend', ctx)?.name).toBe('cancelScheduledSend')
     expect(getAgentTool('storeLearning', ctx)?.name).toBe('storeLearning')
     expect(getAgentTool('listLearnings', ctx)?.name).toBe('listLearnings')
+    expect(getAgentTool('recallLearnings', ctx)?.name).toBe('recallLearnings')
     expect(getAgentTool('updateLearning', ctx)?.name).toBe('updateLearning')
     expect(getAgentTool('archiveLearning', ctx)?.name).toBe('archiveLearning')
   })

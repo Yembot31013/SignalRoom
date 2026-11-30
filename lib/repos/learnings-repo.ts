@@ -71,6 +71,15 @@ async function archiveLegacyLogisticsSeedsIfNeeded(
       : row,
   )
   await getKv().set(keys.workspaceLearnings(workspaceId), next)
+  try {
+    const { pruneLearningVectors } = await import('./learnings-memory')
+    await pruneLearningVectors(workspaceId)
+  } catch (error) {
+    console.error('[learnings-repo] prune after legacy archive failed', {
+      workspaceId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
   return next
 }
 
@@ -83,12 +92,28 @@ export async function saveLearning(learning: Learning): Promise<Learning> {
     const rows = await listListenerLearnings(next.listenerId)
     const merged = upsertCapped(rows, next, MAX_ACTIVE_LISTENER)
     await getKv().set(keys.listenerLearnings(next.listenerId), merged)
+    await indexLearningQuietly(next)
     return next
   }
   const rows = await listWorkspaceLearnings(next.workspaceId)
   const merged = upsertCapped(rows, next, MAX_ACTIVE_WORKSPACE)
   await getKv().set(keys.workspaceLearnings(next.workspaceId), merged)
+  await indexLearningQuietly(next)
   return next
+}
+
+async function indexLearningQuietly(learning: Learning): Promise<void> {
+  try {
+    // Dynamic import avoids a load-time cycle with learnings-memory.
+    const { pruneLearningVectors, syncLearningMemory } = await import('./learnings-memory')
+    await syncLearningMemory(learning)
+    await pruneLearningVectors(learning.workspaceId)
+  } catch (error) {
+    console.error('[learnings-repo] memory sync failed', {
+      learningId: learning.id,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
 }
 
 export async function getLearning(

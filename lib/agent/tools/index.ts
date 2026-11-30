@@ -16,6 +16,7 @@ import { createEditScheduledSendTool } from './edit-scheduled-send'
 import {
   createArchiveLearningTool,
   createListLearningsTool,
+  createRecallLearningsTool,
   createStoreLearningTool,
   createUpdateLearningTool,
 } from './learnings'
@@ -81,6 +82,7 @@ export function createAgentToolset(ctx: AgentToolContext) {
     createCancelScheduledSendTool(ctx),
     createStoreLearningTool(ctx),
     createListLearningsTool(ctx),
+    createRecallLearningsTool(ctx),
     createUpdateLearningTool(ctx),
     createArchiveLearningTool(ctx),
   ] as const

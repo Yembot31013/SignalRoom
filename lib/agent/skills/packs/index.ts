@@ -14,10 +14,12 @@ import { quietFollowupSkill } from './quiet-followup'
 import { referralHandoffSkill } from './referral-handoff'
 import { teammatePersonalitySkill } from './teammate-personality'
 import { whoIsThisSkill } from './who-is-this'
+import { workspaceMemorySkill } from './workspace-memory'
 
 /** Bundled first-party skills — progressive disclosure catalog. */
 export const SKILL_PACKS: SkillPack[] = [
   teammatePersonalitySkill,
+  workspaceMemorySkill,
   listenerIntentRoutingSkill,
   attentionToDetailSkill,
   purposeOverlayOpsSkill,

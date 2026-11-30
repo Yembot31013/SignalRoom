@@ -163,6 +163,10 @@ const TOOL_TITLES: Record<string, { title: string; subtitle: string }> = {
     title: 'Learnings',
     subtitle: 'Workspace + listener brain',
   },
+  recallLearnings: {
+    title: 'Memory recall',
+    subtitle: 'Semantic search over the workspace cerebrum',
+  },
   updateLearning: {
     title: 'Learning updated',
     subtitle: 'Edited a durable rule',

@@ -56,6 +56,12 @@ export {
   createLearningInput,
 } from './learnings-repo'
 export {
+  recallLearnings,
+  syncLearningMemory,
+  reindexWorkspaceMemory,
+  learningToEmbedText,
+} from './learnings-memory'
+export {
   getListenerHuntJob,
   saveHuntJob,
   clearListenerHuntJob,

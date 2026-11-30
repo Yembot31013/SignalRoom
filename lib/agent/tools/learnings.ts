@@ -8,6 +8,7 @@ import {
   listWorkspaceLearnings,
   saveLearning,
 } from '@/lib/repos/learnings-repo'
+import { recallLearnings } from '@/lib/repos/learnings-memory'
 import { learningKindSchema, learningScopeSchema } from '@/lib/schemas'
 import { defineTool } from './types'
 import type { AgentToolContext } from './context'
@@ -28,7 +29,7 @@ export function createStoreLearningTool(ctx: AgentToolContext) {
     name: 'storeLearning',
     label: 'Store learning',
     description:
-      'Persist what the operator MEANT as a durable operational learning — not a word-for-word quote. Infer the principle (who it applies to, what to stop doing, what to do instead), write a crisp rule a sharp teammate would keep. Default scope=workspace. Use scope=listener only for “this group only”. Never store filler like “remember that” or paste their chat verbatim. Example: they say “those Mind cards are pitching the wrong angle for freelancers” → kind=qualification, rule about skipping freelancers when ICP is mid-market teams, doInstead=ask about team size first.',
+      'Persist what the operator MEANT as a durable operational learning — not a word-for-word quote. Infer the principle (who it applies to, what to stop doing, what to do instead), write a crisp rule a sharp teammate would keep. Saves also embed into the workspace cerebrum for recallLearnings RAG. Default scope=workspace. Use scope=listener only for “this group only”. Never store filler like “remember that” or paste their chat verbatim. Example: they say “those Mind cards are pitching the wrong angle for freelancers” → kind=qualification, rule about skipping freelancers when ICP is mid-market teams, doInstead=ask about team size first.',
     inputSchema: z.object({
       title: z
         .string()
@@ -269,6 +270,70 @@ export function createArchiveLearningTool(ctx: AgentToolContext) {
       })
       if (!next) return { ok: false, note: 'Learning not found.' }
       return { ok: true, note: `Archived learning (${reason}).` }
+    },
+  })
+}
+
+export function createRecallLearningsTool(ctx: AgentToolContext) {
+  return defineTool({
+    name: 'recallLearnings',
+    label: 'Recall learnings',
+    description:
+      'Semantic RAG over the workspace cerebrum (embedded operator learnings). Use when the always-on learnings block is thin for THIS situation, or the operator asks what we remember about a topic. Pass a short natural query (situation + angle), not a transcript dump.',
+    inputSchema: z.object({
+      query: z
+        .string()
+        .min(3)
+        .max(240)
+        .describe('What you need from memory — e.g. “freelancers vs mid-market ICP for Mind”.'),
+      topK: z.number().int().min(1).max(12).default(6),
+      reason: z.string().min(1),
+    }),
+    outputSchema: z.object({
+      total: z.number(),
+      matches: z.array(
+        learningOut.extend({
+          score: z.number(),
+        }),
+      ),
+      note: z.string(),
+    }),
+    ui: {
+      label: 'Recalling memory',
+      summary: (input) => {
+        const parsed = z
+          .object({ query: z.string().optional(), reason: z.string().optional() })
+          .safeParse(input)
+        return parsed.success
+          ? `Memory: ${parsed.data.query ?? parsed.data.reason ?? 'recall'}`
+          : 'Recalling memory'
+      },
+    },
+    execute: async ({ query, topK, reason }) => {
+      const hits = await recallLearnings({
+        workspaceId: ctx.workspaceId,
+        listenerId: ctx.listenerId,
+        query,
+        topK,
+      })
+      return {
+        total: hits.length,
+        matches: hits.map(({ learning, score }) => ({
+          id: learning.id,
+          scope: learning.scope,
+          kind: learning.kind,
+          title: learning.title,
+          rule: learning.rule,
+          ...(learning.when ? { when: learning.when } : {}),
+          ...(learning.doInstead ? { doInstead: learning.doInstead } : {}),
+          status: learning.status,
+          score: Math.round(score * 1000) / 1000,
+        })),
+        note:
+          hits.length === 0
+            ? `No cerebrum hits for that query (${reason}).`
+            : `Recalled ${hits.length} learning(s) (${reason}).`,
+      }
     },
   })
 }
