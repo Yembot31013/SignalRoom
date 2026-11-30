@@ -14,7 +14,6 @@ const emptyDocs = emptyProjectDocs('https://acme.test')
 
 describe('workspace repository', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
   })

@@ -32,7 +32,6 @@ vi.mock('@/lib/ai/embed', () => ({
 
 describe('learnings-memory', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
     embedTextMock.mockImplementation(async (value: string) => {
@@ -134,7 +133,7 @@ describe('learnings-memory', () => {
     )
     expect(await listLearningVectors('ws_1')).toHaveLength(1)
 
-    embedTextMock.mockResolvedValueOnce(null)
+    embedTextMock.mockResolvedValueOnce(null as unknown as number[])
     await saveLearning({
       ...learning,
       rule: 'Updated rule about soft opens that should re-index.',

@@ -18,13 +18,11 @@ const optionalNonNegativeInt = z.preprocess(
   z.coerce.number().int().nonnegative().optional(),
 )
 
-const appModeSchema = z.enum(['demo', 'production'])
 const wassenderPlanIdSchema = z.enum(['trial', 'basic', 'pro', 'plus', 'business'])
 const telegramPlanSchema = z.enum(['cautious', 'standard', 'aggressive'])
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  APP_MODE: appModeSchema.default('demo'),
 
   NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: optionalString,
   CLERK_SECRET_KEY: optionalString,
@@ -39,6 +37,7 @@ const envSchema = z.object({
   GOOGLE_GENERATIVE_AI_API_KEY: optionalString,
   GEMINI_API_KEY: optionalString,
   OPENAI_API_KEY: optionalString,
+  ANTHROPIC_API_KEY: optionalString,
 
   WASSENDER_API_KEY: optionalString,
   WASSENDER_WEBHOOK_SECRET: optionalString,
@@ -72,7 +71,6 @@ const envSchema = z.object({
 })
 
 export type Env = z.infer<typeof envSchema>
-export type AppMode = z.infer<typeof appModeSchema>
 export type WassenderPlan = z.infer<typeof wassenderPlanIdSchema>
 export type TelegramPlan = z.infer<typeof telegramPlanSchema>
 
@@ -100,8 +98,9 @@ export function resetEnvCache(): void {
   cached = undefined
 }
 
-export function isDemoMode(env: Env = getEnv()): boolean {
-  return env.APP_MODE === 'demo'
+/** Unit tests only — never use in-memory KV/Blob in real app runs. */
+export function isTestRuntime(env: Env = getEnv()): boolean {
+  return env.NODE_ENV === 'test'
 }
 
 export const wassenderPlanValues = wassenderPlanIdSchema.options

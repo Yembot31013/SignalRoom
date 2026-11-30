@@ -45,7 +45,6 @@ function lead(): Lead {
 
 describe('cancelScheduledSend', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
   })

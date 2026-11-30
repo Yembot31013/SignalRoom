@@ -46,7 +46,6 @@ function lead(): Lead {
 
 describe('updateScheduledSend', () => {
   beforeEach(async () => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
     await saveWorkspaceSchedule({

@@ -15,15 +15,18 @@ import {
 } from 'lucide-react'
 import { DocsVideosSection } from '@/components/docs/docs-videos-section'
 import { LearningsPanel } from '@/components/docs/learnings-panel'
+import { WorkspaceModelPicker } from '@/components/docs/workspace-model-picker'
 import { ActionButton } from '@/components/ui/busy-control'
 import type { FilledField, ProjectDocs, ProofClaim, ProofClaimStatus } from '@/lib/schemas'
 
 export function WorkspaceDocsEditor({
   initial,
   workspaceId,
+  defaultModelId,
 }: {
   initial: ProjectDocs
   workspaceId: string
+  defaultModelId?: string | null
 }) {
   const [docs, setDocs] = useState(initial)
   const [saved, setSaved] = useState(false)
@@ -668,6 +671,13 @@ export function WorkspaceDocsEditor({
             onChange={(neverDo) => setDocs({ ...docs, playbook: { ...docs.playbook, neverDo } })}
           />
         </div>
+      </Section>
+
+      <Section
+        title="AI model"
+        copy="Workspace default for agent chat, Mind evaluation, and drafts. Add multiple API keys in env to unlock more choices."
+      >
+        <WorkspaceModelPicker initialModelId={defaultModelId} />
       </Section>
 
       <Section

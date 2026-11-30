@@ -9,7 +9,6 @@ import type { Lead } from '@/lib/schemas'
 
 describe('editScheduledSend tool', () => {
   beforeEach(async () => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
     await saveWorkspaceSchedule({

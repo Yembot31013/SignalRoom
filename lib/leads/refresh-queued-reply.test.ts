@@ -99,7 +99,6 @@ function queuedSend(overrides: Partial<ScheduledSend> = {}): ScheduledSend {
 
 describe('refreshQueuedReplyOnInbound', () => {
   beforeEach(async () => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
     await saveWorkspaceSchedule({

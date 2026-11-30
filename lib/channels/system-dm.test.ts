@@ -45,7 +45,6 @@ function lead(): Lead {
 
 describe('system DM tracking', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
   })

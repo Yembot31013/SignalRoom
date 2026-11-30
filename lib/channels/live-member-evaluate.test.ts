@@ -66,7 +66,6 @@ function baseListener(): Listener {
 
 describe('evaluateLiveGroupSpeaker', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
   })

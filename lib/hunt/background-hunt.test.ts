@@ -119,7 +119,6 @@ async function seedArchive(listenerId: string) {
 
 describe('background hunt', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
   })

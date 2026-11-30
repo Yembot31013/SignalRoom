@@ -1,5 +1,9 @@
 import { generateText } from 'ai'
-import { hasAnyAiKey, pickConfiguredModelId, resolveLanguageModel } from '@/lib/ai/provider'
+import {
+  hasAnyAiKey,
+  resolveLanguageModel,
+  resolveWorkspaceModelId,
+} from '@/lib/ai/provider'
 import { buildInboxThreadContext } from '@/lib/agent/inbox-context'
 import {
   composeHeuristicOutreachDraft,
@@ -296,9 +300,9 @@ export async function composeReplyDraft(lead: Lead): Promise<string> {
         ...(bookingLink ? { bookingLink } : {}),
       })
 
-  if (hasAnyAiKey() && pickConfiguredModelId() && workspace) {
+  if (hasAnyAiKey() && workspace) {
     try {
-      const modelId = pickConfiguredModelId()!
+      const modelId = resolveWorkspaceModelId({ workspace, listener })
       const learnings = await compactLearningsBlock({
         workspaceId: lead.workspaceId,
         listenerId: lead.listenerId,

@@ -152,7 +152,8 @@ export async function researchProductDocs(
   if (!hasAnyAiKey()) {
     emit({
       kind: 'extracting',
-      message: 'No Gemini or OpenAI API key — homepage facts only. Add GOOGLE_GENERATIVE_AI_API_KEY or OPENAI_API_KEY.',
+      message:
+        'No AI API key — homepage facts only. Add GOOGLE_GENERATIVE_AI_API_KEY (recommended), OPENAI_API_KEY, and/or ANTHROPIC_API_KEY.',
     })
     return seed
   }

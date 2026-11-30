@@ -5,14 +5,14 @@ import {
   MAX_PROJECT_VIDEO_BYTES,
   projectVideoBlobPathname,
 } from '@/lib/docs/project-videos'
-import { getEnv, isDemoMode } from '@/lib/env'
+import { getEnv } from '@/lib/env'
 import { AppError, errorResponse, ok } from '@/lib/errors'
 import { nowIso } from '@/lib/schemas'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
 
 /**
- * Server-side video upload fallback (demo / memory blob, or when client upload is unavailable).
- * Large production uploads should use `/api/workspace/docs/videos/upload` + client `upload()`.
+ * Server-side video upload fallback when client upload is unavailable.
+ * Large uploads should use `/api/workspace/docs/videos/upload` + client `upload()`.
  */
 export async function POST(request: Request): Promise<Response> {
   try {
@@ -36,8 +36,8 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const env = getEnv()
-    if (!isDemoMode(env) && !env.BLOB_READ_WRITE_TOKEN) {
-      throw new AppError('validation', 'Blob storage is not configured.')
+    if (!env.BLOB_READ_WRITE_TOKEN) {
+      throw new AppError('validation', 'Blob storage is not configured. Set BLOB_READ_WRITE_TOKEN.')
     }
 
     const pathname = projectVideoBlobPathname(workspace.id, name)

@@ -6,11 +6,10 @@ describe('parseEnv', () => {
     resetEnvCache()
   })
 
-  it('defaults to demo mode with cautious channel plans', () => {
+  it('defaults cautious channel plans', () => {
     const env = parseEnv({
       NODE_ENV: 'test',
     })
-    expect(env.APP_MODE).toBe('demo')
     expect(env.WASSENDER_PLAN).toBe('basic')
     expect(env.TELEGRAM_PLAN).toBe('cautious')
   })

@@ -4,7 +4,7 @@ import {
   MAX_PROJECT_VIDEO_BYTES,
   PROJECT_VIDEO_CONTENT_TYPES,
 } from '@/lib/docs/project-videos'
-import { getEnv, isDemoMode } from '@/lib/env'
+import { getEnv } from '@/lib/env'
 import { AppError, errorResponse } from '@/lib/errors'
 import { requireCurrentWorkspace } from '@/lib/workspace/current'
 
@@ -17,10 +17,10 @@ export async function POST(request: Request): Promise<Response> {
     const userId = await requireUserId()
     const workspace = await requireCurrentWorkspace(userId)
     const env = getEnv()
-    if (isDemoMode(env) || !env.BLOB_READ_WRITE_TOKEN) {
+    if (!env.BLOB_READ_WRITE_TOKEN) {
       throw new AppError(
         'validation',
-        'Blob storage is not configured. Use the demo upload path or set BLOB_READ_WRITE_TOKEN.',
+        'Blob storage is not configured. Set BLOB_READ_WRITE_TOKEN.',
       )
     }
 

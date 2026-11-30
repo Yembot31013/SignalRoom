@@ -1,6 +1,10 @@
 import { generateText, Output } from 'ai'
 import { z } from 'zod'
-import { hasAnyAiKey, pickConfiguredModelId, resolveLanguageModel } from '@/lib/ai/provider'
+import {
+  hasAnyAiKey,
+  resolveLanguageModel,
+  resolveWorkspaceModelId,
+} from '@/lib/ai/provider'
 import {
   composeHeuristicOutreachDraft,
   outreachRoleVoiceHints,
@@ -225,9 +229,12 @@ export async function evaluateMemberMind(input: {
   const heuristic = heuristicEvaluate(working, offerLine, heuristicRole)
   let judgment = heuristic
 
-  if (hasAnyAiKey() && pickConfiguredModelId() && (history.trim() || working.lastSnippet.trim())) {
+  if (hasAnyAiKey() && (history.trim() || working.lastSnippet.trim())) {
     try {
-      const modelId = pickConfiguredModelId()!
+      const modelId = resolveWorkspaceModelId({
+        workspace,
+        listener,
+      })
       const learnings = await compactLearningsBlock({
         workspaceId: working.workspaceId,
         listenerId: working.listenerId,

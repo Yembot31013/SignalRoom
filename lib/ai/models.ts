@@ -1,5 +1,5 @@
 export type ModelCapability = 'chat' | 'tools' | 'vision'
-export type AiProviderId = 'google' | 'openai'
+export type AiProviderId = 'google' | 'openai' | 'anthropic'
 
 export type AiModel = {
   id: string
@@ -9,6 +9,8 @@ export type AiModel = {
   capabilities: readonly ModelCapability[]
   costTier: 'economy' | 'standard' | 'premium'
   description: string
+  /** Shown in UI as the cheap recommended default when enabled. */
+  recommended?: boolean
 }
 
 export const AI_MODELS = [
@@ -19,7 +21,8 @@ export const AI_MODELS = [
     provider: 'google',
     capabilities: ['chat', 'tools'] as const,
     costTier: 'economy',
-    description: 'Fast default for listening, scoring, and tool loops.',
+    recommended: true,
+    description: 'Cheapest recommended default — fast for listening, scoring, and tool loops.',
   },
   {
     id: 'gemini-2.5-pro',
@@ -28,7 +31,7 @@ export const AI_MODELS = [
     provider: 'google',
     capabilities: ['chat', 'tools'] as const,
     costTier: 'premium',
-    description: 'Deeper reasoning for workspace extraction and hard targeting.',
+    description: 'Deeper Gemini reasoning for hard extraction and targeting.',
   },
   {
     id: 'gpt-4.1-mini',
@@ -37,13 +40,37 @@ export const AI_MODELS = [
     provider: 'openai',
     capabilities: ['chat', 'tools'] as const,
     costTier: 'economy',
-    description: 'Cheap alternate for drafts and classification.',
+    description: 'OpenAI economy alternate for drafts and classification.',
+  },
+  {
+    id: 'claude-haiku-4-5',
+    apiModelId: 'claude-haiku-4-5',
+    label: 'Claude Haiku 4.5',
+    provider: 'anthropic',
+    capabilities: ['chat', 'tools'] as const,
+    costTier: 'economy',
+    description: 'Anthropic economy model for fast agent turns.',
+  },
+  {
+    id: 'claude-sonnet-4-5',
+    apiModelId: 'claude-sonnet-4-5',
+    label: 'Claude Sonnet 4.5',
+    provider: 'anthropic',
+    capabilities: ['chat', 'tools'] as const,
+    costTier: 'standard',
+    description: 'Strong Anthropic default for tool-using agent chat.',
   },
 ] as const satisfies readonly AiModel[]
 
 export type AiModelId = (typeof AI_MODELS)[number]['id']
 
 export const DEFAULT_MODEL_ID: AiModelId = 'gemini-2.5-flash'
+
+export type ProviderKeyFlags = {
+  google: boolean
+  openai: boolean
+  anthropic: boolean
+}
 
 export function listAiModels(): readonly AiModel[] {
   return AI_MODELS
@@ -61,19 +88,21 @@ export function requireAiModel(id: string): AiModel {
   return model
 }
 
+export function providerDisabledReason(provider: AiProviderId): string {
+  if (provider === 'google') return 'Add GOOGLE_GENERATIVE_AI_API_KEY or GEMINI_API_KEY.'
+  if (provider === 'openai') return 'Add OPENAI_API_KEY.'
+  return 'Add ANTHROPIC_API_KEY.'
+}
+
 export function modelsAvailable(
-  keys: { google: boolean; openai: boolean },
+  keys: ProviderKeyFlags,
 ): Array<AiModel & { enabled: boolean; disabledReason: string | null }> {
   return AI_MODELS.map((model) => {
-    const enabled = model.provider === 'google' ? keys.google : keys.openai
+    const enabled = keys[model.provider]
     return {
       ...model,
       enabled,
-      disabledReason: enabled
-        ? null
-        : model.provider === 'google'
-          ? 'Add GOOGLE_GENERATIVE_AI_API_KEY or GEMINI_API_KEY.'
-          : 'Add OPENAI_API_KEY.',
+      disabledReason: enabled ? null : providerDisabledReason(model.provider),
     }
   })
 }

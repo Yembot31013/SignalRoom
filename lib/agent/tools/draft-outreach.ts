@@ -1,6 +1,10 @@
 import { generateText } from 'ai'
 import { z } from 'zod'
-import { hasAnyAiKey, pickConfiguredModelId, resolveLanguageModel } from '@/lib/ai/provider'
+import {
+  hasAnyAiKey,
+  resolveLanguageModel,
+  resolveWorkspaceModelId,
+} from '@/lib/ai/provider'
 import {
   composeHeuristicOutreachDraft,
   outreachVoiceInstructions,
@@ -102,9 +106,9 @@ export function createDraftOutreachTool(ctx: AgentToolContext) {
         ...(includeBooking && bookingLink ? { bookingLink } : {}),
       })
 
-      if (hasAnyAiKey() && pickConfiguredModelId() && workspace) {
+      if (hasAnyAiKey() && workspace) {
         try {
-          const modelId = pickConfiguredModelId()!
+          const modelId = resolveWorkspaceModelId({ workspace, listener })
           const { text } = await generateText({
             model: resolveLanguageModel(modelId),
             instructions: [

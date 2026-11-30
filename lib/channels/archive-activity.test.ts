@@ -16,7 +16,6 @@ import {
 
 describe('archive activity', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
   })

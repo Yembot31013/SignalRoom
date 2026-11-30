@@ -6,7 +6,6 @@ import { getMember, saveMember } from '@/lib/repos'
 
 describe('healWhatsAppMindMember', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
   })

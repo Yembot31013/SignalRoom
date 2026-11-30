@@ -27,7 +27,6 @@ function baseListener(overrides: Partial<Listener> & Pick<Listener, 'id' | 'chan
 
 describe('listListenerPulse tool', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
   })

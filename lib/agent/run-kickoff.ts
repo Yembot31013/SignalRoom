@@ -7,7 +7,7 @@ import {
   type UIMessage,
 } from 'ai'
 import { LISTENER_KICKOFF_MAX_STEPS } from '@/lib/agent/step-limits'
-import { hasAnyAiKey, resolveLanguageModel } from '@/lib/ai/provider'
+import { hasAnyAiKey, resolveLanguageModel, resolveWorkspaceModelId } from '@/lib/ai/provider'
 import { isKickoffUserMessage } from '@/lib/agent/kickoff'
 import { buildListenerInstructions } from '@/lib/agent/prompt'
 import { createSdkTools } from '@/lib/agent/sdk-tools'
@@ -73,7 +73,9 @@ export async function ensureListenerKickoffReply(
       ? await getTargetingScope(listener.targetingScopeId)
       : null
     const tools = createSdkTools({ workspaceId: workspace.id, listenerId: listener.id })
-    const model = resolveLanguageModel(listener.modelId ?? workspace.defaultModelId)
+    const model = resolveLanguageModel(
+      resolveWorkspaceModelId({ workspace, listener }),
+    )
 
     const result = streamText({
       model,

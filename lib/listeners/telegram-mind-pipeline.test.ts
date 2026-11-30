@@ -111,7 +111,6 @@ async function seedReadyArchive(listenerId: string) {
 
 describe('telegram mind pipeline', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
   })

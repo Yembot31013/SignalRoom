@@ -10,6 +10,7 @@ import { projectDocsSchema, type ProjectDocs } from '@/lib/schemas'
 export default function ProjectDocsPage() {
   const [docs, setDocs] = useState<ProjectDocs | null>(null)
   const [workspaceId, setWorkspaceId] = useState<string | null>(null)
+  const [defaultModelId, setDefaultModelId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [missing, setMissing] = useState(false)
 
@@ -49,6 +50,11 @@ export default function ProjectDocsPage() {
       }
       setWorkspaceId(id)
       setDocs(parsed.data)
+      setDefaultModelId(
+        'defaultModelId' in workspace && typeof workspace.defaultModelId === 'string'
+          ? workspace.defaultModelId
+          : null,
+      )
       setLoading(false)
     })()
   }, [])
@@ -74,7 +80,11 @@ export default function ProjectDocsPage() {
             </Link>
           </div>
         ) : (
-          <WorkspaceDocsEditor initial={docs} workspaceId={workspaceId} />
+          <WorkspaceDocsEditor
+            initial={docs}
+            workspaceId={workspaceId}
+            defaultModelId={defaultModelId}
+          />
         )}
       </div>
     </Shell>

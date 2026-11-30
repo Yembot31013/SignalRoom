@@ -43,7 +43,6 @@ function lead(overrides: Partial<Lead> = {}): Lead {
 
 describe('resolveContact', () => {
   beforeEach(async () => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
     await saveListener({

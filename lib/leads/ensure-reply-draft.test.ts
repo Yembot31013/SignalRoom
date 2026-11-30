@@ -58,7 +58,6 @@ function lead(overrides: Partial<Lead> = {}): Lead {
 
 describe('ensureLeadReplyDraft', () => {
   beforeEach(async () => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
     await saveWorkspaceSchedule({

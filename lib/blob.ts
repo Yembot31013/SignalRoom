@@ -1,5 +1,5 @@
 import { put } from '@vercel/blob'
-import { getEnv, isDemoMode } from '@/lib/env'
+import { getEnv, isTestRuntime } from '@/lib/env'
 import { createId } from '@/lib/ids'
 
 export type StoredBlob = {
@@ -21,11 +21,14 @@ export async function storeBlob(
   contentType: string,
 ): Promise<StoredBlob> {
   const env = getEnv()
-  if (isDemoMode(env) || !env.BLOB_READ_WRITE_TOKEN) {
+  if (isTestRuntime(env)) {
     return {
       url: `memory://${pathname}`,
       pathname,
     }
+  }
+  if (!env.BLOB_READ_WRITE_TOKEN) {
+    throw new Error('Vercel Blob is required. Set BLOB_READ_WRITE_TOKEN.')
   }
   const blob = await put(pathname, body, {
     access: 'public',

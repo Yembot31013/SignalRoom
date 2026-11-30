@@ -61,7 +61,6 @@ const SAMPLE_TXT = [
 
 describe('ingest export archive', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
   })

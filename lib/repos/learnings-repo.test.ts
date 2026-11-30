@@ -10,7 +10,6 @@ import {
 
 describe('learnings-repo', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
   })

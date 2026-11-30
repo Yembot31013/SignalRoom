@@ -19,7 +19,6 @@ import { nowIso } from '@/lib/schemas'
 
 describe('listener pause and delete', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
   })

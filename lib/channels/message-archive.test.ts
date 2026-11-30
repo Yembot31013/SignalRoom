@@ -11,7 +11,6 @@ import {
 
 describe('message archive', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
   })

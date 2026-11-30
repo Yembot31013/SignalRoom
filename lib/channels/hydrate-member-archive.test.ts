@@ -14,7 +14,6 @@ import { getMember, saveMember } from '@/lib/repos'
 
 describe('hydrateMemberFromArchive', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
   })

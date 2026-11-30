@@ -48,7 +48,6 @@ function referrer(overrides: Partial<Lead> = {}): Lead {
 
 describe('openReferralLead', () => {
   beforeEach(async () => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
     await saveListener({

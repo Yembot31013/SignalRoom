@@ -12,7 +12,7 @@ Mirrors `automate-invest` patterns (AI SDK v7, Clerk `proxy.ts`, Upstash Redis, 
 | Telegram | **User account via MTProto ([teleproto](https://github.com/sanyok12345/teleproto))** — GramJS fork, TypeScript-first, no native build. Same intent as Wassender (your account, not a bot). Cold 1:1 DMs use a saved `StringSession`. |
 | Multi-model | **Vercel AI Gateway** (`@ai-sdk/gateway` + `AI_GATEWAY_API_KEY`). Typed model registry; missing key disables models in UI with a reason. |
 | Crawl | **Zero paid crawl APIs.** Hybrid built-in: `fetch`+HTML parse first; **Playwright** (`playwright-core` + `@sparticuz/chromium` on serverless) when the page is a JS shell. Snapshots → Vercel Blob. |
-| Data modes | `APP_MODE=demo\|production`. Demo uses an isolated in-memory store with seeded fixtures. Production uses Redis/Blob only — **no mock imports on the production path**. |
+| Data | Upstash Redis + Vercel Blob only. In-memory store is reserved for `NODE_ENV=test`. |
 | Client data | **SWR** with server `fallback` hydration. Majority of work stays on the server. |
 | Auth | Clerk (`proxy.ts`), branded `/sign-in` + `/sign-up`. |
 

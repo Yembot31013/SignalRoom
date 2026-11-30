@@ -12,7 +12,7 @@ import {
 } from 'ai'
 import { after } from 'next/server'
 import { requireUserId } from '@/lib/auth/session'
-import { hasAnyAiKey, resolveLanguageModel } from '@/lib/ai/provider'
+import { hasAnyAiKey, resolveLanguageModel, resolveWorkspaceModelId } from '@/lib/ai/provider'
 import { buildListenerKickoffMessage } from '@/lib/agent/kickoff'
 import {
   conversationNeedsKickoffReply,
@@ -109,7 +109,8 @@ export async function POST(
         {
           success: false,
           data: null,
-          error: 'Add GOOGLE_GENERATIVE_AI_API_KEY or OPENAI_API_KEY to enable the agent.',
+          error:
+            'Add GOOGLE_GENERATIVE_AI_API_KEY (recommended), OPENAI_API_KEY, and/or ANTHROPIC_API_KEY to enable the agent.',
           code: 'upstream',
         },
         { status: 503 },
@@ -118,7 +119,9 @@ export async function POST(
 
     const body: unknown = await request.json()
     const messages = readMessages(body)
-    const model = resolveLanguageModel(listener.modelId ?? workspace.defaultModelId)
+    const model = resolveLanguageModel(
+      resolveWorkspaceModelId({ workspace, listener }),
+    )
     const existing = await getConversation(listener.id)
     const targeting = listener.targetingScopeId
       ? await getTargetingScope(listener.targetingScopeId)

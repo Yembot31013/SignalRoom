@@ -5,7 +5,6 @@ import { evaluateSendLimit, planForChannel, recordSend } from '@/lib/rate-limit'
 
 describe('rate limiter', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     process.env.WASSENDER_PLAN = 'basic'
     process.env.WASSENDER_MSGS_PER_MINUTE = '2'
     process.env.WASSENDER_GROUP_DAILY_DM_CAP = '1'

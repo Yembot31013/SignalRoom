@@ -50,7 +50,6 @@ function baseLead(overrides: Partial<Lead> = {}): Lead {
 
 describe('webhook ingest', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
   })

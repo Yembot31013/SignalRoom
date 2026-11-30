@@ -79,7 +79,6 @@ function member(overrides: Partial<GroupMember> = {}): GroupMember {
 
 describe('refreshInboxFromGroupActivity', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
   })

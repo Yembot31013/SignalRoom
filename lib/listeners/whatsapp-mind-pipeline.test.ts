@@ -106,7 +106,6 @@ async function seedReadyArchive(listenerId: string) {
 
 describe('whatsapp mind pipeline', () => {
   beforeEach(() => {
-    process.env.APP_MODE = 'demo'
     resetEnvCache()
     resetKvForTests()
   })
